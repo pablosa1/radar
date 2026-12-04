@@ -42,16 +42,9 @@ Se ejecuta siempre con `.\.venv\Scripts\python.exe -m radar <comando>`. El lanza
 
 Las claves de los verificadores van en `.env` (copia `.env.example`). `.env`, `datos/` y `exportaciones/` no se suben a git.
 
-## Primer uso previsto
-
-Piloto de [Mafix Studios](../Plan_Piloto_Murcia.md): agencia de redes sociales y Meta Ads en Murcia, con la hostelería como primer sector.
-
 ## Pendiente de decidir
 
-- [x] Instalar Python 3.12 en el equipo.
 - [ ] Verificador por defecto: Reoon (600 comprobaciones gratis al mes) o Reacher autoalojado, que es el que propone el plan piloto.
-- [x] Contacto del identificador del rastreador: un email, en `RADAR_CONTACTO` de `.env` (no hay web todavía). Cambiar por la URL de Crece cuando exista.
-- [x] 5 webs reales para la primera prueba de la fase 2 (inmobiliarias de Murcia).
 - [x] Sitemaps índice: hasta 3 sub-sitemaps por empresa, parando al contar 300 páginas. Límite por empresa subido a 13 peticiones (docs/05). Sin tramos de tamaño por ahora: para Mafix la web no es el foco.
 - [ ] Portadas que responden 401/403 (bloqueo antibots, acceso restringido): ahora cuentan como `caida`. Decidir si merecen un estado propio.
 - [ ] Qué significa "encaja en el segmento" para el grupo B. Necesario en la fase 6.
