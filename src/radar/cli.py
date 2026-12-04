@@ -267,13 +267,73 @@ def decisores(
         typer.echo("Aviso: el cliente del lote no tiene ficha en clientes/; se usan los cargos por defecto.")
     if r.errores:
         typer.echo(f"Aviso: {r.errores} errores internos de Radar. Revísalos arriba.")
-    typer.echo("Ningún email está verificado todavía (fase 5). Detalle de una empresa: radar informe <web>")
+    typer.echo(f"Siguiente: radar verificar --lote {lote} --max-creditos N. Detalle: radar informe <web>")
 
 
 @app.command()
-def verificar() -> None:
+def verificar(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    max_creditos: float = typer.Option(..., "--max-creditos", min=0,
+                                       help="Créditos como mucho en esta ejecución (obligatorio)."),
+    verificador: str = typer.Option("reoon", "--verificador", help="reoon, zerobounce, hunter o reacher."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
+    forzar: bool = typer.Option(False, "--forzar", help="Repetir aunque se comprobara hace menos de 90 días."),
+    genericos: bool = typer.Option(False, "--genericos", help="Verificar también los emails genéricos (info@...)."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación."),
+) -> None:
     """Verifica los emails con el proveedor elegido (gasta créditos)."""
-    _pendiente(5)
+    from radar.importar import id_de_lote
+    from radar.verificacion import ejecutar_verificacion, preparar
+    from radar.verificadores import ErrorVerificador, crear_verificador
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id = id_de_lote(con, lote)
+        v = crear_verificador(verificador)
+    except ErrorRadar as error:
+        _fallar(error)
+    try:
+        plan = preparar(con, lote_id, genericos=genericos, forzar=forzar, limite=limite)
+        typer.echo(f"Lote {lote} · verificador {v.nombre}.")
+        typer.echo(f"Por comprobar: {len(plan.pendientes)} emails · ya comprobados (caché): {plan.en_cache}"
+                   f" · excluidos: {plan.excluidos} · genéricos sin verificar: {plan.genericos_omitidos}"
+                   f" · candidatos de personas ya verificadas: {plan.persona_ya_verificada}")
+        if not plan.pendientes:
+            typer.echo("Nada que verificar. No se ha gastado ningún crédito.")
+            return
+        estimacion = plan.estimacion(v)
+        typer.echo(f"Créditos estimados: como mucho {estimacion:g} · límite de esta ejecución: {max_creditos:g}")
+        if estimacion > max_creditos and v.creditos_por_email:
+            typer.echo(f"Aviso: con ese límite se comprueban como mucho {int(max_creditos // v.creditos_por_email)}.")
+        try:
+            saldo = v.saldo()
+        except ErrorVerificador as error:
+            _fallar(error)
+        if saldo is not None:
+            typer.echo(f"Saldo en {v.nombre}: {saldo:g} créditos.")
+        if not si and not typer.confirm("¿Verificar ahora? Gasta créditos reales", default=False):
+            typer.echo("Cancelado. No se ha gastado ningún crédito.")
+            return
+
+        r = ejecutar_verificacion(con, lote_id, v, plan, max_creditos=max_creditos,
+                                  avisar=lambda mensaje: typer.echo(f"  {mensaje}"))
+    finally:
+        v.cerrar()
+    estados = " · ".join(f"{e} {r.estados[e]}" for e in ("verificado", "arriesgado", "invalido", "desconocido")
+                         if r.estados.get(e))
+    typer.echo(f"Comprobados: {r.comprobados}" + (f" ({estados})" if estados else "")
+               + f" · créditos gastados: {r.creditos:g}.")
+    if r.saltados:
+        typer.echo(f"No hizo falta comprobar {r.saltados} candidatos: su persona ya salió verificada.")
+    if r.excluidos_al_momento:
+        typer.echo(f"{r.excluidos_al_momento} emails entraron en la lista de exclusión durante la verificación.")
+    if r.exclusiones_nuevas:
+        typer.echo(f"{r.exclusiones_nuevas} personas pidieron no ser tratadas (según {v.nombre}):"
+                   " añadidas a la lista de exclusión.")
+    if r.parada:
+        typer.echo(f"Parada: {r.parada}. Quedan {r.sin_hacer} sin comprobar.")
+        if r.errores or "sin créditos" in r.parada:
+            raise typer.Exit(code=1)
 
 
 @app.command()

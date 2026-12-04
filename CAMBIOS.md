@@ -2,8 +2,9 @@
 
 ## Estado actual
 
-- **Hecho:** fases 0 a 4. Prueba real de la fase 4 sobre las 5 webs (22 peticiones): 16 páginas internas útiles, 0 personas (estas inmobiliarias no publican nombres con cargo, solo nombres de pila sueltos), 4 emails genéricos de la propia empresa y 2 razones sociales (una con CIF). En una web, contacto, aviso legal y privacidad devolvían la portada.
-- **Siguiente:** fase 5, verificación de emails.
+- **Hecho:** fases 0 a 5. La fase 5 está probada solo con respuestas simuladas: la primera verificación real (con créditos) la lanza el usuario.
+- **Fase 4:** Prueba real de la fase 4 sobre las 5 webs (22 peticiones): 16 páginas internas útiles, 0 personas (estas inmobiliarias no publican nombres con cargo, solo nombres de pila sueltos), 4 emails genéricos de la propia empresa y 2 razones sociales (una con CIF). En una web, contacto, aviso legal y privacidad devolvían la portada.
+- **Siguiente:** fase 6, puntuación y exportación.
 
 ## Decisiones tomadas
 
@@ -45,8 +46,25 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Email genérico:** solo del dominio de la empresa o de su misma marca con otra terminación (web `.com`, correo `.es`). Si no tiene, uno de correo gratuito. Nunca de terceros: las plantillas de WordPress dejan emails como `info@<tema>.com` (caso real). Los emails de persona se deducen con el dominio que la empresa usa en sus emails publicados.
 - **Señales de contacto sin datos personales:** `CONTACT_FOUND`, `DECISION_MAKER_TITLE`, `LIKELY_OWNER`... dicen sí/no, el cargo o el formato, nunca el nombre ni el email. Así `radar olvidar` puede borrar a una persona sin tocar el historial de señales.
 - **Señal extra `RAZON_SOCIAL`:** razón social y CIF del aviso legal si el titular es una sociedad; `false` si es un autónomo.
+- **Qué se verifica (fase 5):** por defecto solo los emails de persona; los genéricos van al grupo C y no necesitan verificación (`--genericos` para incluirlos). De una persona con varios candidatos se comprueban en orden y se para con el primero `verificado` o `arriesgado` (en un dominio que acepta todo, los demás darían lo mismo).
+- **Caché de verificación:** 90 días por email; 7 si salió `desconocido`, que suele ser pasajero. `--forzar` la ignora.
+- **Estados de cada proveedor** (de su documentación oficial, enlazada en cada `src/radar/verificadores/*.py`): catch-all → `arriesgado`; buzón lleno → `arriesgado`; desechable, desactivado o trampa de spam → `invalido`. Un buzón de rol (info@) que existe en un dominio que no acepta todo cuenta como `verificado`.
+- **Reoon en modo `power`:** el modo `quick` no comprueba el buzón. Su documentación no dice cuántos créditos gasta cada modo: se anota 1 por verificación.
+- **ZeroBounce desde su servidor de la UE** (`api-eu.zerobounce.net`): los emails son datos personales.
+- **Hunter con la clave en la cabecera** `X-API-KEY`, no en la URL. Si responde 451 (la persona pidió que no se traten sus datos), el email entra en la lista de exclusión.
+- **Sin respuesta a tiempo:** no se repite la petición, porque el proveedor pudo hacerla y cobrarla. Queda `desconocido` y se anota el crédito estimado. Los errores de conexión, 5xx y 429 sí se reintentan 3 veces (2, 4 y 8 s).
+- **Saldo:** antes de confirmar se consulta el saldo del proveedor (consulta gratuita) y se muestra.
+- **Señal `EMAIL_STATUS`:** el mejor estado de los emails de la empresa (a igualdad, el de persona). La evidencia dice si es de persona o genérico y qué verificador, nunca la dirección.
 - **Fixtures de decisores inventadas:** como en la fase 3, las páginas de equipo y avisos legales reales llevan datos personales.
 - **Huellas de webs aparcadas** (dominio en venta, página por defecto del hosting): en `src/radar/datos/paginas_aparcadas.yaml`.
+
+## Fase 5 · Verificación
+- **Añadido:** `radar verificar --lote X --max-creditos N [--verificador reoon|zerobounce|hunter|reacher] [--limite N] [--forzar] [--genericos] [--si]`. Antes de gastar muestra cuántos emails, los créditos estimados y el saldo, y pide confirmación.
+- **Añadido:** interfaz común y los cuatro verificadores en `src/radar/verificadores/`, hechos con su documentación oficial. Reintentos con espera creciente; se para sin créditos, con la clave mala o si el proveedor no responde. La clave nunca aparece en los mensajes.
+- **Añadido:** registro de cada crédito en la tabla `creditos` (verificador, email, lote), límite por ejecución y caché por email. Se cruza la lista de exclusión antes de cada llamada.
+- **Añadido:** señal `EMAIL_STATUS`. `REACHER_SECRET` en `.env.example`, por si el servidor de Reacher pide un secreto.
+- **Modificado:** `radar estado` cuenta como verificados solo los `verificado`.
+- **Corregido tras code-review:** un email con sintaxis mala en Hunter paraba la fase; dominios que aceptan todo gastaban un crédito por candidato; los reintentos tras un tiempo agotado podían gastar créditos sin anotar; una exclusión de empresa a mitad de la verificación no se miraba si el email era de otro dominio; `EMAIL_STATUS` ocultaba un genérico verificado.
 
 ## Fase 4 · Decisores y email
 - **Añadido:** `radar decisores --lote X [--limite N] [--forzar] [--max-candidatos 1-3]`: descarga hasta 6 páginas internas por empresa, extrae personas (schema.org, tarjetas de equipo, frases como "fundado por…" y titular del aviso legal), emails publicados (también ofuscados y los de Cloudflare), formato de email de la empresa y candidatos.

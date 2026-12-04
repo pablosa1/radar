@@ -1,4 +1,5 @@
-"""Señales de contacto (docs/02_senales.md). Las calcula `radar decisores`, no `radar senales`.
+"""Señales de contacto (docs/02_senales.md). Las calcula `radar decisores` (y EMAIL_STATUS,
+`radar verificar`), no `radar senales`.
 
 No llevan nombres ni emails en la evidencia: esos datos personales viven solo en las tablas
 personas y emails, con su origen, para poder borrarlos con `radar olvidar`.
@@ -102,3 +103,25 @@ def razon_social(ctx: Contexto) -> Observacion:
         valor = " · ".join(x for x in (r.razon_social, f"CIF {r.cif}" if r.cif else None) if x)
         return Observacion(valor, "aviso legal / privacidad", r.url_legal or legales[0].url, "media")
     return Observacion(False, "sin sociedad como titular (puede ser un autónomo)", legales[0].url, "media")
+
+
+_ORDEN_ESTADOS = ("verificado", "arriesgado", "desconocido", "invalido")
+
+
+@senal("EMAIL_STATUS", "Estado del email", "Resultado de la verificación del mejor email de la empresa.",
+       fase="verificar", creditos=True)
+def email_status(ctx: Contexto) -> Observacion:
+    filas = ctx.memo.get("verificacion")
+    if filas is None:
+        return desconocido("falta la verificación (radar verificar)")
+    if not filas:
+        return desconocido("la empresa no tiene emails (radar decisores)")
+    grupo = [f for f in filas if f["estado_verificacion"]]
+    if not grupo:
+        return desconocido("ningún email comprobado todavía")
+    # El mejor estado de todos; a igualdad, el email de persona.
+    mejor = min(grupo, key=lambda f: (_ORDEN_ESTADOS.index(f["estado_verificacion"]), f["tipo"] != "personal"))
+    tipo = "email de persona" if mejor["tipo"] == "personal" else "email genérico"
+    evidencia = f"{tipo}, {mejor['verificador']} ({len(grupo)} comprobado(s))"
+    confianza = "alta" if mejor["estado_verificacion"] in ("verificado", "invalido") else "media"
+    return Observacion(mejor["estado_verificacion"], evidencia, None, confianza)

@@ -69,7 +69,7 @@ def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
     )
     verificados = contar(
         "SELECT COUNT(*) FROM emails m JOIN lote_empresas le ON le.empresa_id = m.empresa_id"
-        " WHERE le.lote_id = ? AND m.estado_verificacion IS NOT NULL"
+        " WHERE le.lote_id = ? AND m.estado_verificacion = 'verificado'"
     )
     creditos = con.execute(
         "SELECT COALESCE(SUM(cantidad), 0) FROM creditos WHERE lote_id = ?", (lote_id,)

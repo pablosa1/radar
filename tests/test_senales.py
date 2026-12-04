@@ -66,7 +66,8 @@ def test_catalogo_tiene_todas_las_senales_de_la_fase_3():
         "REDES_ENLAZADAS", "SIN_INSTAGRAM", "SIN_VIDEO", "NO_ONLINE_BOOKING", "WHATSAPP_CONTACTO",
         "OPEN_ROLES", "HIRING_ROLE", "ES_COMPETIDOR",
     }
-    assert all(d.nombre and d.descripcion and not d.creditos for d in catalogo().values())
+    assert all(d.nombre and d.descripcion for d in catalogo().values())
+    assert {k for k, d in catalogo().items() if d.creditos} == {"EMAIL_STATUS"}  # la única de pago (docs/02)
 
 
 @pytest.mark.parametrize("estado", ["caida", "aparcada", "bloqueada_antibots", "redirige_fuera", None])
