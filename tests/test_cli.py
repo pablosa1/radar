@@ -34,6 +34,6 @@ def test_python_m_radar_funciona():
 
 
 def test_comando_pendiente_avisa_y_falla():
-    resultado = runner.invoke(app, ["puntuar"])
+    resultado = runner.invoke(app, ["panel"])
     assert resultado.exit_code == 1
-    assert "fase 6" in resultado.output
+    assert "fase 7" in resultado.output

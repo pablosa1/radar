@@ -49,7 +49,7 @@ Las claves de los verificadores van en `.env` (copia `.env.example`). `.env`, `d
 - [x] Portadas con bloqueo antibots o que responden 401/403: estado propio `bloqueada_antibots`, para revisarlas a mano.
 - [ ] Revisar los patrones de señales con más webs reales (`src/radar/datos/patrones_senales.yaml` y `tecnologias.yaml`).
 - [x] Descargar la página de empleo en la fase 4, para que `HIRING_ROLE` pueda decidir. Hecho: la descarga `radar decisores`.
-- [ ] Qué significa "encaja en el segmento" para el grupo B. Necesario en la fase 6.
+- [x] Qué significa "encaja en el segmento" para el grupo B: encaje por pesos de señales en la ficha (`pesos`, `umbral_b`). Para Mafix lo propuso Claude por delegación del usuario; está explicado en `clientes/mafix.yaml`.
 - [ ] Añadir `uvicorn` como dependencia para servir el panel. No está en docs/04, se pregunta en la fase 7.
 - [ ] Revisión del abogado: base legal para guardar nombre, cargo y email de decisores (RGPD) y uso posterior en email comercial (LSSI).
 - [ ] Señales clave de Mafix, a confirmar en la entrevista con el cliente.

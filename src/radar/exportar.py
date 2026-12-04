@@ -1,0 +1,245 @@
+"""Fase 6: exportar (docs/01_especificacion.md, apartado 9). Tres archivos en exportaciones/<lote>/:
+
+1. smartlead.csv: grupos de `exportar_grupos` (por defecto A y B), una fila por persona. Solo emails
+   `verificado` (o `arriesgado` si la ficha lo acepta), nunca uno excluido, inválido, desconocido o sin
+   verificar; y no se repite un email ya exportado en otra ocasión (salvo con `repetir`). Para Smartlead:
+   separado por comas, UTF-8 sin BOM.
+2. completo.csv: todas las empresas, con todas las señales, personas, emails, estados y motivos.
+3. descartes.csv: las descartadas y por qué.
+completo y descartes son para Excel en español: separados por punto y coma, UTF-8 con BOM, y una
+celda que empiece por = + - @ lleva un apóstrofo delante (no se ejecuta como fórmula).
+
+Se puntúa siempre antes de exportar, para no exportar grupos de una puntuación vieja. Cada email que
+sale en smartlead.csv queda registrado en la tabla exportaciones. Si ya había un smartlead.csv, se
+guarda como smartlead-<fecha>.csv antes de escribir el nuevo (puede no estar subido todavía).
+"""
+
+import csv
+import json
+import os
+import re
+import sqlite3
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from radar.db import ahora
+from radar.errores import ErrorRadar
+from radar.puntuacion import EmailEmpresa, Puntuacion, puntuar, utilizables
+
+COLUMNAS_SMARTLEAD = ["email", "first_name", "last_name", "company_name", "website", "cargo", "grupo",
+                      "senal_principal", "evidencia", "municipio"]
+PERSONAS_EN_COMPLETO = 2
+
+
+def carpeta_exportaciones() -> Path:
+    return Path(os.environ.get("RADAR_EXPORTACIONES", "exportaciones"))
+
+
+@dataclass
+class ResumenExportacion:
+    carpeta: str = ""
+    grupos: dict = field(default_factory=dict)
+    filas_smartlead: int = 0
+    ya_exportados: int = 0  # emails que ya salieron antes y no se repiten
+    empresas: int = 0
+    descartadas: int = 0
+    anterior: str | None = None  # nombre con el que se guardó el smartlead.csv anterior
+
+
+def _celda_excel(valor) -> str:
+    texto = "" if valor is None else str(valor)
+    texto = " ".join(texto.split())  # sin saltos de línea dentro de una celda
+    return "'" + texto if texto[:1] in ("=", "+", "-", "@") else texto
+
+
+def _formatear(valor) -> str:
+    if valor is None:
+        return "desconocido"
+    if valor is True:
+        return "sí"
+    if valor is False:
+        return "no"
+    if isinstance(valor, list):
+        return ", ".join(map(str, valor)) if valor else "ninguno"
+    return str(valor)
+
+
+def _nombre_carpeta(lote: str) -> str:
+    return re.sub(r"[^\w.-]+", "_", lote).strip("._") or "lote"
+
+
+def _escribir(ruta: Path, columnas: list[str], filas: list[dict], *, excel: bool) -> None:
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    temporal = ruta.with_suffix(".tmp")
+    with temporal.open("w", encoding="utf-8-sig" if excel else "utf-8", newline="") as archivo:
+        escritor = csv.DictWriter(archivo, fieldnames=columnas, delimiter=";" if excel else ",",
+                                  extrasaction="ignore")
+        escritor.writeheader()
+        for fila in filas:
+            escritor.writerow({k: (_celda_excel(v) if excel else ("" if v is None else str(v)))
+                               for k, v in fila.items()})
+    temporal.replace(ruta)  # nunca queda un CSV a medias
+
+
+def _guardar_anterior(con: sqlite3.Connection, ruta: Path) -> str | None:
+    """Renombra el smartlead.csv anterior con su fecha y actualiza el registro. Devuelve el nombre nuevo."""
+    if not ruta.exists():
+        return None
+    from datetime import datetime
+
+    marca = datetime.fromtimestamp(ruta.stat().st_mtime).strftime("%Y%m%d-%H%M%S")
+    destino = ruta.with_name(f"{ruta.stem}-{marca}{ruta.suffix}")
+    n = 1
+    while destino.exists():
+        n += 1
+        destino = ruta.with_name(f"{ruta.stem}-{marca}-{n}{ruta.suffix}")
+    ruta.replace(destino)
+    with con:
+        con.execute("UPDATE exportaciones SET archivo = ? WHERE archivo = ?", (destino.as_posix(), ruta.as_posix()))
+    return destino.name
+
+
+def _ya_exportados(con: sqlite3.Connection) -> tuple[set[int], set[int]]:
+    """(emails, personas) que ya salieron en algún smartlead.csv: un contacto no se carga dos veces."""
+    filas = con.execute("SELECT DISTINCT m.id, m.persona_id FROM exportaciones x JOIN emails m ON m.id = x.email_id"
+                        ).fetchall()
+    return {f[0] for f in filas}, {f[1] for f in filas if f[1] is not None}
+
+
+def _texto_seguro(valor) -> str:
+    """Texto sacado de webs, sin caracteres de fórmula al principio (por si se abre en Excel)."""
+    return ("" if valor is None else str(valor)).lstrip("=+-@ \t")
+
+
+def _filas_smartlead(con, resultados: list[Puntuacion], ficha: dict, repetir: bool,
+                     resumen: ResumenExportacion) -> list[tuple[dict, int]]:
+    grupos = set(ficha.get("exportar_grupos") or ["A", "B"])
+    ya, personas_ya = (set(), set()) if repetir else _ya_exportados(con)
+    filas = []
+    for r in resultados:
+        if r.grupo not in grupos:
+            continue
+        e = r.empresa
+        buenos, _arriesgados, genericos = utilizables(e, ficha)
+        # Un genérico solo sale si está verificado (o arriesgado y aceptado), como cualquier otro.
+        validos = ("verificado", "arriesgado") if ficha.get("aceptar_arriesgados") else ("verificado",)
+        genericos = [m for m in genericos if m.estado in validos]
+        elegidos: list[EmailEmpresa] = []
+        por_persona: dict[int, EmailEmpresa] = {}
+        for m in sorted(buenos, key=lambda m: (m.estado != "verificado", m.origen != "publicado", m.id)):
+            por_persona.setdefault(m.persona_id, m)  # un email por persona: el mejor
+        elegidos = list(por_persona.values()) or genericos[:1]
+        principal = r.senal_principal
+        for m in elegidos:
+            if m.id in ya or (m.persona_id is not None and m.persona_id in personas_ya):
+                resumen.ya_exportados += 1
+                continue
+            if m.excluido or m.estado not in validos:  # doble comprobación: nunca debería pasar
+                raise ErrorRadar(f"Radar iba a exportar un email no utilizable ({m.estado}); se para la exportación")
+            persona = e.personas.get(m.persona_id) or {}
+            apellidos = " ".join(x for x in (persona.get("apellido1"), persona.get("apellido2")) if x)
+            filas.append(({
+                "email": m.email,
+                "first_name": _texto_seguro(persona.get("nombre")),
+                "last_name": _texto_seguro(apellidos),
+                "company_name": _texto_seguro(e.fila.get("nombre") or e.fila["dominio"]),
+                "website": e.fila["dominio"],
+                "cargo": _texto_seguro(persona.get("cargo")),
+                "grupo": r.grupo,
+                "senal_principal": principal.nombre if principal else "",
+                "evidencia": _texto_seguro(principal.evidencia) if principal else "",
+                "municipio": _texto_seguro(e.fila.get("municipio")),
+            }, m.id))
+    return filas
+
+
+def _columnas_extra(resultados: list[Puntuacion]) -> list[str]:
+    extra: list[str] = []
+    for r in resultados:
+        for clave in json.loads(r.empresa.fila.get("extra_json") or "{}"):
+            if clave not in extra:
+                extra.append(clave)
+    return extra
+
+
+def _base(r: Puntuacion, extra: list[str]) -> dict:
+    f = r.empresa.fila
+    datos = {"dominio": f["dominio"] or "", "nombre": f["nombre"], "municipio": f["municipio"], "sector": f["sector"],
+             "telefono": f["telefono"], "fuente": f["fuente"], "estado_web": f["estado_perfil"] or "pendiente",
+             "grupo": r.grupo, "motivo": r.motivo}
+    otras = json.loads(f.get("extra_json") or "{}")
+    datos.update({f"csv_{k}": otras.get(k) for k in extra})
+    return datos
+
+
+def _filas_completo(resultados: list[Puntuacion], extra: list[str]) -> tuple[list[str], list[dict]]:
+    from radar.senales.catalogo import catalogo
+
+    senales = catalogo()
+    columnas = ["dominio", "nombre", "municipio", "sector", "telefono", "fuente", "estado_web", "grupo", "motivo",
+                "puntos"]
+    for i in range(1, PERSONAS_EN_COMPLETO + 1):
+        columnas += [f"persona{i}", f"cargo{i}", f"email{i}", f"estado_email{i}"]
+    columnas += ["email_generico", "estado_email_generico"]
+    columnas += [f"csv_{k}" for k in extra] + [d.nombre for d in senales.values()]
+    filas = []
+    for r in resultados:
+        e = r.empresa
+        fila = _base(r, extra) | {"puntos": r.puntos if r.grupo != "descartada" else ""}
+        # Nada de una empresa o un email excluidos: ni nombres ni direcciones.
+        if not e.excluida:
+            # Quien tiene un email excluido (pidió la baja) no sale, ni su nombre.
+            con_baja = {m.persona_id for m in e.emails if m.excluido and m.persona_id is not None}
+            personas = sorted((p for p in e.personas.values() if p["id"] not in con_baja),
+                              key=lambda p: (p["prioridad_cargo"] or 99, p["id"]))
+            for i, p in enumerate(personas[:PERSONAS_EN_COMPLETO], start=1):
+                emails = [m for m in e.emails if m.persona_id == p["id"] and not m.excluido]
+                mejor = min(emails, key=lambda m: (m.estado != "verificado", m.estado is None, m.id), default=None)
+                fila |= {f"persona{i}": p["nombre_completo"], f"cargo{i}": p["cargo"],
+                         f"email{i}": mejor.email if mejor else "",
+                         f"estado_email{i}": (mejor.estado or "sin verificar") if mejor else ""}
+            generico = next((m for m in e.emails if m.tipo == "generico" and not m.excluido), None)
+            if generico:
+                fila |= {"email_generico": generico.email,
+                         "estado_email_generico": generico.estado or "sin verificar"}
+        for id_senal, d in senales.items():
+            s = e.senales.get(id_senal)
+            fila[d.nombre] = _formatear(s.valor) if s else ""
+        filas.append(fila)
+    return columnas, filas
+
+
+def exportar(con: sqlite3.Connection, lote_id: int, lote: str, ficha: dict, cliente: str, *,
+             repetir: bool = False) -> ResumenExportacion:
+    resultados = puntuar(con, lote_id, ficha, cliente)
+    carpeta = carpeta_exportaciones() / _nombre_carpeta(lote)
+    resumen = ResumenExportacion(carpeta=str(carpeta), empresas=len(resultados))
+    for r in resultados:
+        resumen.grupos[r.grupo] = resumen.grupos.get(r.grupo, 0) + 1
+    resumen.descartadas = resumen.grupos.get("descartada", 0)
+
+    smartlead = _filas_smartlead(con, resultados, ficha, repetir, resumen)
+    extra = _columnas_extra(resultados)
+    columnas_completo, completo = _filas_completo(resultados, extra)
+    descartadas = [r for r in resultados if r.grupo == "descartada"]
+    columnas_descartes = ["dominio", "nombre", "municipio", "sector", "telefono", "fuente", "estado_web", "motivo"]
+    columnas_descartes += [f"csv_{k}" for k in extra]
+
+    # Primero se calcula todo; solo entonces se aparta el smartlead.csv anterior y se escriben los nuevos.
+    resumen.anterior = _guardar_anterior(con, carpeta / "smartlead.csv")
+    _escribir(carpeta / "smartlead.csv", COLUMNAS_SMARTLEAD, [f for f, _id in smartlead], excel=False)
+    _escribir(carpeta / "completo.csv", columnas_completo, completo, excel=True)
+    _escribir(carpeta / "descartes.csv", columnas_descartes, [_base(r, extra) for r in descartadas], excel=True)
+    resumen.filas_smartlead = len(smartlead)
+
+    momento = ahora()
+    archivo = (carpeta / "smartlead.csv").as_posix()
+    with con:
+        con.executemany("INSERT INTO exportaciones (lote_id, archivo, email_id, exportada_en) VALUES (?, ?, ?, ?)",
+                        [(lote_id, archivo, email_id, momento) for _f, email_id in smartlead])
+        con.execute(
+            "INSERT INTO ejecuciones (fase, lote_id, inicio, fin, procesadas, errores, resumen_json)"
+            " VALUES ('exportar', ?, ?, ?, ?, 0, ?)",
+            (lote_id, momento, ahora(), len(resultados),
+             json.dumps(resumen.__dict__, ensure_ascii=False)))
+    return resumen

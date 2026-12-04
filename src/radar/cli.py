@@ -63,9 +63,13 @@ def importar(
     lote: str = typer.Option(..., "--lote", help="Nombre del lote, por ejemplo murcia-hosteleria-01."),
 ) -> None:
     """Importa un CSV de empresas en un lote."""
+    from radar.config import carpeta_clientes, cargar_ficha
     from radar.importar import importar_csv
 
     try:
+        if cargar_ficha(cliente) is None:
+            raise ErrorRadar(f"No existe la ficha del cliente {cliente}: crea {carpeta_clientes()}/"
+                             f"{cliente.strip().lower()}.yaml (ver clientes/mafix.yaml).")
         r = importar_csv(conectar(ruta_bd()), archivo, cliente, lote)
     except ErrorRadar as error:
         _fallar(error)
@@ -336,28 +340,132 @@ def verificar(
             raise typer.Exit(code=1)
 
 
+def _lote_y_ficha(con, lote: str):
+    from radar.config import carpeta_clientes, cargar_ficha
+    from radar.importar import id_de_lote
+
+    lote_id = id_de_lote(con, lote)
+    cliente = con.execute("SELECT cliente FROM lotes WHERE id = ?", (lote_id,)).fetchone()["cliente"]
+    ficha = cargar_ficha(cliente)
+    if ficha is None:
+        raise ErrorRadar(f"El cliente {cliente} del lote no tiene ficha: crea {carpeta_clientes()}/"
+                         f"{cliente.strip().lower()}.yaml (ver clientes/mafix.yaml).")
+    return lote_id, cliente, ficha
+
+
+def _mostrar_grupos(grupos: dict) -> str:
+    return " · ".join(f"{g} {grupos[g]}" for g in ("A", "B", "C", "descartada") if grupos.get(g)) or "ninguna"
+
+
 @app.command()
-def puntuar() -> None:
+def puntuar(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    detalle: bool = typer.Option(False, "--detalle", help="Mostrar el grupo y el motivo de cada empresa."),
+) -> None:
     """Asigna grupo A, B, C o descartada según la ficha del cliente."""
-    _pendiente(6)
+    from radar.puntuacion import puntuar as puntuar_lote
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id, cliente, ficha = _lote_y_ficha(con, lote)
+        resultados = puntuar_lote(con, lote_id, ficha, cliente)
+    except ErrorRadar as error:
+        _fallar(error)
+    grupos: dict = {}
+    for r in resultados:
+        grupos[r.grupo] = grupos.get(r.grupo, 0) + 1
+    typer.echo(f"Lote {lote} · ficha {cliente}: {len(resultados)} empresas → {_mostrar_grupos(grupos)}.")
+    if detalle:
+        for r in resultados:
+            typer.echo(f"  {r.empresa.fila['dominio'] or '(sin web)'}: {r.grupo} · {r.motivo}")
+    else:
+        typer.echo("Motivo de cada empresa: radar puntuar --lote <lote> --detalle")
 
 
 @app.command()
-def exportar() -> None:
-    """Genera smartlead.csv, completo.csv y descartes.csv."""
-    _pendiente(6)
+def exportar(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    repetir: bool = typer.Option(False, "--repetir", help="Incluir en smartlead.csv emails ya exportados antes."),
+) -> None:
+    """Genera smartlead.csv, completo.csv y descartes.csv (puntúa antes)."""
+    from radar.exportar import exportar as exportar_lote
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id, cliente, ficha = _lote_y_ficha(con, lote)
+        r = exportar_lote(con, lote_id, lote, ficha, cliente, repetir=repetir)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo(f"Lote {lote} · ficha {cliente}: {r.empresas} empresas → {_mostrar_grupos(r.grupos)}.")
+    typer.echo(f"Archivos en {r.carpeta}:")
+    grupos = ", ".join(ficha["exportar_grupos"])
+    typer.echo(f"  smartlead.csv  {r.filas_smartlead} contactos (grupos {grupos}, solo emails verificados)")
+    typer.echo(f"  completo.csv   {r.empresas} empresas")
+    typer.echo(f"  descartes.csv  {r.descartadas} empresas")
+    if r.ya_exportados:
+        typer.echo(f"{r.ya_exportados} contactos ya se habían exportado antes y no se repiten (--repetir para incluirlos).")
+    if r.anterior:
+        typer.echo(f"El smartlead.csv anterior se ha guardado como {r.anterior}.")
 
 
 @app.command()
-def todo() -> None:
-    """Ejecuta todas las fases en orden."""
-    _pendiente(6)
+def todo(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    max_creditos: float = typer.Option(..., "--max-creditos", min=0,
+                                       help="Créditos como mucho para la verificación (obligatorio)."),
+    verificador: str = typer.Option("reoon", "--verificador", help="reoon, zerobounce, hunter o reacher."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
+    sin_gtm: bool = typer.Option(False, "--sin-gtm", help="No descargar el contenedor de Google Tag Manager."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación antes de gastar créditos."),
+) -> None:
+    """Ejecuta todas las fases en orden: perfil, señales, decisores, verificar y exportar."""
+    pasos = [
+        ("perfil", lambda: perfil(lote=lote, limite=limite, forzar=False, sin_gtm=sin_gtm)),
+        ("señales", lambda: senales(lote=lote, limite=limite, forzar=False)),
+        ("decisores", lambda: decisores(lote=lote, limite=limite, forzar=False, max_candidatos=1)),
+        # Otra vez: HIRING_ROLE lee la página de empleo que descarga `decisores`.
+        ("señales (con la página de empleo)", lambda: senales(lote=lote, limite=limite, forzar=False)),
+        ("verificar", lambda: verificar(lote=lote, max_creditos=max_creditos, verificador=verificador,
+                                        limite=limite, forzar=False, genericos=False, si=si)),
+        ("exportar", lambda: exportar(lote=lote, repetir=False)),
+    ]
+    for i, (nombre, paso) in enumerate(pasos, start=1):
+        typer.echo(f"\n== {i}/{len(pasos)} · {nombre} ==")
+        paso()
+    typer.echo(f"\nTodo hecho. Estado del lote: radar estado --lote {lote}")
 
 
 @app.command()
-def olvidar() -> None:
+def olvidar(
+    email: str = typer.Option(..., "--email", help="Email de la persona."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación."),
+) -> None:
     """Borra a una persona y deja su email excluido (derecho de supresión)."""
-    _pendiente(6)
+    from radar.descarga.cache import Cache
+    from radar.olvidar import olvidar as olvidar_email
+
+    email = email.strip().lower()
+    if "@" not in email:
+        _fallar(ErrorRadar(f"No parece un email: {email}"))
+    if not si and not typer.confirm(
+            f"Se borrará a la persona de {email}, sus emails, sus páginas en caché y sus filas exportadas."
+            " No se puede deshacer. ¿Seguir?", default=False):
+        typer.echo("Cancelado. No se ha borrado nada.")
+        return
+    con = conectar(ruta_bd())
+    r = olvidar_email(con, Cache(carpeta_datos()), email)
+    if r.encontrado:
+        typer.echo(f"Borrado: {r.personas} persona(s), {r.emails} email(s), {r.observaciones} observaciones"
+                   f" de contacto y {r.paginas} página(s) en caché.")
+    else:
+        typer.echo("Ese email no estaba en la base de datos.")
+    typer.echo(f"Corregidos {len(r.archivos)} CSV exportados" + (": " + ", ".join(r.archivos) if r.archivos else "."))
+    typer.echo("El email ya estaba en la lista de exclusión." if r.ya_excluido
+               else "El email queda en la lista de exclusión: no se volverá a contactar.")
+    if r.portada_borrada:
+        typer.echo("Aviso: la portada de su empresa también se borró de la caché; repite el perfil de esa empresa"
+                   " (radar perfil --forzar) para recalcular sus señales.")
+    typer.echo("Recuerda: si el contacto ya se subió a Smartlead u otra herramienta, bórralo también allí.")
 
 
 @app.command()

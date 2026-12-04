@@ -2,9 +2,9 @@
 
 ## Estado actual
 
-- **Hecho:** fases 0 a 5. La fase 5 está probada solo con respuestas simuladas: la primera verificación real (con créditos) la lanza el usuario.
+- **Hecho:** fases 0 a 6. Las fases 5 y 6 están probadas solo con datos simulados: la primera verificación real (con créditos) la lanza el usuario.
 - **Fase 4:** Prueba real de la fase 4 sobre las 5 webs (22 peticiones): 16 páginas internas útiles, 0 personas (estas inmobiliarias no publican nombres con cargo, solo nombres de pila sueltos), 4 emails genéricos de la propia empresa y 2 razones sociales (una con CIF). En una web, contacto, aviso legal y privacidad devolvían la portada.
-- **Siguiente:** fase 6, puntuación y exportación.
+- **Siguiente:** fase 7, panel.
 
 ## Decisiones tomadas
 
@@ -15,7 +15,7 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Filas sin web:** empresa con `dominio` vacío, reconocida por su fila original para no duplicarla al reimportar.
 - **Dominios con tildes:** se guardan siempre en Unicode (`cañabar.es`), aunque lleguen en punycode (`xn--…`).
 - **Columna `web`:** también se reconoce si se llama `url`, `website`, `página web` o `sitio web`.
-- **`--cliente`:** aún no se comprueba que exista la ficha. Se hará en la fase 6.
+- **`--cliente`:** `radar importar` falla si no existe `clientes/<cliente>.yaml`.
 - **Proceso:** cada fase se revisa con la skill `code-review` antes del commit y se anota aquí.
 - **Identificador:** `RadarBot/0.1 (+mailto:<contacto>)` con un email, porque aún no hay web. docs/05 pide una URL; si `RADAR_CONTACTO` empieza por `http`, se usa como URL.
 - **https y http:** se prueba primero https; si no conecta o no contesta, http (queda anotado "sin https").
@@ -56,7 +56,22 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Saldo:** antes de confirmar se consulta el saldo del proveedor (consulta gratuita) y se muestra.
 - **Señal `EMAIL_STATUS`:** el mejor estado de los emails de la empresa (a igualdad, el de persona). La evidencia dice si es de persona o genérico y qué verificador, nunca la dirección.
 - **Fixtures de decisores inventadas:** como en la fase 3, las páginas de equipo y avisos legales reales llevan datos personales.
+- **Grupos para Mafix** (el usuario delegó el diseño; Mafix vende gestión de redes y Meta Ads por cuota, con contenido de foto y reels): señales clave = ya anuncia en Meta o Google, busca perfil de marketing o redes, o revisión manual `redes_abandonadas`. Encaje con pesos: sin Instagram 3, sin vídeo 2; blog parado, copyright antiguo, vacantes, WhatsApp, sin reservas online y propietario visible 1; agencia actual -2. B desde 2 puntos (`umbral_b`). Solo `municipios: [Murcia]`; sin filtro de sector.
+- **Ficha validada** (`src/radar/ficha.py`): campos desconocidos o IDs de señal que no existen dan error al cargarla. Campos nuevos respecto a docs/04: `pesos`, `umbral_b` y `sectores`. `revision_manual:<campo>` vale como señal clave o de apoyo (no en `descartar_si`).
+- **Orden de las reglas:** excluida → sin web → fuera de zona o sector → `descartar_si` → A/B/C según email y señales → descartada sin email utilizable. Una empresa sin municipio o sector cuenta como dentro. Una web caída, no encontrada o aparcada solo descarta si no queda email utilizable. Las señales de confianza baja no cuentan (el motivo lo dice).
+- **CSV:** `smartlead.csv` con comas, UTF-8 sin BOM, un email por persona (primero el verificado; un genérico solo si está verificado) y sin caracteres de fórmula al principio de los textos de la web. `completo.csv` y `descartes.csv` con `;`, BOM y celdas que parecen fórmulas escapadas con `'` (para Excel). Van en `exportaciones/<lote>/`.
+- **No repetir contactos:** la tabla `exportaciones` guarda cada email exportado; ni ese email ni otro de la misma persona vuelven a salir (`--repetir` para forzarlo). El `smartlead.csv` anterior se renombra con su fecha, nunca se pisa.
+- **`radar olvidar`:** borra persona, emails y señales de contacto de su empresa, las páginas en caché que la nombran, y la quita de los CSV ya exportados (su nombre solo en las filas de su empresa, para no tocar a un homónimo). El email queda en exclusiones.
+- **`radar todo`:** perfil → señales → decisores → señales (para `HIRING_ROLE`) → verificar → exportar. Pide `--max-creditos` y confirma antes de verificar, como `radar verificar`.
 - **Huellas de webs aparcadas** (dominio en venta, página por defecto del hosting): en `src/radar/datos/paginas_aparcadas.yaml`.
+
+## Fase 6 · Puntuación y exportación
+- **Añadido:** ficha de cliente validada con pydantic (`src/radar/ficha.py`) y `clientes/mafix.yaml` reescrita con los grupos explicados.
+- **Añadido:** `radar puntuar --lote X [--detalle]`: grupo A, B, C o descartada con su motivo, guardado en `puntuaciones`.
+- **Añadido:** `radar exportar --lote X [--repetir]`: `smartlead.csv`, `completo.csv` y `descartes.csv`, con registro en `exportaciones`. Prueba del criterio de la fase: ningún email excluido, inválido o sin verificar sale en `smartlead.csv`.
+- **Añadido:** `radar todo --lote X --max-creditos N` y `radar olvidar --email X`.
+- **Modificado:** `radar importar` exige que exista la ficha del cliente.
+- **Corregido tras code-review:** señales de confianza baja que contaban como clave; una web caída descartaba un contacto ya verificado; `completo.csv` llevaba el nombre de quien pidió la baja; textos de la web que empezaban por `=` en `smartlead.csv`; la misma persona podía salir dos veces con otro email; `radar olvidar` borraba también a homónimos de otras empresas; un fallo al exportar dejaba el `smartlead.csv` anterior apartado.
 
 ## Fase 5 · Verificación
 - **Añadido:** `radar verificar --lote X --max-creditos N [--verificador reoon|zerobounce|hunter|reacher] [--limite N] [--forzar] [--genericos] [--si]`. Antes de gastar muestra cuántos emails, los créditos estimados y el saldo, y pide confirmación.

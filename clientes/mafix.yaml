@@ -1,23 +1,42 @@
-# Ficha de Mafix (docs/04_arquitectura.md). Valores provisionales hasta la entrevista.
-# Por ahora Radar solo usa palabras_competidor y palabras_vacante (señales de la fase 3);
-# el resto se valida y se usa en la fase 6 (puntuación).
+# Ficha de Mafix (docs/04_arquitectura.md). Valores provisionales hasta la entrevista con el cliente.
+# Se valida al cargarla (src/radar/ficha.py): un campo mal escrito o una señal que no existe da error.
+#
+# Cómo se reparten los grupos (src/radar/puntuacion.py):
+#   A: email de persona verificado + al menos una señal clave (ya invierte o busca ayuda ahora).
+#   B: email de persona verificado, sin señal clave, con encaje >= umbral_b (puntos de `pesos`).
+#   C: email arriesgado (el dominio acepta todo), solo email genérico o encaje bajo.
+#   Descartada: excluida, competidor, sin web, fuera de municipios/sectores o sin email utilizable.
 cliente: mafix
 nombre: Mafix Studios
 oferta: Gestión de redes sociales y Meta Ads por cuota mensual, con contenido (fotos y reels)
 
+# Intención: ya gasta en publicidad digital o busca a alguien para hacerlo.
 senales_clave:            # cualquiera de estas → grupo A
-  - RUNNING_META_ADS
-  - RUNNING_GOOGLE_ADS
-  - HIRING_ROLE
+  - RUNNING_META_ADS      # ya paga Meta Ads: Mafix lo gestiona y lo mejora
+  - RUNNING_GOOGLE_ADS    # invierte en anuncios: abierto a probar Meta
+  - HIRING_ROLE           # busca community manager o marketing: Mafix es la alternativa por cuota
   - revision_manual:redes_abandonadas
 
-senales_apoyo:            # se muestran y se exportan, no cambian el grupo
+senales_apoyo:            # se muestran y se exportan
   - SIN_VIDEO
   - BLOG_STALE
   - COPYRIGHT_ANTIGUO
   - SIN_INSTAGRAM
   - NO_ONLINE_BOOKING
   - INCUMBENT_AGENCY
+
+# Encaje: lo que Mafix resuelve. Decide entre B y C y ordena dentro de cada grupo.
+pesos:
+  SIN_INSTAGRAM: 3        # no está en la red principal del servicio
+  SIN_VIDEO: 2            # sin vídeo en la web: reels y contenido
+  BLOG_STALE: 1           # contenido abandonado
+  COPYRIGHT_ANTIGUO: 1    # web descuidada
+  OPEN_ROLES: 1           # está contratando: crece
+  WHATSAPP_CONTACTO: 1    # negocio de trato directo con el cliente
+  NO_ONLINE_BOOKING: 1    # los anuncios pueden llevar reservas
+  LIKELY_OWNER: 1         # hablamos con quien decide
+  INCUMBENT_AGENCY: -2    # ya trabaja con una agencia
+umbral_b: 2
 
 descartar_si:
   - ES_COMPETIDOR
@@ -34,4 +53,5 @@ cargos_preferidos:        # orden de prioridad
 max_personas_por_empresa: 2
 exportar_grupos: [A, B]
 aceptar_arriesgados: false
-municipios: [Murcia]      # vacío = sin filtro
+municipios: [Murcia]      # vacío = sin filtro; las empresas sin municipio en el CSV cuentan como dentro
+sectores: []              # vacío = sin filtro (columna `sector` del CSV)
