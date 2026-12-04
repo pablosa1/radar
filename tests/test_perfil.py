@@ -125,6 +125,27 @@ def test_robots_404_permite_todo():
 
 
 @respx.mock
+def test_servidor_que_devuelve_la_portada_para_todo():
+    """Caso real (fase 2): robots.txt y sitemap.xml responden 200 con el HTML de la portada."""
+    for ruta in ("robots.txt", "", "sitemap.xml"):
+        respx.get(f"{BASE}/{ruta}").respond(200, content=PORTADA, headers={"content-type": "text/html"})
+    r = perfilar(con_gtm=False)
+    assert r.estado == "ok"
+    assert "robots.txt devuelve HTML" in r.detalle
+    assert "sin sitemap (la URL devuelve otra cosa)" in r.detalle
+    sitemap = r.paginas[2]
+    assert (sitemap.tipo, sitemap.estado_http, sitemap.cuerpo) == ("sitemap", 200, b"")
+
+
+@respx.mock
+def test_robots_sin_content_type_pero_con_html():
+    respx.get(f"{BASE}/robots.txt").respond(200, content=b"\n<!DOCTYPE html><html><body>Disallow: /</body></html>")
+    respx.get(f"{BASE}/").respond(200, content=PORTADA)
+    respx.get(f"{BASE}/sitemap.xml").respond(404)
+    assert perfilar(con_gtm=False).estado == "ok"  # no se interpreta el HTML como reglas
+
+
+@respx.mock
 def test_redireccion_a_www_es_el_mismo_sitio():
     respx.get(f"{BASE}/robots.txt").respond(301, headers={"location": f"https://www.{D}/robots.txt"})
     respx.get(f"https://www.{D}/robots.txt").respond(200, text="User-agent: *\nAllow: /\n")

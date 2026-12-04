@@ -85,6 +85,18 @@ def dominio_de_parking(url: str) -> str | None:
     return None
 
 
+def _parece_html(r: Respuesta) -> bool:
+    if "html" in r.cabeceras.get("content-type", "").lower():
+        return True
+    inicio = r.cuerpo[:512].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    return inicio.startswith((b"<!doctype html", b"<html", b"<head", b"<body"))
+
+
+def _parece_sitemap(cuerpo: bytes) -> bool:
+    inicio = cuerpo[:4096].lower()
+    return b"<urlset" in inicio or b"<sitemapindex" in inicio
+
+
 # --- Perfil de un dominio ---------------------------------------------------------
 
 class Perfilador:
@@ -116,6 +128,10 @@ class Perfilador:
         paginas.append(PaginaDescargada("robots", r_robots.url, r_robots.estado_http, r_robots.cuerpo))
         if r_robots.redirige_a:
             robots = Robots(url=r_robots.url)  # robots.txt en otro sitio: no se lee, sin reglas
+        elif r_robots.estado_http == 200 and _parece_html(r_robots):
+            # Hay servidores que devuelven su portada para cualquier URL ("soft 404").
+            robots = Robots(url=r_robots.url)
+            notas.append("robots.txt devuelve HTML (se trata como si no existiera)")
         else:
             robots = interpretar(r_robots.estado_http, r_robots.texto, r_robots.url)
         if robots.bloquea_todo:
@@ -200,6 +216,10 @@ class Perfilador:
             except (OSError, EOFError):
                 notas.append("sitemap comprimido ilegible")
                 return None
+        if not _parece_sitemap(cuerpo):
+            # Responde 200 pero no es un sitemap (normalmente, la portada otra vez): sin contenido.
+            notas.append("sin sitemap (la URL devuelve otra cosa)")
+            return PaginaDescargada("sitemap", r.url, r.estado_http, b"")
         return PaginaDescargada("sitemap", r.url, r.estado_http, cuerpo)
 
     async def _gtm(self, html: str, notas: list[str]) -> PaginaDescargada | None:

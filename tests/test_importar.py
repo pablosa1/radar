@@ -102,6 +102,14 @@ def test_lote_de_otro_cliente_da_error(con):
         importar_csv(con, EJEMPLO, "otro", "prueba-01")
 
 
+def test_una_sola_columna_no_tiene_separador(tmp_path):
+    ruta = tmp_path / "e.csv"
+    ruta.write_text("web\nbar.es\nhttp://otro.es/\n", encoding="utf-8")
+    lectura = leer_csv(ruta)
+    assert lectura.separador == ""
+    assert [f["web"] for f in lectura.filas] == ["bar.es", "http://otro.es/"]
+
+
 def test_columnas_repetidas_dan_error(tmp_path):
     ruta = tmp_path / "e.csv"
     ruta.write_text("web;notas;notas\nbar.es;a;b\n", encoding="utf-8")

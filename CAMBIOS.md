@@ -2,9 +2,8 @@
 
 ## Estado actual
 
-- **Hecho:** fases 0 y 1. Fase 2 programada y probada con fixtures.
-- **Falta para cerrar la fase 2:** la ejecución real con `--limite 5` sobre las 5 webs de prueba. Antes hay que poner `RADAR_CONTACTO` en `.env`.
-- **Siguiente:** fase 3, señales. Antes hay que resolver lo de los sitemaps índice (README, "Pendiente de decidir").
+- **Hecho:** fases 0, 1 y 2. Prueba real de la fase 2: 5 inmobiliarias de Murcia, las 5 `ok`, 19 peticiones.
+- **Siguiente:** fase 3, señales. Antes hay que resolver lo de los sitemaps índice (README, "Pendiente de decidir"): 2 de las 5 webs reales usan `sitemap_index.xml`.
 
 ## Decisiones tomadas
 
@@ -25,6 +24,7 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Caídas:** se reintentan en cada ejecución. El resto de estados se reutiliza 90 días (`--forzar` para repetir).
 - **Sitemap:** solo el principal (el de robots.txt o `/sitemap.xml`). Si da 404 se guarda igualmente, para distinguir "no tiene" de "no se miró".
 - **GTM:** solo el primer contenedor de la portada. Se respeta el robots.txt de Google Tag Manager y su ritmo es común a todas las empresas.
+- **Servidores que devuelven la portada para cualquier URL** (caso real en la prueba): si robots.txt es HTML se trata como si no existiera; si el sitemap no es XML se guarda sin contenido y se anota "sin sitemap".
 - **Huellas de webs aparcadas** (dominio en venta, página por defecto del hosting): en `src/radar/datos/paginas_aparcadas.yaml`.
 
 ## Fase 2 · Descarga y perfil
@@ -33,6 +33,7 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Añadido:** caché de páginas en `datos/cache/` (comprimidas, por hash) con borrado a los 90 días.
 - **Añadido:** dependencia `protego` (robots.txt con comodines), prevista en docs/04.
 - **Modificado:** `radar estado` desglosa el perfil por estado. Columna nueva `empresas.perfil_detalle` (migración 002).
+- **Corregido tras la prueba real:** robots.txt y sitemap que en realidad son HTML; un CSV de una sola columna decía "separador punto y coma".
 
 ## Fase 1 · Base de datos e importación
 - **Añadido:** base de datos SQLite con migraciones (`radar iniciar`).

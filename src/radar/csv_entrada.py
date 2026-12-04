@@ -37,7 +37,9 @@ def leer_csv(ruta: Path) -> LecturaCsv:
 
     cabecera = texto.splitlines()[0] if texto.strip() else ""
     separador = max(SEPARADORES, key=cabecera.count)
-    lector = csv.reader(io.StringIO(texto, newline=""), delimiter=separador)
+    if not cabecera.count(separador):
+        separador = ""  # una sola columna: no hay separador que detectar
+    lector = csv.reader(io.StringIO(texto, newline=""), delimiter=separador or ",")
     columnas = [c.strip() for c in next(lector, [])]
     if not any(columnas):
         raise ErrorRadar(f"El archivo {ruta.name} está vacío o no tiene cabecera")

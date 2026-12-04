@@ -69,7 +69,7 @@ def importar(
         r = importar_csv(conectar(ruta_bd()), archivo, cliente, lote)
     except ErrorRadar as error:
         _fallar(error)
-    nombres_sep = {";": "punto y coma", ",": "coma", "\t": "tabulador"}
+    nombres_sep = {";": "punto y coma", ",": "coma", "\t": "tabulador", "": "ninguno, una sola columna"}
     typer.echo(f"Leído {r.archivo}: {r.filas} filas (separador {nombres_sep[r.separador]}, codificación {r.codificacion}).")
     typer.echo(f"Lote {r.lote}:")
     typer.echo(f"  Empresas con web:          {r.empresas_con_web} ({r.empresas_nuevas} nuevas, {r.empresas_reutilizadas} ya conocidas)")
