@@ -1,0 +1,131 @@
+# 01. Especificación funcional
+
+## Objetivo
+
+Convertir una lista de webs de empresas en una lista de contactos verificados, agrupados por prioridad, con la evidencia de cada dato. Debe costar poco: todo es gratis salvo la verificación de email, que gasta créditos y se hace solo al final y sobre lo que ha pasado los filtros.
+
+## Alcance
+
+**Entra:**
+- Importar un CSV de empresas.
+- Analizar la web de cada empresa y detectar señales.
+- Encontrar hasta 2 personas que deciden por empresa.
+- Deducir y verificar sus emails.
+- Puntuar según la ficha del cliente (grupos A, B, C).
+- Exportar a CSV y consultar en un panel local.
+
+**No entra:**
+- Buscar empresas nuevas. La lista llega hecha.
+- Escribir o enviar emails, gestionar respuestas. Eso es Smartlead.
+- Leer LinkedIn, Google Maps, Instagram, TikTok o Facebook. Solo se detecta si la web **enlaza** a esas redes, sin visitarlas.
+- Comprobación de buzón por SMTP propia.
+- Usar IA. La primera versión funciona solo con reglas; ver la sección "IA" al final.
+
+## Flujo
+
+Cada fase se puede ejecutar por separado, repetir sin duplicar datos y reanudar si se corta. Cada fase anuncia antes cuántas empresas va a procesar y, si gasta créditos, cuánto.
+
+```
+CSV de empresas
+  │
+  1. IMPORTAR      normaliza dominios, quita duplicados, crea el lote
+  │
+  2. EXCLUIR       cruza con la lista de exclusión central (dominio y email)
+  │
+  3. PERFIL        3 peticiones por empresa: portada, robots.txt, sitemap.xml   (gratis)
+  │                + 1 opcional: contenedor público de Google Tag Manager
+  │
+  4. SEÑALES       reglas sobre lo descargado; cada señal guarda su evidencia   (gratis)
+  │
+  5. DECISORES     hasta 6 páginas internas (equipo, nosotros, aviso legal…)    (gratis)
+  │                hasta 2 personas por empresa
+  │
+  6. EMAIL         formato de la empresa → email candidato                      (gratis)
+  │
+  7. VERIFICAR     1 comprobación por persona con el verificador elegido        (de pago)
+  │                solo empresas no excluidas y con persona encontrada
+  │
+  8. PUNTUAR       grupo A / B / C / descartada según la ficha del cliente
+  │
+  9. EXPORTAR      CSV para Smartlead + CSV completo + CSV de descartes
+```
+
+### 1. Importar
+
+- Entrada: CSV en UTF-8 o Windows-1252, separado por `,` o `;`, porque Excel en español exporta con `;`. Se detecta solo.
+- Columna obligatoria: `web`. Opcionales y reconocidas: `nombre`, `municipio`, `sector`, `telefono`, `fuente`. Cualquier otra columna se guarda tal cual y vuelve en la exportación.
+- Normalización: quitar `http(s)://`, `www.`, rutas y parámetros. `https://www.bar-ejemplo.es/carta?x=1` → `bar-ejemplo.es`.
+- Duplicados: mismo dominio en el mismo lote = una empresa. Mismo dominio ya analizado en otro lote = se reutiliza su perfil si es reciente (caché, por defecto 90 días).
+- Filas sin web o con web inválida: se guardan con estado `sin_web` y aparecen en el CSV de descartes.
+- Cada importación crea un **lote** con nombre, cliente, fecha y archivo de origen.
+
+### 2. Excluir
+
+Antes de gastar nada, se marca como `excluida` toda empresa cuyo dominio esté en la lista de exclusión central. La lista también guarda emails sueltos. Se vuelve a cruzar justo antes de verificar y justo antes de exportar, por si la lista ha cambiado.
+
+### 3. Perfil
+
+Tres peticiones por dominio, como en Sellbird:
+1. `https://dominio/` (siguiendo redirecciones, máximo 5).
+2. `https://dominio/robots.txt`.
+3. `https://dominio/sitemap.xml`, o el sitemap que indique robots.txt.
+
+Opcional (configurable, activado por defecto): si la portada carga Google Tag Manager (`GTM-XXXX`), se descarga el contenedor público `https://www.googletagmanager.com/gtm.js?id=GTM-XXXX`. Ahí suelen estar el píxel de Meta y la etiqueta de Google Ads, que no aparecen en el HTML.
+
+Si `robots.txt` prohíbe la portada para nuestro identificador, no se descarga y la empresa queda como `bloqueada_robots`.
+
+Estados posibles del perfil: `ok`, `sin_web`, `caida` (error de conexión o 5xx), `no_encontrada` (404 o dominio sin DNS), `bloqueada_robots`, `aparcada` (dominio en venta o página por defecto del hosting), `redirige_fuera` (la web redirige a otro dominio: se guarda el destino).
+
+### 4. Señales
+
+Ver [02_senales.md](02_senales.md). Cada señal guarda: valor, evidencia (el fragmento o la URL que la justifica), URL de origen y fecha.
+
+### 5 y 6. Decisores y email
+
+Ver [03_decisores_y_emails.md](03_decisores_y_emails.md).
+
+### 7. Verificar
+
+- Antes de empezar: muestra cuántos emails se van a verificar y cuántos créditos se estiman. Pide confirmación, salvo que se pase `--si`.
+- Límite de créditos por ejecución (`--max-creditos`), obligatorio.
+- No se reverifica un email comprobado hace menos de 90 días.
+- Nunca se verifica un email de una empresa excluida.
+
+### 8. Puntuar
+
+Según la ficha del cliente (formato en [04_arquitectura.md](04_arquitectura.md)), como en el README de Crece:
+
+| Grupo | Regla |
+| --- | --- |
+| **A** | Email `verificado` + al menos una de las señales clave de la ficha |
+| **B** | Email `verificado`, encaja en el segmento, sin señal clave |
+| **C** | Email `arriesgado` (acepta todo) o solo email genérico (info@) |
+| **Descartada** | Excluida, competidor, sin web, caída, sin email utilizable o regla de descarte de la ficha |
+
+Cada empresa guarda el motivo de su grupo, en texto legible: "A: píxel de Meta + vacante de community manager".
+
+### 9. Exportar
+
+Tres archivos por lote, en `exportaciones/<lote>/`:
+
+1. **`smartlead.csv`**: solo grupos elegidos (por defecto A y B), una fila por persona. Columnas: `email`, `first_name`, `last_name`, `company_name`, `website`, `cargo`, `grupo`, `senal_principal`, `evidencia`, `municipio`. Los nombres de las columnas propias se mapean en Smartlead al importar.
+2. **`completo.csv`**: todas las empresas con todas las señales en columnas, personas, emails, estados y motivos.
+3. **`descartes.csv`**: empresas descartadas y por qué.
+
+Al exportar se registra qué emails salieron, en qué lote y cuándo, para no cargar dos veces el mismo contacto.
+
+## Rendimiento esperado
+
+Para unas 660 empresas al mes (volumen del README): con un máximo de 1 petición por segundo por dominio y 10 dominios en paralelo, el perfil de 660 empresas tarda unos 5–10 minutos. La verificación depende del proveedor.
+
+## IA (fuera de la primera versión)
+
+Todo se hace con reglas. Más adelante se puede añadir un paso opcional con IA para casos que las reglas no resuelven, como sacar nombre y cargo de un párrafo libre. Debe ir detrás de un interruptor y registrar qué dato vino de la IA.
+
+## Criterios de aceptación de la versión 1
+
+- Con un CSV de 50 empresas reales de Murcia, se completa el flujo de principio a fin sin errores sin tratar.
+- Cada señal, persona y email del panel muestra de dónde salió y cuándo.
+- Ningún email excluido o no verificado aparece en `smartlead.csv`.
+- Repetir cualquier fase no duplica filas ni gasta créditos otra vez.
+- Las pruebas automáticas pasan sin conexión a internet (HTML guardado como fixtures).

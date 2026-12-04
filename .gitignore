@@ -1,0 +1,23 @@
+# Secretos
+.env
+
+# Datos locales (base de datos, caché) y resultados
+datos/
+exportaciones/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
