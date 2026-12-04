@@ -47,15 +47,16 @@ def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
     a_procesar = con_web - len(excluidas)
 
     # Perfil hecho = empresas con web, no excluidas, con estado_perfil ya calculado.
-    perfil_hecho = sum(
-        1
-        for fila in con.execute(
-            "SELECT e.id FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
-            " WHERE le.lote_id = ? AND e.dominio IS NOT NULL AND e.estado_perfil IS NOT NULL",
-            (lote_id,),
-        )
-        if fila["id"] not in excluidas
-    )
+    por_estado: dict[str, int] = {}
+    for fila in con.execute(
+        "SELECT e.id, e.estado_perfil FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
+        " WHERE le.lote_id = ? AND e.dominio IS NOT NULL AND e.estado_perfil IS NOT NULL",
+        (lote_id,),
+    ):
+        if fila["id"] not in excluidas:
+            por_estado[fila["estado_perfil"]] = por_estado.get(fila["estado_perfil"], 0) + 1
+    perfil_hecho = sum(por_estado.values())
+    desglose_perfil = " · ".join(f"{e} {n}" for e, n in sorted(por_estado.items()))
     con_senales = contar(
         "SELECT COUNT(DISTINCT o.empresa_id) FROM observaciones o"
         " JOIN lote_empresas le ON le.empresa_id = o.empresa_id WHERE le.lote_id = ?"
@@ -103,7 +104,7 @@ def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
         f"Excluidas:           {len(excluidas)}",
         f"Para procesar:       {a_procesar}",
         "",
-        f"Perfil:      {perfil_hecho} / {a_procesar}",
+        f"Perfil:      {perfil_hecho} / {a_procesar}" + (f"  ({desglose_perfil})" if desglose_perfil else ""),
         f"Señales:     {con_senales} empresas con señales",
         f"Decisores:   {personas} personas",
         f"Emails:      {emails} ({verificados} verificados, {creditos:g} créditos gastados)",

@@ -9,7 +9,7 @@ from pathlib import Path
 import typer
 
 from radar import __version__
-from radar.config import ruta_bd
+from radar.config import cargar_env, carpeta_datos, contacto, ruta_bd
 from radar.db import conectar, version_esquema
 from radar.errores import ErrorRadar
 
@@ -45,6 +45,7 @@ def principal(
     ),
 ) -> None:
     """Radar: señales, decisores y emails verificados a partir de un CSV de webs."""
+    cargar_env()
 
 
 @app.command()
@@ -129,9 +130,49 @@ def exclusiones_anadir(
 
 
 @app.command()
-def perfil() -> None:
+def perfil(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
+    forzar: bool = typer.Option(False, "--forzar", help="Volver a descargar aunque haya perfil reciente."),
+    sin_gtm: bool = typer.Option(False, "--sin-gtm", help="No descargar el contenedor de Google Tag Manager."),
+) -> None:
     """Descarga portada, robots.txt, sitemap y GTM de cada empresa."""
-    _pendiente(2)
+    from radar.descarga.cache import Cache
+    from radar.descarga.cliente import ClienteDescarga
+    from radar.importar import id_de_lote
+    from radar.perfil import empresas_pendientes, ejecutar_perfil
+
+    con = conectar(ruta_bd())
+    try:
+        cliente = ClienteDescarga(contacto())
+        lote_id = id_de_lote(con, lote)
+    except ErrorRadar as error:
+        _fallar(error)
+    pendientes = empresas_pendientes(con, lote_id, forzar=forzar, limite=limite)
+    n = len(pendientes.empresas)
+    typer.echo(
+        f"Lote {lote}: {pendientes.con_web} empresas con web · {pendientes.excluidas} excluidas"
+        f" · {pendientes.recientes} con perfil reciente (se reutiliza)."
+    )
+    if not n:
+        typer.echo("No hay empresas que analizar.")
+        return
+    typer.echo(
+        f"Se van a analizar {n} empresas: unas {4 * n} peticiones (más redirecciones y reintentos), gratis."
+        f" Identificador: {cliente.user_agent}"
+    )
+
+    def avisar(dominio, resultado):
+        typer.echo(f"  {dominio}: {resultado.estado}" + (f" ({resultado.detalle})" if resultado.detalle else ""))
+
+    r = ejecutar_perfil(con, lote_id, pendientes.empresas, cliente, Cache(carpeta_datos()),
+                        con_gtm=not sin_gtm, avisar=avisar)
+    partes = " · ".join(f"{estado} {cuantas}" for estado, cuantas in sorted(r.por_estado.items()))
+    typer.echo(f"Hecho: {r.procesadas} empresas ({partes}). {r.peticiones} peticiones.")
+    if r.aplazadas:
+        typer.echo(f"{r.aplazadas} empresas pidieron esperar (429/503) y se reintentaron al final.")
+    if r.errores:
+        typer.echo(f"Aviso: {r.errores} empresas dieron un error interno de Radar (marcadas como caida). Revísalo.")
 
 
 @app.command()

@@ -2,8 +2,9 @@
 
 ## Estado actual
 
-- **Hecho:** fases 0 y 1.
-- **Siguiente:** fase 2, descarga y perfil (ver PROMPT_INICIO.md). Antes hace falta la URL de contacto del identificador y 5 webs reales de prueba (README, "Pendiente de decidir").
+- **Hecho:** fases 0 y 1. Fase 2 programada y probada con fixtures.
+- **Falta para cerrar la fase 2:** la ejecución real con `--limite 5` sobre las 5 webs de prueba. Antes hay que poner `RADAR_CONTACTO` en `.env`.
+- **Siguiente:** fase 3, señales. Antes hay que resolver lo de los sitemaps índice (README, "Pendiente de decidir").
 
 ## Decisiones tomadas
 
@@ -16,6 +17,22 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Columna `web`:** también se reconoce si se llama `url`, `website`, `página web` o `sitio web`.
 - **`--cliente`:** aún no se comprueba que exista la ficha. Se hará en la fase 6.
 - **Proceso:** cada fase se revisa con la skill `code-review` antes del commit y se anota aquí.
+- **Identificador:** `RadarBot/0.1 (+mailto:<contacto>)` con un email, porque aún no hay web. docs/05 pide una URL; si `RADAR_CONTACTO` empieza por `http`, se usa como URL.
+- **https y http:** se prueba primero https; si no conecta o no contesta, http (queda anotado "sin https").
+- **robots.txt:** 4xx = se puede todo; 5xx = la empresa queda `caida`. Un grupo `User-agent: RadarBot` manda sobre `*`. Crawl-delay se respeta hasta 120 s.
+- **Redirecciones:** se siguen a mano, como mucho 5. Si llevan a otro sitio no se visita el destino (`redirige_fuera` con el destino en `perfil_detalle`); si llevan a un parking de dominios, `aparcada`.
+- **Portada 401/403 y otros 4xx:** `caida`, con el código en `perfil_detalle`. 404/410: `no_encontrada`.
+- **Caídas:** se reintentan en cada ejecución. El resto de estados se reutiliza 90 días (`--forzar` para repetir).
+- **Sitemap:** solo el principal (el de robots.txt o `/sitemap.xml`). Si da 404 se guarda igualmente, para distinguir "no tiene" de "no se miró".
+- **GTM:** solo el primer contenedor de la portada. Se respeta el robots.txt de Google Tag Manager y su ritmo es común a todas las empresas.
+- **Huellas de webs aparcadas** (dominio en venta, página por defecto del hosting): en `src/radar/datos/paginas_aparcadas.yaml`.
+
+## Fase 2 · Descarga y perfil
+- **Añadido:** `radar perfil --lote X [--limite N] [--forzar] [--sin-gtm]`: robots.txt, portada, sitemap y contenedor de GTM por empresa, con los 7 estados de docs/01.
+- **Añadido:** cliente HTTP con identificador propio, 1 petición por segundo por sitio, 10 webs en paralelo, 15 s de espera, 2 reintentos y 429/503 al final.
+- **Añadido:** caché de páginas en `datos/cache/` (comprimidas, por hash) con borrado a los 90 días.
+- **Añadido:** dependencia `protego` (robots.txt con comodines), prevista en docs/04.
+- **Modificado:** `radar estado` desglosa el perfil por estado. Columna nueva `empresas.perfil_detalle` (migración 002).
 
 ## Fase 1 · Base de datos e importación
 - **Añadido:** base de datos SQLite con migraciones (`radar iniciar`).

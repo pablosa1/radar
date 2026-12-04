@@ -43,6 +43,13 @@ class ResumenImportacion:
         return self.empresas_nuevas + self.empresas_reutilizadas
 
 
+def id_de_lote(con: sqlite3.Connection, nombre: str) -> int:
+    fila = con.execute("SELECT id FROM lotes WHERE nombre = ?", (nombre,)).fetchone()
+    if fila is None:
+        raise ErrorRadar(f"No existe el lote '{nombre}'. Mira los que hay con: radar estado")
+    return fila["id"]
+
+
 def obtener_o_crear_lote(con: sqlite3.Connection, nombre: str, cliente: str, archivo: str) -> int:
     fila = con.execute("SELECT id, cliente FROM lotes WHERE nombre = ?", (nombre,)).fetchone()
     if fila:

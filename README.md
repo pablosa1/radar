@@ -50,8 +50,10 @@ Piloto de [Mafix Studios](../Plan_Piloto_Murcia.md): agencia de redes sociales y
 
 - [x] Instalar Python 3.12 en el equipo.
 - [ ] Verificador por defecto: Reoon (600 comprobaciones gratis al mes) o Reacher autoalojado, que es el que propone el plan piloto.
-- [ ] URL de contacto que irá en el identificador del rastreador (User-Agent). **Necesaria en la fase 2.**
-- [ ] 5 webs reales para la primera prueba de la fase 2 (`--limite 5`).
+- [x] Contacto del identificador del rastreador: un email, en `RADAR_CONTACTO` de `.env` (no hay web todavía). Cambiar por la URL de Crece cuando exista.
+- [x] 5 webs reales para la primera prueba de la fase 2 (inmobiliarias de Murcia).
+- [ ] Sitemaps índice: la señal `SITE_PAGE_COUNT` pide leer hasta 5 sub-sitemaps, pero el perfil hace solo 3 peticiones y las señales no pueden pedir nada. Decidir antes de la fase 3.
+- [ ] Portadas que responden 401/403 (bloqueo antibots, acceso restringido): ahora cuentan como `caida`. Decidir si merecen un estado propio.
 - [ ] Qué significa "encaja en el segmento" para el grupo B. Necesario en la fase 6.
 - [ ] Añadir `uvicorn` como dependencia para servir el panel. No está en docs/04, se pregunta en la fase 7.
 - [ ] Revisión del abogado: base legal para guardar nombre, cargo y email de decisores (RGPD) y uso posterior en email comercial (LSSI).

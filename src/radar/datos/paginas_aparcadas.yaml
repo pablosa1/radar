@@ -1,0 +1,43 @@
+# Huellas de webs "aparcadas": dominio en venta o página por defecto del hosting.
+# Se buscan (sin distinguir mayúsculas) en el título y el texto de la portada.
+frases:
+  # Dominio en venta o aparcado
+  - this domain is for sale
+  - this domain may be for sale
+  - buy this domain
+  - domain is parked
+  - this domain has been registered
+  - parked free, courtesy of godaddy
+  - este dominio está en venta
+  - este dominio puede estar a la venta
+  - dominio en venta
+  - dominio aparcado
+  - este dominio ha sido registrado
+  - parked domain name on hostinger
+  # Páginas por defecto del servidor o del hosting
+  - apache2 ubuntu default page
+  - apache2 debian default page
+  - test page for the apache http server
+  - welcome to nginx!
+  - iis windows server
+  - web server's default page
+  - domain default page
+  - default web site page
+
+# Títulos que, por sí solos, indican que no hay web (comparación exacta).
+titulos:
+  - index of /
+  - it works!
+
+# Si la web redirige a uno de estos dominios (o subdominios), está aparcada.
+dominios_parking:
+  - sedoparking.com
+  - sedo.com
+  - dan.com
+  - afternic.com
+  - hugedomains.com
+  - parkingcrew.net
+  - bodis.com
+  - above.com
+  - undeveloped.com
+  - godaddy.com
