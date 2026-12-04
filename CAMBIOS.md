@@ -2,8 +2,8 @@
 
 ## Estado actual
 
-- **Hecho:** fases 0 a 4. La fase 4 está probada solo con páginas inventadas; falta pasarla por las 5 webs reales (lote `prueba-fase2`).
-- **Siguiente:** prueba real de `radar decisores` y después fase 5, verificación de emails.
+- **Hecho:** fases 0 a 4. Prueba real de la fase 4 sobre las 5 webs (22 peticiones): 16 páginas internas útiles, 0 personas (estas inmobiliarias no publican nombres con cargo, solo nombres de pila sueltos), 4 emails genéricos de la propia empresa y 2 razones sociales (una con CIF). En una web, contacto, aviso legal y privacidad devolvían la portada.
+- **Siguiente:** fase 5, verificación de emails.
 
 ## Decisiones tomadas
 
@@ -42,6 +42,7 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Nombres compuestos en emails:** `maria.jose` con los formatos que llevan punto o guion bajo; `mariajose` si el formato no lleva separador (`mariajosegarcia`). El formato aprendido recuerda si la empresa usa la variante con punto, junta o solo el primer nombre.
 - **Nombres que también son apellidos** (Gil, Martín, Cruz…, en `src/radar/datos/nombres.yaml`): solo cuentan como segundo nombre si detrás quedan dos apellidos. "Ana Gil Ruiz" → Gil es apellido; "Juan Martín Gil Ruiz" → Martín es nombre.
 - **Emails que se guardan:** el de cada persona guardada (publicado o deducido, hasta `--max-candidatos`, por defecto 1) y el mejor genérico (hola@, info@...). El resto de emails publicados no se guarda. Si la empresa publica emails solo de otro dominio (gmail...) en portada, equipo o contacto, no se deduce nada. Los emails del aviso legal (consultoras, agencias) no cuentan para esa regla.
+- **Email genérico:** solo del dominio de la empresa o de su misma marca con otra terminación (web `.com`, correo `.es`). Si no tiene, uno de correo gratuito. Nunca de terceros: las plantillas de WordPress dejan emails como `info@<tema>.com` (caso real). Los emails de persona se deducen con el dominio que la empresa usa en sus emails publicados.
 - **Señales de contacto sin datos personales:** `CONTACT_FOUND`, `DECISION_MAKER_TITLE`, `LIKELY_OWNER`... dicen sí/no, el cargo o el formato, nunca el nombre ni el email. Así `radar olvidar` puede borrar a una persona sin tocar el historial de señales.
 - **Señal extra `RAZON_SOCIAL`:** razón social y CIF del aviso legal si el titular es una sociedad; `false` si es un autónomo.
 - **Fixtures de decisores inventadas:** como en la fase 3, las páginas de equipo y avisos legales reales llevan datos personales.
@@ -53,6 +54,7 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Añadido:** señales `CONTACT_FORM_URL`, `CONTACT_FOUND`, `DECISION_MAKER_TITLE`, `LIKELY_OWNER`, `EMAIL_PATTERN` y `RAZON_SOCIAL`. Se calculan en `radar decisores`; `radar senales` no las toca.
 - **Añadido:** listas editables en `src/radar/datos/`: `nombres.yaml`, `decisores.yaml` (páginas y cargos) y `emails.yaml` (genéricos, dominios gratuitos, formatos por defecto).
 - **Modificado:** `HIRING_ROLE` lee la página de empleo descargada. `radar informe` muestra personas y emails.
+- **Corregido tras la prueba real:** se elegía como genérico el email de la plantilla de WordPress en vez del de la empresa; no se leía la razón social escrita en frase ("son titularidad de…", "cuya razón social es…") ni con paréntesis ("Identidad (Razón Social):").
 - **Corregido tras code-review:** páginas que devuelven la portada, descargas cortadas que no se repetían, páginas internas viejas tras `--forzar`, emails de terceros en el aviso legal, cargos de la ficha que no servían para encontrar personas, mensaje de `HIRING_ROLE` con la página de empleo en 404 y CIF con prefijo `ES`.
 
 ## Fase 3 · Señales

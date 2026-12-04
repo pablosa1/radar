@@ -346,3 +346,39 @@ def test_cli_decisores_e_informe(carpeta_datos, monkeypatch, tmp_path):
 
     resultado = runner.invoke(app, ["estado", "--lote", "l1"])
     assert "Decisores:   2 personas" in resultado.output
+
+
+def test_razon_social_en_frase_y_con_parentesis():
+    # Casos vistos en webs reales, con datos inventados.
+    texto = ("1.2. Los sitios web son titularidad de EJEMPLO REAL ESTATE S.L. (en adelante EJEMPLO), cuya razón "
+             "social es EJEMPLO REAL ESTATE S.L., con sede en Murcia, con C.I.F. nº B-30123456.")
+    assert datos_legales(texto, "u")[1:] == ("EJEMPLO REAL ESTATE S.L.", "B30123456")
+    texto = "Identidad (Razón Social): EJEMPLO AGRUPACIÓN INMOBILIARIA S.L. CIF: B30123456\nDirección: Murcia"
+    assert datos_legales(texto, "u")[1] == "EJEMPLO AGRUPACIÓN INMOBILIARIA S.L."
+    texto = "Los contenidos son titularidad de EJEMPLO o sus propietarios."
+    assert datos_legales(texto, "u") == ([], None, None)
+
+
+def test_generico_de_la_empresa_y_no_de_la_plantilla():
+    # Caso real: el tema de WordPress deja info@<tema>.com en todas las páginas.
+    r = ResultadoDecisores(publicados=["oficina@bar-ejemplo.es", "info@plantilla-wp.com"],
+                           principales=["oficina@bar-ejemplo.es", "info@plantilla-wp.com"])
+    deducir_emails(r, "bar-ejemplo.es")
+    assert [e["email"] for e in r.emails] == ["oficina@bar-ejemplo.es"]
+    r = ResultadoDecisores(publicados=["info@plantilla-wp.com"])
+    deducir_emails(r, "bar-ejemplo.es")
+    assert r.emails == []
+
+
+def test_misma_marca_con_otra_terminacion():
+    r = ResultadoDecisores(personas=[Persona(analizar_nombre("Ana Gil Ruiz"), "gerente", "tarjeta", "alta", "u")],
+                           publicados=["info@bar-ejemplo.com"], principales=["info@bar-ejemplo.com"])
+    deducir_emails(r, "bar-ejemplo.es")
+    assert [e["email"] for e in r.emails] == ["ana@bar-ejemplo.com", "info@bar-ejemplo.com"]
+
+
+def test_marca_con_sufijo_doble():
+    from radar.decisores import _misma_marca
+
+    assert _misma_marca("mail.bar.com.es", "bar.es")
+    assert not _misma_marca("otra.com.es", "bar.com.es")

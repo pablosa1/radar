@@ -322,8 +322,11 @@ def personas_de_frases(texto: str, url: str, cargos: tuple[str, ...] | None = No
 
 _TITULAR = re.compile(
     r"(?i:titular(?:\s+de\s+(?:este|la|el)\s+(?:sitio\s+)?(?:web|página|dominio))?|responsable(?:\s+del\s+tratamiento)?"
-    r"|raz[oó]n\s+social|denominaci[oó]n(?:\s+social)?|nombre(?:\s+y\s+apellidos)?)\s*:\s*(?P<valor>[^\n:;]{3,90})")
-_FIN_DEL_TITULAR = re.compile(r",?\s+(?i:con\s|provist|n\.?i\.?f|c\.?i\.?f|d\.?n\.?i|domicili|y\s+domicilio|inscrit)")
+    r"|raz[oó]n\s+social|denominaci[oó]n(?:\s+social)?|nombre(?:\s+y\s+apellidos)?)\s*\)?\s*:\s*(?P<valor>[^\n:;]{3,90})"
+    # En frase (casos reales): "son titularidad de X", "cuya razón social es X", "cuyo titular es X".
+    r"|(?i:titularidad\s+de|(?:titular|raz[oó]n\s+social|denominaci[oó]n\s+social)\s+es)\s+(?P<frase>[^\n:;]{3,90})")
+_FIN_DEL_TITULAR = re.compile(
+    r",?\s+(?i:con\s|provist|n\.?i\.?f|c\.?i\.?f|d\.?n\.?i|domicili|y\s+domicilio|inscrit|cuy[oa]s?\s)|\s*\(")
 _TRATAMIENTO = re.compile(rf"\b(?:D\.|Dña\.|Dª|D\.ª|Don|Doña)\s+{_NOMBRE}")
 _CON_NIF = re.compile(rf"{_NOMBRE}\s*,?\s+(?:con\s+)?(?i:N\.?I\.?F\.?|D\.?N\.?I\.?)\b")
 
@@ -331,7 +334,7 @@ _CON_NIF = re.compile(rf"{_NOMBRE}\s*,?\s+(?:con\s+)?(?i:N\.?I\.?F\.?|D\.?N\.?I\
 def datos_legales(texto: str, url: str) -> tuple[list[Persona], str | None, str | None]:
     """Del aviso legal o la privacidad: (titular persona física, razón social, CIF de sociedad)."""
     personas, razon = [], None
-    valores = [m.group("valor") for m in _TITULAR.finditer(texto)]
+    valores = [m.group("valor") or m.group("frase") for m in _TITULAR.finditer(texto)]
     for valor in valores:
         valor = _FIN_DEL_TITULAR.split(compactar(valor))[0].strip(" ,;")
         if es_razon_social(valor):
@@ -410,11 +413,30 @@ def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS) -> ResultadoDeci
 
 # --- 3. Emails ----------------------------------------------------------------------------------
 
+def _misma_marca(dominio_email: str, dominio: str) -> bool:
+    """El dominio de la empresa, un subdominio o la misma marca con otra terminación (bar.es / bar.com)."""
+    if dominio_email == dominio or dominio_email.endswith("." + dominio):
+        return True
+    return _marca(dominio_email) == _marca(dominio)
+
+
+_SUFIJOS_DOBLES = {"com.es", "org.es", "nom.es", "gob.es", "edu.es", "co.uk", "org.uk", "com.mx", "com.ar", "com.co"}
+
+
+def _marca(dominio: str) -> str:
+    """"bar.es" → "bar"; "mail.bar.com.es" → "bar"."""
+    partes = dominio.lower().split(".")
+    sufijo = 2 if ".".join(partes[-2:]) in _SUFIJOS_DOBLES else 1
+    return partes[-sufijo - 1] if len(partes) > sufijo else dominio
+
+
 def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidatos: int = 1,
                    excluido: Callable[[str], bool] = lambda _e: False) -> None:
     """Rellena resultado.formato y resultado.emails (publicados, deducidos y el mejor genérico)."""
     publicados = resultado.publicados
-    propios = [e for e in publicados if em.dominio_de(e) == dominio or em.dominio_de(e).endswith("." + dominio)]
+    propios = [e for e in publicados if _misma_marca(em.dominio_de(e), dominio)]
+    # Se deduce con el dominio que la empresa usa en sus emails (web .com y correo .es, por ejemplo).
+    dominio_correo = Counter(em.dominio_de(e) for e in propios).most_common(1)[0][0] if propios else dominio
     bajas: set[str] = set()  # personas cuyo email está en la lista de exclusión: no se guardan
 
     # Formato de la empresa: emails propios publicados que coinciden con una persona encontrada.
@@ -459,7 +481,7 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
             local = em.local_para(formato, p.nombre, compuesto)
             if not local:
                 continue
-            email = f"{local}@{dominio}"
+            email = f"{local}@{dominio_correo}"
             if excluido(email):
                 bajas.add(clave)
                 break
@@ -470,7 +492,11 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
         resultado.emails = [e for e in resultado.emails if e["persona"] not in bajas]
         resultado.avisos.append(f"{len(bajas)} persona(s) en la lista de exclusión: no se guardan")
 
-    generico = em.mejor_generico([e for e in publicados if not excluido(e)])
+    # El genérico, del dominio de la empresa; si no tiene, de un correo gratuito. Nunca de terceros
+    # (plantillas de WordPress con info@<tema>.com, la agencia que hizo la web...).
+    validos = [e for e in publicados if not excluido(e)]
+    generico = (em.mejor_generico([e for e in validos if e in propios])
+                or em.mejor_generico([e for e in validos if em.es_gratuito(e)]))
     if generico:
         resultado.emails.append({"email": generico, "persona": None, "tipo": "generico",
                                  "origen": "publicado", "patron": None})
