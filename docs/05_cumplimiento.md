@@ -7,7 +7,7 @@ Este documento recoge reglas técnicas, no asesoramiento legal. Antes del primer
 - **robots.txt obligatorio.** Se lee antes de cualquier otra petición al dominio. Si prohíbe una ruta para nuestro identificador o para `*`, esa ruta no se descarga. Se respeta `Crawl-delay`.
 - **Identificador propio:** `RadarBot/0.1 (+<URL de contacto de Crece>)`. No se finge ser un navegador. La URL está pendiente.
 - **Ritmo:** máximo 1 petición por segundo por dominio y 10 dominios en paralelo. Tiempo de espera de 15 s por petición. Como mucho 2 reintentos ante errores temporales (5xx, tiempo agotado). Ante un 429 o 503, se deja ese dominio para el final.
-- **Volumen por empresa:** como máximo 3 + 1 (GTM) + 6 páginas internas = 10 peticiones.
+- **Volumen por empresa:** como máximo 3 + 1 (GTM) + 3 sub-sitemaps + 6 páginas internas = 13 peticiones. Los sub-sitemaps solo se piden si el sitemap es un índice, y se deja de pedir en cuanto se cuentan 300 páginas (decidido el 2026-12-04; antes eran 10 peticiones sin sub-sitemaps).
 - **Solo páginas públicas:** nada de iniciar sesión, enviar formularios, saltar captchas ni usar proxies para esquivar bloqueos.
 - **Fuentes prohibidas** (README de Crece): LinkedIn y Google Maps. Tampoco se visitan Instagram, TikTok ni Facebook; solo se anota si la web enlaza a ellas.
 - Las páginas descargadas se guardan en caché como máximo 90 días, solo para no volver a pedirlas.

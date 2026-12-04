@@ -3,7 +3,7 @@
 ## Estado actual
 
 - **Hecho:** fases 0, 1 y 2. Prueba real de la fase 2: 5 inmobiliarias de Murcia, las 5 `ok`, 19 peticiones.
-- **Siguiente:** fase 3, señales. Antes hay que resolver lo de los sitemaps índice (README, "Pendiente de decidir"): 2 de las 5 webs reales usan `sitemap_index.xml`.
+- **Siguiente:** fase 3, señales. Empieza por añadir al perfil la lectura de sub-sitemaps (decisión de abajo): 3 de las 5 webs reales usan un sitemap índice.
 
 ## Decisiones tomadas
 
@@ -25,6 +25,7 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Sitemap:** solo el principal (el de robots.txt o `/sitemap.xml`). Si da 404 se guarda igualmente, para distinguir "no tiene" de "no se miró".
 - **GTM:** solo el primer contenedor de la portada. Se respeta el robots.txt de Google Tag Manager y su ritmo es común a todas las empresas.
 - **Servidores que devuelven la portada para cualquier URL** (caso real en la prueba): si robots.txt es HTML se trata como si no existiera; si el sitemap no es XML se guarda sin contenido y se anota "sin sitemap".
+- **Sitemaps índice:** el perfil abre hasta 3 sub-sitemaps (primero el del blog o las entradas) y para en cuanto cuenta 300 páginas. `SITE_PAGE_COUNT` da el número exacto, `300+` o `al menos N`. Límite por empresa: 13 peticiones (docs/05 actualizado). Sin tramos de tamaño por ahora: para Mafix la web no es el foco.
 - **Huellas de webs aparcadas** (dominio en venta, página por defecto del hosting): en `src/radar/datos/paginas_aparcadas.yaml`.
 
 ## Fase 2 · Descarga y perfil
