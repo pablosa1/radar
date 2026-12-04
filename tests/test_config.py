@@ -23,3 +23,14 @@ def test_cargar_env(tmp_path, monkeypatch):
     assert os.environ["RADAR_C"] == "https://x.es/#ancla"
     assert os.environ["RADAR_D"] == "del entorno"  # no se pisa lo que ya existe
     assert "RADAR_VACIA" not in os.environ
+
+
+def test_ficha_del_cliente(tmp_path, monkeypatch):
+    from radar.config import cargar_ficha
+
+    (tmp_path / "mafix.yaml").write_text("cliente: mafix\n", encoding="utf-8")
+    monkeypatch.setenv("RADAR_CLIENTES", str(tmp_path))
+    assert cargar_ficha("mafix") == {"cliente": "mafix"}
+    assert cargar_ficha("Mafix") == {"cliente": "mafix"}  # el nombre del lote puede venir en mayúsculas
+    assert cargar_ficha("otro") is None
+    assert cargar_ficha("../mafix") is None

@@ -3,11 +3,17 @@
 La carpeta de datos es ./datos por defecto; se puede cambiar con la variable de
 entorno RADAR_DATOS (las pruebas la usan para trabajar en una carpeta temporal).
 Las claves y el contacto se leen de .env (ver .env.example).
-La carga de la ficha del cliente llega en la fase 6.
+Fichas de cliente: clientes/<cliente>.yaml (RADAR_CLIENTES para cambiar la carpeta).
+Por ahora se leen sin validar; la validación completa llega en la fase 6.
 """
 
 import os
+import re
 from pathlib import Path
+
+import yaml
+
+from radar.errores import ErrorRadar
 
 DIAS_CACHE = 90
 
@@ -41,3 +47,24 @@ def cargar_env(ruta: Path = Path(".env")) -> None:
 def contacto() -> str | None:
     """Email o URL que identifica a RadarBot. Sin él no se descarga nada."""
     return os.environ.get("RADAR_CONTACTO") or None
+
+
+def carpeta_clientes() -> Path:
+    return Path(os.environ.get("RADAR_CLIENTES", "clientes"))
+
+
+def cargar_ficha(cliente: str) -> dict | None:
+    """Ficha del cliente (docs/04_arquitectura.md), o None si no existe."""
+    cliente = (cliente or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9_-]+", cliente):
+        return None
+    ruta = carpeta_clientes() / f"{cliente}.yaml"
+    if not ruta.is_file():
+        return None
+    try:
+        ficha = yaml.safe_load(ruta.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise ErrorRadar(f"La ficha {ruta} no es un YAML válido: {error}") from error
+    if not isinstance(ficha, dict):
+        raise ErrorRadar(f"La ficha {ruta} está vacía o no tiene el formato esperado")
+    return ficha

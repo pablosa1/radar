@@ -8,7 +8,7 @@ from radar.errores import ErrorRadar
 from radar.exclusion import empresas_excluidas
 
 
-def _hora_local(iso_utc: str) -> str:
+def hora_local(iso_utc: str) -> str:
     """La base guarda UTC; se muestra en la hora del equipo."""
     return datetime.fromisoformat(iso_utc).astimezone().strftime("%Y-%m-%d %H:%M")
 
@@ -23,7 +23,7 @@ def listar_lotes(con: sqlite3.Connection) -> list[str]:
         return ["No hay lotes. Crea uno con: radar importar <archivo.csv> --cliente <cliente> --lote <nombre>"]
     lineas = ["Lotes:"]
     for f in filas:
-        lineas.append(f"  {f['nombre']}  (cliente {f['cliente']}, {f['empresas']} empresas, creado {_hora_local(f['creado_en'])[:10]})")
+        lineas.append(f"  {f['nombre']}  (cliente {f['cliente']}, {f['empresas']} empresas, creado {hora_local(f['creado_en'])[:10]})")
     lineas.append("Detalle de uno: radar estado --lote <nombre>")
     return lineas
 
@@ -82,7 +82,7 @@ def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
     exportados = contar("SELECT COUNT(*) FROM exportaciones WHERE lote_id = ?")
 
     lineas = [
-        f"Lote {lote['nombre']} · cliente {lote['cliente']} · creado {_hora_local(lote['creado_en'])}"
+        f"Lote {lote['nombre']} · cliente {lote['cliente']} · creado {hora_local(lote['creado_en'])}"
         f" · archivo {lote['archivo_origen'] or '-'}",
         "",
     ]

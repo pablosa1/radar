@@ -7,12 +7,17 @@ contenido se guarda comprimido en datos/cache/<hash>.gz. Como mucho 90 días
 
 import gzip
 import hashlib
+import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from radar.config import DIAS_CACHE
 from radar.db import ahora
+
+# Sin cookies ni nada que identifique la visita: solo lo que dice qué tecnología usa la web.
+CABECERAS_UTILES = {"content-type", "server", "x-powered-by", "x-generator", "x-shopify-stage", "x-shopid",
+                    "x-wix-request-id", "x-drupal-cache", "x-pingback", "link", "via", "x-hs-cache-config"}
 
 
 class Cache:
@@ -22,8 +27,12 @@ class Cache:
         self.dias = dias
 
     def guardar(self, con: sqlite3.Connection, empresa_id: int, url: str, tipo: str,
-                estado_http: int | None, cuerpo: bytes) -> int:
-        """Registra la página y guarda su contenido (si lo hay). Devuelve el id de la fila."""
+                estado_http: int | None, cuerpo: bytes, cabeceras: dict[str, str] | None = None) -> int:
+        """Registra la página y guarda su contenido (si lo hay). Devuelve el id de la fila.
+
+        De las cabeceras solo se guardan las que sirven para detectar tecnología (CABECERAS_UTILES).
+        """
+        utiles = {k: v for k, v in (cabeceras or {}).items() if k.lower() in CABECERAS_UTILES}
         huella = ruta = None
         if cuerpo:
             huella = hashlib.sha256(cuerpo).hexdigest()
@@ -33,9 +42,10 @@ class Cache:
                 archivo.write_bytes(gzip.compress(cuerpo))
             ruta = archivo.relative_to(self.carpeta_datos).as_posix()
         cursor = con.execute(
-            "INSERT INTO paginas (empresa_id, url, tipo, estado_http, descargada_en, hash, ruta_cache)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (empresa_id, url, tipo, estado_http, ahora(), huella, ruta),
+            "INSERT INTO paginas (empresa_id, url, tipo, estado_http, descargada_en, hash, ruta_cache, cabeceras_json)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (empresa_id, url, tipo, estado_http, ahora(), huella, ruta,
+             json.dumps(utiles, ensure_ascii=False) if utiles else None),
         )
         return cursor.lastrowid
 

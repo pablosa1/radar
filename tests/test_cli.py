@@ -34,6 +34,6 @@ def test_python_m_radar_funciona():
 
 
 def test_comando_pendiente_avisa_y_falla():
-    resultado = runner.invoke(app, ["senales"])
+    resultado = runner.invoke(app, ["decisores"])
     assert resultado.exit_code == 1
-    assert "fase 3" in resultado.output
+    assert "fase 4" in resultado.output

@@ -1,0 +1,81 @@
+# Patrones de las señales (docs/02_senales.md). Se pueden ampliar sin tocar el código.
+# Las búsquedas de texto no distinguen mayúsculas ni tildes.
+
+# BLOCKS_AI_CRAWLERS: robots de IA. Cuenta solo si robots.txt los nombra y les prohíbe la portada.
+robots_ia: [GPTBot, ClaudeBot, CCBot, Google-Extended, PerplexityBot]
+
+# BLOG_STALE
+blog:
+  dias_sin_publicar: 180
+  # Rutas de las entradas dentro del sitemap
+  rutas: [/blog/, /noticias/, /noticia/, /post/, /posts/, /actualidad/, /novedades/, /articulos/, /news/, /entradas/]
+  # Sub-sitemaps cuyas URLs son todas entradas (WordPress: post-sitemap.xml, wp-sitemap-posts-post-1.xml)
+  subsitemaps: [post-sitemap, posts-post, blog, noticia, news, entrada, articul]
+
+# INCUMBENT_AGENCY: frases de crédito en el pie, junto a un enlace a otra web.
+agencia:
+  frases: [diseñado por, diseñada por, desarrollado por, desarrollada por, diseño web, diseño y desarrollo,
+           diseño y programación, web by, website by, made by, designed by, developed by, powered by,
+           creado por, creada por, realizado por, realizada por, web realizada por, hecho por, hecha por]
+  # Enlaces que no son agencias (plataformas, redes, el propio sistema de la web).
+  no_es_agencia: [wordpress.org, wordpress.com, wix.com, shopify.com, squarespace.com, webflow.com,
+                  prestashop.com, joomla.org, drupal.org, elementor.com, woocommerce.com, divi.com,
+                  elegantthemes.com, themeforest.net, instagram.com, facebook.com, twitter.com, x.com,
+                  linkedin.com, youtube.com, tiktok.com, google.com, wa.me, whatsapp.com, kitdigital.es,
+                  acelerapyme.gob.es, europa.eu]
+
+# RUNNING_META_ADS y RUNNING_GOOGLE_ADS: expresiones regulares; el grupo 1, si lo hay, es el id.
+# En el contenedor de GTM solo valen huellas fuertes: su código interno menciona siempre
+# googleadservices.com, aunque no haya ninguna etiqueta de Google Ads (caso real en la prueba).
+meta_ads:
+  portada:
+    - 'fbq\(\s*["'']init["'']\s*,\s*["'']?(\d{6,20})'
+    - 'facebook\.com/tr\?id=(\d{6,20})'
+    - 'connect\.facebook\.net/[\w_]+/fbevents\.js'
+  gtm:
+    - 'fbq\(\s*["'']init["'']\s*,\s*["'']?(\d{6,20})'
+    - 'vtp_pixelIds?"\s*:\s*"(\d{6,20})'
+    - 'connect\.facebook\.net/[\w_]+/fbevents\.js'
+
+google_ads:
+  portada:
+    - '\b(AW-\d{6,12})\b'
+    - 'googleadservices\.com/pagead/conversion'
+    - 'googleads\.g\.doubleclick\.net/pagead'
+  gtm:
+    - '\b(AW-\d{6,12})\b'
+    - '"function"\s*:\s*"__awct"'
+    - '"function"\s*:\s*"__sp"'
+
+# REDES_ENLAZADAS: dominio de cada red. Los enlaces para compartir no cuentan.
+redes:
+  instagram: [instagram.com]
+  facebook: [facebook.com, fb.com]
+  tiktok: [tiktok.com]
+  youtube: [youtube.com, youtu.be]
+  linkedin: [linkedin.com]
+  x: [x.com, twitter.com]
+# Primer tramo de la ruta que indica que el enlace no es a la cuenta (compartir, una publicación...).
+no_son_cuentas: [sharer, sharer.php, share, share.php, intent, dialog, p, reel, reels, watch, embed, plugins,
+                 hashtag, sharearticle, tr, explore, home, home.php, search, results, playlist, shorts]
+
+# SIN_VIDEO: un <video> o un reproductor incrustado de uno de estos (un enlace al canal no cuenta).
+video: [youtube.com/embed, youtube-nocookie.com/embed, player.vimeo.com, fast.wistia.]
+
+# NO_ONLINE_BOOKING: textos de enlace que llevan a una reserva o cita.
+reserva_textos: [reservar, reserva, reservas, reserva online, reserva tu mesa, pide cita, pedir cita, cita online,
+                 cita previa, book now, booking]
+
+# OPEN_ROLES
+empleo:
+  textos: [trabaja con nosotros, trabaja con nosotras, trabaja con nosotr@s, únete al equipo, únete a nuestro equipo,
+           empleo, empleos, ofertas de empleo, bolsa de empleo, bolsa de trabajo, careers, join us, join our team,
+           we are hiring, estamos contratando, buscamos personal]
+  # Rutas de la página de empleo (primer tramo de la URL).
+  rutas: [empleo, empleos, trabaja-con-nosotros, trabaja-con-nosotras, careers, ofertas-de-empleo, bolsa-de-empleo,
+          bolsa-de-trabajo, unete, unete-al-equipo, join-us]
+  portales: [infojobs.net, greenhouse.io, lever.co, workable.com, ashbyhq.com, personio.de, personio.com,
+             teamtailor.com, factorialhr.com, softgarden.io, jobs.smartrecruiters.com]
+
+# WEB_JS: si la portada tiene menos texto visible que esto, se considera que se pinta con JavaScript.
+web_js_min_caracteres: 200

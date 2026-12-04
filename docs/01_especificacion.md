@@ -74,7 +74,7 @@ Opcional (configurable, activado por defecto): si la portada carga Google Tag Ma
 
 Si `robots.txt` prohíbe la portada para nuestro identificador, no se descarga y la empresa queda como `bloqueada_robots`.
 
-Estados posibles del perfil: `ok`, `sin_web`, `caida` (error de conexión o 5xx), `no_encontrada` (404 o dominio sin DNS), `bloqueada_robots`, `aparcada` (dominio en venta o página por defecto del hosting), `redirige_fuera` (la web redirige a otro dominio: se guarda el destino).
+Estados posibles del perfil: `ok`, `sin_web`, `caida` (error de conexión o 5xx), `no_encontrada` (404 o dominio sin DNS), `bloqueada_robots`, `bloqueada_antibots` (desafío antibots o portada 401/403: se revisa a mano), `aparcada` (dominio en venta o página por defecto del hosting), `redirige_fuera` (la web redirige a otro dominio: se guarda el destino).
 
 ### 4. Señales
 

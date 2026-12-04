@@ -1,0 +1,37 @@
+# Ficha de Mafix (docs/04_arquitectura.md). Valores provisionales hasta la entrevista.
+# Por ahora Radar solo usa palabras_competidor y palabras_vacante (señales de la fase 3);
+# el resto se valida y se usa en la fase 6 (puntuación).
+cliente: mafix
+nombre: Mafix Studios
+oferta: Gestión de redes sociales y Meta Ads por cuota mensual, con contenido (fotos y reels)
+
+senales_clave:            # cualquiera de estas → grupo A
+  - RUNNING_META_ADS
+  - RUNNING_GOOGLE_ADS
+  - HIRING_ROLE
+  - revision_manual:redes_abandonadas
+
+senales_apoyo:            # se muestran y se exportan, no cambian el grupo
+  - SIN_VIDEO
+  - BLOG_STALE
+  - COPYRIGHT_ANTIGUO
+  - SIN_INSTAGRAM
+  - NO_ONLINE_BOOKING
+  - INCUMBENT_AGENCY
+
+descartar_si:
+  - ES_COMPETIDOR
+  - NO_WEBSITE
+
+palabras_competidor: [agencia de marketing, marketing digital, social media, community manager, agencia de publicidad]
+palabras_vacante:    [community manager, marketing, redes sociales, social media, contenido, fotógrafo, diseñador]
+
+cargos_preferidos:        # orden de prioridad
+  - [propietario, propietaria, dueño, dueña, fundador, fundadora, socio, socia, gerente, ceo, director general, directora general]
+  - [marketing, comunicación, redes sociales]
+  - [chef ejecutivo, director de sala, directora de sala, director de operaciones]
+
+max_personas_por_empresa: 2
+exportar_grupos: [A, B]
+aceptar_arriesgados: false
+municipios: [Murcia]      # vacío = sin filtro

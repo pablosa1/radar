@@ -1,0 +1,267 @@
+"""Señales de presencia web (docs/02_senales.md)."""
+
+import re
+from datetime import date
+from urllib.parse import urljoin, urlsplit
+
+from protego import Protego
+
+from radar.perfil import UMBRAL_PAGINAS, contar_urls_sitemap, es_indice_sitemap, subsitemaps_de
+from radar.senales.catalogo import Observacion, desconocido, senal
+from radar.senales.contexto import Contexto, compactar, contiene_palabra, patrones
+
+ESTADOS_SIN_WEB = ("sin_web", "no_encontrada", "caida", "aparcada")
+_URL = re.compile(rb"<url[\s>](.*?)</url>", re.IGNORECASE | re.DOTALL)
+_SITEMAP = re.compile(rb"<sitemap[\s>](.*?)</sitemap>", re.IGNORECASE | re.DOTALL)
+_LOC = re.compile(rb"<loc>\s*(.*?)\s*</loc>", re.IGNORECASE | re.DOTALL)
+_LASTMOD = re.compile(rb"<lastmod>\s*(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
+_COPYRIGHT = re.compile(r"(?:©|&copy;|\(c\)|copyright)\s*(?:[^\d\s]{0,12}\s*)?((?:19|20)\d{2})(?:\s*[-–—/]\s*((?:19|20)\d{2}))?",
+                        re.IGNORECASE)
+
+
+def tecnologias(ctx: Contexto) -> dict[str, str]:
+    """{tecnología: huella encontrada}. Se calcula una vez y lo reutilizan otras señales."""
+    if "tecnologias" in ctx.memo:
+        return ctx.memo["tecnologias"]
+    encontradas: dict[str, str] = {}
+    cabeceras = {k.lower(): v.lower() for k, v in (ctx.portada.cabeceras if ctx.portada else {}).items()}
+    gtm = ctx.gtm_texto.lower()
+    for nombre, huellas in patrones("tecnologias").items():
+        for texto in huellas.get("html", []):
+            if texto.lower() in ctx.html_min:
+                encontradas[nombre] = texto
+                break
+        else:
+            for cabecera, texto in (huellas.get("cabeceras") or {}).items():
+                if cabecera in cabeceras and texto.lower() in cabeceras[cabecera]:
+                    encontradas[nombre] = f"cabecera {cabecera}"
+                    break
+            else:
+                for texto in huellas.get("gtm", []):
+                    if gtm and texto.lower() in gtm:
+                        encontradas[nombre] = f"{texto} en GTM"
+                        break
+    ctx.memo["tecnologias"] = encontradas
+    return encontradas
+
+
+def categoria_de(nombre: str) -> str:
+    return patrones("tecnologias")[nombre]["categoria"]
+
+
+def web_js(ctx: Contexto) -> bool:
+    return len(ctx.texto_visible) < patrones("patrones_senales")["web_js_min_caracteres"]
+
+
+def confianza_ausencia(ctx: Contexto) -> str:
+    """Si la portada se pinta con JavaScript, un "no lo tiene" vale poco."""
+    return "baja" if web_js(ctx) else "alta"
+
+
+@senal("NO_WEBSITE", "Sin web utilizable", "La web no existe, no carga, está aparcada o no hay web.")
+def no_website(ctx: Contexto) -> Observacion:
+    if ctx.estado_perfil is None:
+        return desconocido("falta el perfil (radar perfil)")
+    if ctx.estado_perfil in ESTADOS_SIN_WEB:
+        motivo = f"perfil: {ctx.estado_perfil}" + (f" ({ctx.perfil_detalle})" if ctx.perfil_detalle else "")
+        return Observacion(True, motivo, None, "media" if ctx.estado_perfil == "caida" else "alta")
+    confianza = "alta" if ctx.estado_perfil == "ok" else "media"
+    url = ctx.portada.url if ctx.portada else None
+    return Observacion(False, f"perfil: {ctx.estado_perfil}", url, confianza)
+
+
+@senal("WEB_JS", "Web pintada con JavaScript",
+       "La portada casi no tiene texto en el HTML: las demás señales ven menos de lo que hay.")
+def web_pintada_con_js(ctx: Contexto) -> Observacion:
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    caracteres = len(ctx.texto_visible)
+    if web_js(ctx):
+        return Observacion(True, f"solo {caracteres} caracteres de texto en la portada", ctx.portada.url, "media")
+    return Observacion(False, f"{caracteres} caracteres de texto en la portada", ctx.portada.url, "alta")
+
+
+@senal("SITE_PAGE_COUNT", "Tamaño de la web", "Número de páginas del sitemap (exacto, 300+ o «al menos N»).")
+def site_page_count(ctx: Contexto) -> Observacion:
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    sitemap = ctx.sitemap
+    if sitemap is None:
+        return desconocido("no se pudo leer el sitemap")
+    if not sitemap.cuerpo:
+        if sitemap.estado_http == 200:
+            return desconocido("sin sitemap (la URL devuelve otra cosa)")
+        return desconocido(f"sin sitemap (HTTP {sitemap.estado_http})")
+    if not es_indice_sitemap(sitemap.cuerpo):
+        n = contar_urls_sitemap(sitemap.cuerpo)
+        valor = n if n < UMBRAL_PAGINAS else f"{UMBRAL_PAGINAS}+"
+        return Observacion(valor, f"{n} URLs en el sitemap", sitemap.url, "alta")
+
+    listados = subsitemaps_de(sitemap.cuerpo)
+    leidos = [s for s in ctx.subsitemaps if s.cuerpo]
+    total = sum(contar_urls_sitemap(s.cuerpo) for s in leidos)
+    if not leidos:
+        return desconocido(f"índice con {len(listados)} sub-sitemaps sin abrir (repite el perfil con --forzar)")
+    evidencia = f"índice con {len(listados)} sub-sitemaps; {len(leidos)} leídos con {total} URLs"
+    if total >= UMBRAL_PAGINAS:
+        return Observacion(f"{UMBRAL_PAGINAS}+", evidencia, sitemap.url, "alta")
+    if len(leidos) == len(listados):
+        return Observacion(total, evidencia, sitemap.url, "alta")
+    return Observacion(f"al menos {total}", evidencia, sitemap.url, "media")
+
+
+@senal("TECH_STACK", "Herramientas que usa", "CMS, analítica, marketing, reservas, pedidos y chat detectados.")
+def tech_stack(ctx: Contexto) -> Observacion:
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    encontradas = tecnologias(ctx)
+    evidencia = "; ".join(f"{n}: {h}" for n, h in encontradas.items()) or "ninguna huella conocida"
+    return Observacion(sorted(encontradas), evidencia, ctx.portada.url, "alta" if encontradas else "media")
+
+
+@senal("NO_SCHEMA_MARKUP", "Sin datos estructurados", "La portada no tiene JSON-LD ni microdatos.")
+def no_schema_markup(ctx: Contexto) -> Observacion:
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    json_ld = ctx.sopa.find("script", attrs={"type": re.compile(r"application/ld\+json", re.I)})
+    if json_ld is not None:
+        tipo = re.search(r'"@type"\s*:\s*"([^"]+)"', json_ld.get_text() or "")
+        return Observacion(False, "JSON-LD" + (f" ({tipo.group(1)})" if tipo else ""), ctx.portada.url, "alta")
+    microdatos = ctx.sopa.find(attrs={"itemtype": True}) or ctx.sopa.find(attrs={"typeof": True})
+    if microdatos is not None:
+        tipo = microdatos.get("itemtype") or microdatos.get("typeof")
+        return Observacion(False, f"microdatos ({tipo})", ctx.portada.url, "alta")
+    return Observacion(True, "sin JSON-LD ni microdatos en la portada", ctx.portada.url, confianza_ausencia(ctx))
+
+
+@senal("BLOCKS_AI_CRAWLERS", "Bloquea a la IA",
+       "robots.txt prohíbe la portada a GPTBot, ClaudeBot, CCBot, Google-Extended o PerplexityBot.")
+def blocks_ai_crawlers(ctx: Contexto) -> Observacion:
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    robots = ctx.robots
+    if robots is None:
+        return desconocido("no se descargó robots.txt")
+    if robots.estado_http != 200 or not robots.cuerpo or robots.texto.lstrip()[:1] == "<":
+        return Observacion(False, f"sin robots.txt (HTTP {robots.estado_http})", robots.url, "alta")
+    reglas = Protego.parse(robots.texto)
+    portada = ctx.portada.url
+    # Solo cuentan los robots con su propia línea User-agent (no una mención en un comentario).
+    agentes = " ".join(re.findall(r"(?im)^\s*user-agent\s*:\s*([^#\r\n]+)", robots.texto))
+    nombrados = [b for b in patrones("patrones_senales")["robots_ia"] if contiene_palabra(agentes, b)]
+    bloqueados = [b for b in nombrados if not reglas.can_fetch(portada, b)]
+    if bloqueados:
+        return Observacion(True, "prohíbe: " + ", ".join(bloqueados), robots.url, "alta")
+    return Observacion(False, "no prohíbe a ningún robot de IA por su nombre", robots.url, "alta")
+
+
+def _entradas_blog(ctx: Contexto) -> list[tuple[date, str]]:
+    """(lastmod, URL) de las entradas de blog del sitemap y sus sub-sitemaps."""
+    conf = patrones("patrones_senales")["blog"]
+    rutas = tuple(conf["rutas"])
+
+    def es_de_blog(url: str) -> bool:
+        return any(r in urlsplit(url).path.lower() for r in rutas)
+
+    def subsitemap_de_blog(url: str) -> bool:
+        return any(p in urlsplit(url).path.lower() for p in conf["subsitemaps"])
+
+    entradas = []
+    paginas = [ctx.sitemap] + ctx.subsitemaps if ctx.sitemap else ctx.subsitemaps
+    for pagina in paginas:
+        if not pagina or not pagina.cuerpo:
+            continue
+        todo_blog = pagina.tipo == "subsitemap" and subsitemap_de_blog(pagina.url)
+        for bloque in _URL.findall(pagina.cuerpo):
+            loc, fecha = _LOC.search(bloque), _LASTMOD.search(bloque)
+            if not loc or not fecha:
+                continue
+            url = loc.group(1).decode("utf-8", "replace")
+            if todo_blog or es_de_blog(url):
+                entradas.append((_fecha(fecha.group(1)), url))
+        # En el índice, la fecha del sub-sitemap del blog sirve aunque no se haya abierto.
+        if pagina.tipo == "sitemap":
+            for bloque in _SITEMAP.findall(pagina.cuerpo):
+                loc, fecha = _LOC.search(bloque), _LASTMOD.search(bloque)
+                if loc and fecha and subsitemap_de_blog(loc.group(1).decode("utf-8", "replace")):
+                    entradas.append((_fecha(fecha.group(1)), loc.group(1).decode("utf-8", "replace")))
+    return [(f, u) for f, u in entradas if f is not None]
+
+
+def _fecha(texto: bytes) -> date | None:
+    try:
+        return date.fromisoformat(texto.decode("ascii"))
+    except ValueError:
+        return None
+
+
+@senal("BLOG_STALE", "Blog abandonado", "La última entrada del blog en el sitemap tiene más de 180 días.")
+def blog_stale(ctx: Contexto) -> Observacion:
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    if not ctx.sitemap or not ctx.sitemap.cuerpo:
+        return desconocido("sin sitemap")
+    entradas = _entradas_blog(ctx)
+    if not entradas:
+        return desconocido("no hay entradas de blog con fecha en el sitemap")
+    ultima, url = max(entradas)
+    dias = (ctx.hoy - ultima).days
+    limite = patrones("patrones_senales")["blog"]["dias_sin_publicar"]
+    # Sin "hace N días": cambiaría cada día y repetir la fase añadiría filas sin que cambie la web.
+    return Observacion(dias > limite, f"última entrada: {ultima.isoformat()} (límite: {limite} días)", url, "alta")
+
+
+@senal("COPYRIGHT_ANTIGUO", "Copyright antiguo", "El año del pie (© 2019) es anterior al año pasado.")
+def copyright_antiguo(ctx: Contexto) -> Observacion:
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    pie = ctx.sopa.find("footer")
+    textos = [compactar(pie.get_text(" "))] if pie else []
+    textos.append(ctx.texto_visible)
+    for texto in textos:
+        anios = [(int(m.group(2) or m.group(1)), m.group(0)) for m in _COPYRIGHT.finditer(texto)]
+        anios = [(a, t) for a, t in anios if a <= ctx.hoy.year]
+        if anios:
+            anio, fragmento = max(anios)
+            antiguo = anio < ctx.hoy.year - 1
+            return Observacion(antiguo, f"«{compactar(fragmento)}»", ctx.portada.url, "alta")
+    return desconocido("no hay año de copyright en la portada")
+
+
+@senal("INCUMBENT_AGENCY", "Agencia que hizo la web",
+       "Crédito en el pie («diseñado por», «web by»…) con enlace a la agencia.")
+def incumbent_agency(ctx: Contexto) -> Observacion:
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    conf = patrones("patrones_senales")["agencia"]
+    no_agencia = conf["no_es_agencia"]
+    enlaces = ctx.sopa.find_all("a", href=True)
+    en_pie = [a for a in enlaces if _en_el_pie(a)]
+    # Solo el pie (docs/02). Si la web no marca su pie, los últimos enlaces de la página, con menos confianza.
+    candidatos, confianza = (en_pie, "alta") if en_pie else (enlaces[-15:], "media")
+    for a in candidatos:
+        url = urljoin(ctx.portada.url, a["href"].strip())
+        if not ctx.es_externo(url):
+            continue
+        host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+        if any(host == d or host.endswith("." + d) for d in no_agencia):
+            continue
+        # La frase puede estar en el enlace o justo antes, en el mismo bloque.
+        bloque = a.parent.get_text(" ") if a.parent else ""
+        alrededor = compactar(bloque if len(bloque) < 300 else a.get_text(" "))
+        frase = next((f for f in conf["frases"] if contiene_palabra(alrededor, f)), None)
+        if frase:
+            nombre = compactar(a.get_text(" "))
+            nombre = nombre if nombre and len(nombre) <= 80 else host
+            return Observacion(f"{nombre} ({host})", f"«{alrededor}»", url, confianza)
+    return Observacion(False, "sin crédito de agencia en el pie", ctx.portada.url, confianza_ausencia(ctx))
+
+
+def _en_el_pie(etiqueta) -> bool:
+    for padre in etiqueta.parents:
+        if padre.name == "footer":
+            return True
+        marcas = " ".join([padre.get("id") or "", *(padre.get("class") or [])]).lower() if padre.attrs else ""
+        if "footer" in marcas or "pie" in marcas.split("-"):
+            return True
+    return False

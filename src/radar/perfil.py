@@ -4,11 +4,15 @@ Por empresa: robots.txt, portada y sitemap, más el contenedor público de Googl
 Tag Manager si la portada lo carga. robots.txt se lee siempre lo primero.
 
 Estados: ok, sin_web (ya en la importación), caida, no_encontrada,
-bloqueada_robots, aparcada, redirige_fuera.
+bloqueada_robots, bloqueada_antibots, aparcada, redirige_fuera.
+
+Si el sitemap es un índice, se abren hasta 3 sub-sitemaps (primero el del blog)
+y se para en cuanto se cuentan 300 páginas (docs/02, SITE_PAGE_COUNT).
 """
 
 import asyncio
 import gzip
+import html as html_lib
 import json
 import re
 import sqlite3
@@ -25,24 +29,47 @@ from bs4 import BeautifulSoup
 from radar.config import DIAS_CACHE
 from radar.db import ahora
 from radar.descarga.cache import Cache
-from radar.descarga.cliente import Aplazado, ClienteDescarga, ErrorDescarga, Respuesta, mismo_sitio
+from radar.descarga.cliente import (Aplazado, ClienteDescarga, ErrorDescarga, Respuesta,
+                                    es_desafio_antibots, mismo_sitio)
 from radar.descarga.robots import Robots, interpretar
 from radar.dominios import es_subdominio_de, normalizar_dominio
 from radar.exclusion import empresas_excluidas
 
-ESTADOS = ("ok", "sin_web", "caida", "no_encontrada", "bloqueada_robots", "aparcada", "redirige_fuera")
+ESTADOS = ("ok", "sin_web", "caida", "no_encontrada", "bloqueada_robots", "bloqueada_antibots",
+           "aparcada", "redirige_fuera")
 GTM_HOST = "www.googletagmanager.com"
 GTM_SITIO = "googletagmanager.com"
 _ID_GTM = re.compile(r"\bGTM-[A-Z0-9]{4,10}\b")
 EMPRESAS_EN_PARALELO = 10
+MAX_SUBSITEMAPS = 3
+UMBRAL_PAGINAS = 300
+_LOC = re.compile(rb"<loc>\s*(.*?)\s*</loc>", re.IGNORECASE | re.DOTALL)
+_URL_EN_SITEMAP = re.compile(rb"<url[\s>]", re.IGNORECASE)
+# "post-sitemap" (Yoast) o "posts-post" (WordPress); no "posts-page", que son las páginas.
+_SUBSITEMAP_BLOG = re.compile(r"(?<![a-z])post(?!s-(?!post))|blog|noticia|news|entrada|articul", re.IGNORECASE)
 
 
 @dataclass
 class PaginaDescargada:
-    tipo: str  # robots, portada, sitemap, gtm
+    tipo: str  # robots, portada, sitemap, subsitemap, gtm
     url: str
     estado_http: int | None
     cuerpo: bytes
+    cabeceras: dict[str, str] = field(default_factory=dict)
+
+
+def contar_urls_sitemap(cuerpo: bytes) -> int:
+    return len(_URL_EN_SITEMAP.findall(cuerpo))
+
+
+def es_indice_sitemap(cuerpo: bytes) -> bool:
+    return b"<sitemapindex" in cuerpo[:4096].lower()
+
+
+def subsitemaps_de(cuerpo: bytes) -> list[str]:
+    """URLs de un sitemap índice, con las del blog o las entradas primero."""
+    urls = [html_lib.unescape(m.decode("utf-8", "replace")) for m in _LOC.findall(cuerpo)]
+    return sorted(urls, key=lambda u: 0 if _SUBSITEMAP_BLOG.search(urlsplit(u).path) else 1)
 
 
 @dataclass
@@ -92,6 +119,10 @@ def _parece_html(r: Respuesta) -> bool:
     return inicio.startswith((b"<!doctype html", b"<html", b"<head", b"<body"))
 
 
+def _pagina(tipo: str, r: Respuesta) -> PaginaDescargada:
+    return PaginaDescargada(tipo, r.url, r.estado_http, r.cuerpo, r.cabeceras)
+
+
 def _parece_sitemap(cuerpo: bytes) -> bool:
     inicio = cuerpo[:4096].lower()
     return b"<urlset" in inicio or b"<sitemapindex" in inicio
@@ -125,7 +156,9 @@ class Perfilador:
             esquema = "http"
             notas.append("sin https")
             r_robots = await self._obtener_robots(f"http://{dominio}/robots.txt", dominio, minimo)
-        paginas.append(PaginaDescargada("robots", r_robots.url, r_robots.estado_http, r_robots.cuerpo))
+        paginas.append(_pagina("robots", r_robots))
+        if es_desafio_antibots(r_robots):
+            return ResultadoPerfil("bloqueada_antibots", "desafío antibots al pedir robots.txt", paginas)
         if r_robots.redirige_a:
             robots = Robots(url=r_robots.url)  # robots.txt en otro sitio: no se lee, sin reglas
         elif r_robots.estado_http == 200 and _parece_html(r_robots):
@@ -148,8 +181,13 @@ class Perfilador:
         )
         if portada.estado_http == 0:
             return ResultadoPerfil("bloqueada_robots", f"robots.txt prohíbe {portada.url}", paginas)
-        paginas.append(PaginaDescargada("portada", portada.url, portada.estado_http, portada.cuerpo))
+        paginas.append(_pagina("portada", portada))
 
+        # Bloqueo antibots o acceso restringido: estado propio para revisarlas a mano.
+        if es_desafio_antibots(portada):
+            return ResultadoPerfil("bloqueada_antibots", f"desafío antibots (HTTP {portada.estado_http})", paginas)
+        if portada.estado_http in (401, 403):
+            return ResultadoPerfil("bloqueada_antibots", f"la portada responde HTTP {portada.estado_http}", paginas)
         if portada.redirige_a:
             parking = dominio_de_parking(portada.redirige_a)
             if parking:
@@ -163,10 +201,8 @@ class Perfilador:
         if huella:
             return ResultadoPerfil("aparcada", huella, paginas)
 
-        # 3. Sitemap: el que indique robots.txt o /sitemap.xml.
-        sitemap = await self._sitemap(dominio, robots, portada, intervalo, notas)
-        if sitemap:
-            paginas.append(sitemap)
+        # 3. Sitemap: el que indique robots.txt o /sitemap.xml (y sus sub-sitemaps si es un índice).
+        paginas.extend(await self._sitemaps(dominio, robots, portada, intervalo, notas))
 
         resultado = ResultadoPerfil("ok", "; ".join(notas) or None, paginas, texto_portada=portada.texto)
 
@@ -190,37 +226,70 @@ class Perfilador:
     async def _obtener_robots(self, url: str, dominio: str, intervalo: float) -> Respuesta:
         return await self.cliente.obtener_siguiendo(url, sitio=dominio, intervalo=intervalo, permitido=lambda _: True)
 
-    async def _sitemap(self, dominio, robots, portada, intervalo, notas) -> PaginaDescargada | None:
+    async def _sitemaps(self, dominio, robots, portada, intervalo, notas) -> list[PaginaDescargada]:
         propios = [s for s in robots.sitemaps if mismo_sitio(urlsplit(s).hostname, dominio)]
         partes = urlsplit(portada.url)
         url = propios[0] if propios else f"{partes.scheme}://{partes.netloc}/sitemap.xml"
+        principal = await self._un_sitemap(url, "sitemap", dominio, robots, intervalo, notas)
+        if principal is None:
+            return []
+        paginas = [principal]
+        if not principal.cuerpo or not es_indice_sitemap(principal.cuerpo):
+            return paginas
+
+        # Índice: se intentan como mucho MAX_SUBSITEMAPS (fallen o no, para no pasar del límite
+        # de peticiones por empresa) y se para al contar UMBRAL_PAGINAS.
+        contadas = intentos = 0
+        for sub in subsitemaps_de(principal.cuerpo):
+            if intentos >= MAX_SUBSITEMAPS or contadas >= UMBRAL_PAGINAS:
+                break
+            if not mismo_sitio(urlsplit(sub).hostname, dominio):
+                continue
+            if not robots.permite(sub):
+                notas.append(f"sub-sitemap {sub} prohibido por robots.txt")
+                continue
+            intentos += 1
+            try:
+                pagina = await self._un_sitemap(sub, "subsitemap", dominio, robots, intervalo, notas, avisar=False)
+            except Aplazado as error:
+                # La portada ya está: un 429 en un sub-sitemap no debe dejar la web como caída.
+                notas.append(f"sub-sitemaps: {error}, no se abren más")
+                break
+            if pagina is not None:
+                paginas.append(pagina)
+                contadas += contar_urls_sitemap(pagina.cuerpo)
+        return paginas
+
+    async def _un_sitemap(self, url, tipo, dominio, robots, intervalo, notas, avisar=True) -> PaginaDescargada | None:
+        nombre = "sitemap" if tipo == "sitemap" else f"sub-sitemap {url}"
         if not robots.permite(url):
-            notas.append("sitemap prohibido por robots.txt")
+            notas.append(f"{nombre} prohibido por robots.txt")
             return None
         try:
             r = await self.cliente.obtener_siguiendo(url, sitio=dominio, intervalo=intervalo, permitido=robots.permite)
         except ErrorDescarga as error:
-            notas.append(f"sitemap: {error}")
+            notas.append(f"{nombre}: {error}")
             return None
         if r.redirige_a:
-            notas.append("sin sitemap (redirige a otro sitio)")
+            notas.append(f"sin {nombre} (redirige a otro sitio)")
             return None
         if r.estado_http != 200:
             # Se guarda igualmente: "no tiene sitemap" no es lo mismo que "no se miró".
-            notas.append("sin sitemap")
-            return PaginaDescargada("sitemap", r.url, r.estado_http, b"")
+            if avisar:
+                notas.append(f"sin {nombre}")
+            return PaginaDescargada(tipo, r.url, r.estado_http, b"", r.cabeceras)
         cuerpo = r.cuerpo
         if cuerpo[:2] == b"\x1f\x8b":  # sitemap.xml.gz
             try:
                 cuerpo = gzip.decompress(cuerpo)
             except (OSError, EOFError):
-                notas.append("sitemap comprimido ilegible")
+                notas.append(f"{nombre} comprimido ilegible")
                 return None
         if not _parece_sitemap(cuerpo):
             # Responde 200 pero no es un sitemap (normalmente, la portada otra vez): sin contenido.
-            notas.append("sin sitemap (la URL devuelve otra cosa)")
-            return PaginaDescargada("sitemap", r.url, r.estado_http, b"")
-        return PaginaDescargada("sitemap", r.url, r.estado_http, cuerpo)
+            notas.append(f"sin {nombre} (la URL devuelve otra cosa)")
+            return PaginaDescargada(tipo, r.url, r.estado_http, b"", r.cabeceras)
+        return PaginaDescargada(tipo, r.url, r.estado_http, cuerpo, r.cabeceras)
 
     async def _gtm(self, html: str, notas: list[str]) -> PaginaDescargada | None:
         ids = list(dict.fromkeys(_ID_GTM.findall(html)))
@@ -239,7 +308,7 @@ class Perfilador:
         if r.estado_http != 200:
             notas.append(f"{ids[0]}: HTTP {r.estado_http}")
             return None
-        return PaginaDescargada("gtm", url, r.estado_http, r.cuerpo)
+        return PaginaDescargada("gtm", url, r.estado_http, r.cuerpo, r.cabeceras)
 
     async def _robots_googletagmanager(self) -> Robots:
         """robots.txt de Google Tag Manager: se pide una sola vez por ejecución."""
@@ -354,7 +423,7 @@ def _guardar(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: int, res
     """Guarda cada empresa en cuanto termina: si la ejecución se corta, se reanuda donde iba."""
     with con:
         for p in resultado.paginas:
-            cache_paginas.guardar(con, empresa_id, p.url, p.tipo, p.estado_http, p.cuerpo)
+            cache_paginas.guardar(con, empresa_id, p.url, p.tipo, p.estado_http, p.cuerpo, p.cabeceras)
         con.execute(
             "UPDATE empresas SET estado_perfil = ?, perfil_detalle = ?, perfil_en = ? WHERE id = ?",
             (resultado.estado, resultado.detalle, ahora(), empresa_id),

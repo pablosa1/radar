@@ -206,3 +206,28 @@ def test_cli_perfil(carpeta_datos, monkeypatch, tmp_path):
 
     resultado = runner.invoke(app, ["estado", "--lote", "l1"])
     assert "Perfil:      1 / 1  (ok 1)" in resultado.output
+
+
+@respx.mock
+def test_guarda_solo_las_cabeceras_utiles(con, tmp_path, carpeta_datos):
+    import json
+
+    lote_id = preparar_lote(con, tmp_path, ["uno-ejemplo.es"])
+    respx.get("https://uno-ejemplo.es/robots.txt").respond(404)
+    respx.get("https://uno-ejemplo.es/").respond(
+        200, content=PORTADA, headers={"x-powered-by": "PHP/8.2", "set-cookie": "sesion=secreta"})
+    respx.get("https://uno-ejemplo.es/sitemap.xml").respond(404)
+    correr(con, lote_id, carpeta_datos)
+    fila = con.execute("SELECT cabeceras_json FROM paginas WHERE tipo = 'portada'").fetchone()
+    cabeceras = json.loads(fila[0])
+    assert cabeceras["x-powered-by"] == "PHP/8.2"
+    assert "set-cookie" not in cabeceras
+
+
+@respx.mock
+def test_antibots_queda_en_su_estado(con, tmp_path, carpeta_datos):
+    lote_id = preparar_lote(con, tmp_path, ["uno-ejemplo.es"])
+    respx.get("https://uno-ejemplo.es/robots.txt").respond(404)
+    respx.get("https://uno-ejemplo.es/").respond(403)
+    r = correr(con, lote_id, carpeta_datos)
+    assert r.por_estado == {"bloqueada_antibots": 1}

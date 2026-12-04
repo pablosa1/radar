@@ -1,0 +1,107 @@
+# Huellas de tecnologías para la señal TECH_STACK (docs/02_senales.md).
+# Se buscan sin distinguir mayúsculas. Para añadir una tecnología basta con una entrada nueva.
+#   categoria: cms, analitica, marketing, reservas, pedidos o chat (NO_ONLINE_BOOKING usa "reservas")
+#   html:      textos que aparecen en el código de la portada
+#   cabeceras: {cabecera: texto que contiene su valor}
+#   gtm:       textos que aparecen en el contenedor de Google Tag Manager
+
+# --- Gestores de contenido y tiendas ---
+WordPress:
+  categoria: cms
+  html: [/wp-content/, /wp-includes/, content="wordpress]
+  cabeceras: {link: api.w.org, x-pingback: xmlrpc.php}
+Wix:
+  categoria: cms
+  html: [static.wixstatic.com, static.parastorage.com, content="wix.com]
+  cabeceras: {x-wix-request-id: ""}
+Shopify:
+  categoria: cms
+  html: [cdn.shopify.com, shopify.theme]
+  cabeceras: {x-shopid: "", x-shopify-stage: ""}
+Squarespace:
+  categoria: cms
+  html: [static1.squarespace.com, squarespace-cdn.com]
+Webflow:
+  categoria: cms
+  html: [data-wf-site, assets.website-files.com, website-files.com/]
+PrestaShop:
+  categoria: cms
+  html: [var prestashop, content="prestashop, /modules/ps_]
+Joomla:
+  categoria: cms
+  html: [content="joomla, /media/jui/, /media/system/js/]
+Drupal:
+  categoria: cms
+  html: [content="drupal, /sites/default/files/, drupal-settings-json]
+  cabeceras: {x-drupal-cache: "", x-generator: drupal}
+
+# --- Analítica ---
+Google Tag Manager:
+  categoria: analitica
+  html: [googletagmanager.com/gtm.js]
+Google Analytics 4:
+  categoria: analitica
+  html: ['gtag/js?id=g-']
+  gtm: ['"__googtag"', '"__gaawc"']
+Google Analytics (Universal):
+  categoria: analitica
+  html: [google-analytics.com/analytics.js, 'gtag/js?id=ua-']
+  gtm: ['"__ua"']
+Hotjar:
+  categoria: analitica
+  html: [static.hotjar.com]
+  gtm: [static.hotjar.com, '"__hjtc"']
+
+# --- Marketing ---
+HubSpot:
+  categoria: marketing
+  html: [js.hs-scripts.com, js.hsforms.net, js.hs-analytics.net]
+  cabeceras: {x-hs-cache-config: ""}
+  gtm: [js.hs-scripts.com]
+Mailchimp:
+  categoria: marketing
+  html: [chimpstatic.com, list-manage.com]
+Klaviyo:
+  categoria: marketing
+  html: [static.klaviyo.com, klaviyo.com/onsite]
+  gtm: [static.klaviyo.com]
+
+# --- Reservas y citas ---
+TheFork:
+  categoria: reservas
+  html: [thefork.es, thefork.com, lafourchette.com]
+CoverManager:
+  categoria: reservas
+  html: [covermanager.com]
+OpenTable:
+  categoria: reservas
+  html: [opentable.es, opentable.com]
+Booksy:
+  categoria: reservas
+  html: [booksy.com]
+Treatwell:
+  categoria: reservas
+  html: [treatwell.es, treatwell.com]
+Calendly:
+  categoria: reservas
+  html: [calendly.com]
+
+# --- Pedidos a domicilio ---
+Glovo:
+  categoria: pedidos
+  html: [glovoapp.com]
+Just Eat:
+  categoria: pedidos
+  html: [just-eat.es, justeat.es]
+Uber Eats:
+  categoria: pedidos
+  html: [ubereats.com]
+
+# --- Chat ---
+WhatsApp:
+  categoria: chat
+  html: [wa.me/, api.whatsapp.com/send, web.whatsapp.com/send]
+Tidio:
+  categoria: chat
+  html: [code.tidio.co]
+  gtm: [code.tidio.co]

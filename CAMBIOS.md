@@ -2,8 +2,9 @@
 
 ## Estado actual
 
-- **Hecho:** fases 0, 1 y 2. Prueba real de la fase 2: 5 inmobiliarias de Murcia, las 5 `ok`, 19 peticiones.
-- **Siguiente:** fase 3, señales. Empieza por añadir al perfil la lectura de sub-sitemaps (decisión de abajo): 3 de las 5 webs reales usan un sitemap índice.
+- **Hecho:** fases 0 a 3. Señales probadas con las 5 webs reales ya descargadas (sin peticiones nuevas).
+- **Pendiente de la fase 3:** repetir el perfil de las 5 webs reales con `--forzar` (con tu permiso) para estrenar sub-sitemaps y cabeceras.
+- **Siguiente:** fase 4, decisores y email.
 
 ## Decisiones tomadas
 
@@ -20,13 +21,30 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **https y http:** se prueba primero https; si no conecta o no contesta, http (queda anotado "sin https").
 - **robots.txt:** 4xx = se puede todo; 5xx = la empresa queda `caida`. Un grupo `User-agent: RadarBot` manda sobre `*`. Crawl-delay se respeta hasta 120 s.
 - **Redirecciones:** se siguen a mano, como mucho 5. Si llevan a otro sitio no se visita el destino (`redirige_fuera` con el destino en `perfil_detalle`); si llevan a un parking de dominios, `aparcada`.
-- **Portada 401/403 y otros 4xx:** `caida`, con el código en `perfil_detalle`. 404/410: `no_encontrada`.
+- **Bloqueo antibots:** estado propio `bloqueada_antibots` para revisarlas a mano. Cuenta un desafío de Cloudflare, Imperva, DataDome o PerimeterX (en robots.txt o en la portada) y una portada 401/403. No se reintenta ni se aplaza. Otros 4xx: `caida`; 404/410: `no_encontrada`.
 - **Caídas:** se reintentan en cada ejecución. El resto de estados se reutiliza 90 días (`--forzar` para repetir).
-- **Sitemap:** solo el principal (el de robots.txt o `/sitemap.xml`). Si da 404 se guarda igualmente, para distinguir "no tiene" de "no se miró".
+- **Sitemap:** el de robots.txt o `/sitemap.xml`. Si da 404 se guarda igualmente, para distinguir "no tiene" de "no se miró".
 - **GTM:** solo el primer contenedor de la portada. Se respeta el robots.txt de Google Tag Manager y su ritmo es común a todas las empresas.
 - **Servidores que devuelven la portada para cualquier URL** (caso real en la prueba): si robots.txt es HTML se trata como si no existiera; si el sitemap no es XML se guarda sin contenido y se anota "sin sitemap".
 - **Sitemaps índice:** el perfil abre hasta 3 sub-sitemaps (primero el del blog o las entradas) y para en cuanto cuenta 300 páginas. `SITE_PAGE_COUNT` da el número exacto, `300+` o `al menos N`. Límite por empresa: 13 peticiones (docs/05 actualizado). Sin tramos de tamaño por ahora: para Mafix la web no es el foco.
+- **Cabeceras HTTP:** solo se guardan las que dicen qué tecnología usa la web (`CABECERAS_UTILES` en `descarga/cache.py`). Nunca cookies.
+- **Valor de las señales sí/no:** `true`/`false`. El dato extra (id del píxel, fecha, año, URL) va en la evidencia o en `url_origen`. "No encontrado" en las señales de texto o lista: `false` o lista vacía. `desconocido` = `valor_json` vacío y el motivo en la evidencia.
+- **Señales sin web analizable** (perfil distinto de `ok`): todas `desconocido` salvo `NO_WEBSITE`. `bloqueada_*` y `redirige_fuera` cuentan como "tiene web".
+- **Historial de señales:** solo se guarda una observación nueva si cambia algo; `radar senales --forzar` la guarda siempre. Las evidencias no llevan nada que cambie solo con el paso de los días.
+- **Señales que dependen del cliente** (`ES_COMPETIDOR`, `HIRING_ROLE`): usan la ficha `clientes/<cliente>.yaml` del lote, sin validar hasta la fase 6; la evidencia dice qué ficha. Sin ficha quedan `desconocido`.
+- **Señal extra `WEB_JS`** (docs/04 la cita como aviso): portada con menos de 200 caracteres de texto. Si sale, los "no" de otras señales bajan a confianza baja.
+- **`HIRING_ROLE`:** la página de empleo aún no se descarga. Solo decide con el texto del enlace de empleo de la portada; si hay página de empleo sin más pistas, `desconocido`. Se completará en la fase 4.
+- **Publicidad en GTM:** en el contenedor solo valen huellas fuertes (id `AW-`, etiqueta de conversión, `fbq init`, id de píxel). Su código interno menciona siempre `googleadservices.com` (falso positivo visto con datos reales).
+- **Fixtures de señales inventadas:** docs/04 pide HTML real, pero las portadas reales llevan datos personales. Se usan páginas inventadas que imitan los casos reales.
 - **Huellas de webs aparcadas** (dominio en venta, página por defecto del hosting): en `src/radar/datos/paginas_aparcadas.yaml`.
+
+## Fase 3 · Señales
+- **Añadido:** `radar senales --lote X [--limite N] [--forzar]`: 19 señales de docs/02 (todas salvo las de contacto) más `WEB_JS`, cada una con valor, evidencia, URL de origen y confianza. Sin peticiones.
+- **Añadido:** `radar informe <web>`: cada señal de una empresa con su evidencia.
+- **Añadido:** catálogo de señales en `src/radar/senales/` y patrones editables en `src/radar/datos/tecnologias.yaml` y `patrones_senales.yaml`.
+- **Añadido:** ficha `clientes/mafix.yaml` (de docs/04, provisional).
+- **Añadido al perfil:** estado `bloqueada_antibots`, sub-sitemaps (hasta 3, primero el del blog; un fallo también cuenta y un 429 no tumba la web) y cabeceras útiles de cada página (migración 003).
+- **Modificado:** el aviso de `radar perfil` da un rango de peticiones (de 3 a 7 por empresa).
 
 ## Fase 2 · Descarga y perfil
 - **Añadido:** `radar perfil --lote X [--limite N] [--forzar] [--sin-gtm]`: robots.txt, portada, sitemap y contenedor de GTM por empresa, con los 7 estados de docs/01.

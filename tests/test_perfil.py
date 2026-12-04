@@ -279,11 +279,128 @@ def test_robots_500_cuenta_como_caida():
 
 
 @respx.mock
-def test_403_cuenta_como_caida_con_detalle():
+def test_otro_4xx_cuenta_como_caida_con_detalle():
     respx.get(f"{BASE}/robots.txt").respond(404)
-    respx.get(f"{BASE}/").respond(403)
+    respx.get(f"{BASE}/").respond(400)
     r = perfilar()
-    assert (r.estado, r.detalle) == ("caida", "la portada responde HTTP 403")
+    assert (r.estado, r.detalle) == ("caida", "la portada responde HTTP 400")
+
+
+# --- bloqueada_antibots --------------------------------------------------------------
+
+DESAFIO_CF = b"<html><head><title>Just a moment...</title></head><body><script src='/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1'></script></body></html>"
+
+
+@pytest.mark.parametrize("estado", [401, 403])
+def test_portada_401_o_403_queda_para_revisar_a_mano(estado):
+    with respx.mock:
+        respx.get(f"{BASE}/robots.txt").respond(404)
+        respx.get(f"{BASE}/").respond(estado)
+        r = perfilar()
+    assert (r.estado, r.detalle) == ("bloqueada_antibots", f"la portada responde HTTP {estado}")
+
+
+@pytest.mark.parametrize("estado", [403, 429, 503])
+def test_desafio_antibots_en_la_portada(estado):
+    with respx.mock:
+        respx.get(f"{BASE}/robots.txt").respond(404)
+        portada = respx.get(f"{BASE}/").respond(estado, content=DESAFIO_CF)
+        r = perfilar()
+    assert r.estado == "bloqueada_antibots"
+    assert "desafío antibots" in r.detalle
+    assert portada.call_count == 1  # ni se reintenta ni se aplaza
+
+
+@respx.mock
+def test_desafio_antibots_ya_en_robots_no_pide_la_portada():
+    respx.get(f"{BASE}/robots.txt").respond(403, content=DESAFIO_CF)
+    portada = respx.get(f"{BASE}/")
+    r = perfilar()
+    assert r.estado == "bloqueada_antibots"
+    assert not portada.called
+
+
+@respx.mock
+def test_cabecera_cf_mitigated_es_desafio_aunque_responda_200():
+    respx.get(f"{BASE}/robots.txt").respond(404)
+    respx.get(f"{BASE}/").respond(200, content=b"<html></html>", headers={"cf-mitigated": "challenge"})
+    assert perfilar().estado == "bloqueada_antibots"
+
+
+@respx.mock
+def test_503_sin_desafio_sigue_aplazandose():
+    from radar.descarga.cliente import Aplazado
+
+    respx.get(f"{BASE}/robots.txt").respond(404)
+    respx.get(f"{BASE}/").respond(503, text="mantenimiento")
+    with pytest.raises(Aplazado):
+        perfilar()
+
+
+# --- sub-sitemaps ---------------------------------------------------------------------
+
+def indice(*urls):
+    locs = "".join(f"<sitemap><loc>{u}</loc></sitemap>" for u in urls)
+    return f'<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{locs}</sitemapindex>'.encode()
+
+
+def urlset(n):
+    urls = "".join(f"<url><loc>{BASE}/p{i}</loc></url>" for i in range(n))
+    return f'<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'.encode()
+
+
+@respx.mock
+def test_indice_abre_primero_el_blog_y_como_mucho_3():
+    web_normal(respx.mock)
+    subs = [f"{BASE}/page-sitemap.xml", f"{BASE}/product-sitemap.xml", f"{BASE}/category-sitemap.xml",
+            f"{BASE}/post-sitemap.xml", f"{BASE}/tag-sitemap.xml"]
+    respx.get(f"{BASE}/sitemap.xml").respond(200, content=indice(*subs))
+    rutas = {u: respx.get(u).respond(200, content=urlset(10)) for u in subs}
+    r = perfilar(con_gtm=False)
+    assert tipos(r) == ["robots", "portada", "sitemap", "subsitemap", "subsitemap", "subsitemap"]
+    assert r.paginas[3].url == f"{BASE}/post-sitemap.xml"
+    assert sum(ruta.called for ruta in rutas.values()) == 3
+    assert rutas[f"{BASE}/post-sitemap.xml"].called
+
+
+@respx.mock
+def test_indice_para_al_llegar_a_300_paginas():
+    web_normal(respx.mock)
+    subs = [f"{BASE}/a.xml", f"{BASE}/b.xml", f"{BASE}/c.xml"]
+    respx.get(f"{BASE}/sitemap.xml").respond(200, content=indice(*subs))
+    rutas = {u: respx.get(u).respond(200, content=urlset(300)) for u in subs}
+    r = perfilar(con_gtm=False)
+    assert tipos(r).count("subsitemap") == 1
+    assert not rutas[f"{BASE}/b.xml"].called
+
+
+@respx.mock
+def test_indice_no_abre_sub_sitemaps_de_otro_sitio_ni_prohibidos():
+    web_normal(respx.mock, robots="User-agent: *\nDisallow: /privado/\n")
+    respx.get(f"{BASE}/sitemap.xml").respond(
+        200, content=indice("https://cdn-ajeno.com/s.xml", f"{BASE}/privado/s.xml", f"{BASE}/ok.xml"))
+    respx.get(f"{BASE}/ok.xml").respond(200, content=urlset(5))
+    r = perfilar(con_gtm=False)
+    assert [p.url for p in r.paginas if p.tipo == "subsitemap"] == [f"{BASE}/ok.xml"]
+    assert "prohibido por robots.txt" in r.detalle
+
+
+def test_contar_y_leer_indices():
+    from radar.perfil import contar_urls_sitemap, es_indice_sitemap, subsitemaps_de
+
+    assert contar_urls_sitemap(urlset(7)) == 7
+    assert contar_urls_sitemap(indice("https://x.es/a.xml")) == 0  # <urlset> no cuenta como <url>
+    assert es_indice_sitemap(indice("https://x.es/a.xml")) and not es_indice_sitemap(urlset(1))
+    assert subsitemaps_de(indice("https://x.es/a.xml?x=1&amp;y=2", "https://x.es/blog.xml")) == [
+        "https://x.es/blog.xml", "https://x.es/a.xml?x=1&y=2"]
+
+
+@respx.mock
+def test_guarda_las_cabeceras_de_cada_pagina():
+    web_normal(respx.mock)
+    respx.get(f"{BASE}/").respond(200, content=PORTADA, headers={"x-powered-by": "PHP/8.2", "set-cookie": "s=1"})
+    r = perfilar(con_gtm=False)
+    assert r.paginas[1].cabeceras["x-powered-by"] == "PHP/8.2"
 
 
 # --- aparcada ------------------------------------------------------------------------
@@ -314,3 +431,32 @@ def test_redirige_a_otro_dominio_sin_visitarlo():
     r = perfilar()  # si visitara grupo-ejemplo.com, respx fallaría: no está simulado
     assert r.estado == "redirige_fuera"
     assert r.detalle == "https://grupo-ejemplo.com/bar"
+
+
+@respx.mock
+def test_sub_sitemaps_que_fallan_tambien_cuentan_para_el_tope():
+    web_normal(respx.mock)
+    subs = [f"{BASE}/s{i}.xml" for i in range(6)]
+    respx.get(f"{BASE}/sitemap.xml").respond(200, content=indice(*subs))
+    rutas = {u: respx.get(u).mock(side_effect=httpx.ConnectError("caído")) for u in subs}
+    r = perfilar(con_gtm=False)
+    assert r.estado == "ok"
+    assert sum(ruta.called for ruta in rutas.values()) == 3
+
+
+@respx.mock
+def test_429_en_un_sub_sitemap_no_tumba_la_web():
+    web_normal(respx.mock)
+    respx.get(f"{BASE}/sitemap.xml").respond(200, content=indice(f"{BASE}/a.xml", f"{BASE}/b.xml"))
+    respx.get(f"{BASE}/a.xml").respond(429)
+    b = respx.get(f"{BASE}/b.xml").respond(200, content=urlset(3))
+    r = perfilar(con_gtm=False)
+    assert r.estado == "ok"
+    assert "no se abren más" in r.detalle and not b.called
+
+
+def test_sub_sitemap_de_entradas_va_antes_que_el_de_paginas_de_wordpress():
+    from radar.perfil import subsitemaps_de
+
+    orden = subsitemaps_de(indice("https://x.es/wp-sitemap-posts-page-1.xml", "https://x.es/wp-sitemap-posts-post-1.xml"))
+    assert orden[0] == "https://x.es/wp-sitemap-posts-post-1.xml"

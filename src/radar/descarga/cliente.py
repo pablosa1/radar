@@ -74,21 +74,39 @@ class Respuesta:
 
     @property
     def texto(self) -> str:
-        """Decodifica con el charset de la cabecera, el de <meta> o, si no hay, UTF-8 / Windows-1252."""
-        candidatos = []
-        tipo = self.cabeceras.get("content-type", "")
-        if "charset=" in tipo:
-            candidatos.append(tipo.split("charset=", 1)[1].split(";")[0].strip().strip('"'))
-        meta = _CHARSET_META.search(self.cuerpo[:4096])
-        if meta:
-            candidatos.append(meta.group(1).decode("ascii", "ignore"))
-        candidatos.append("utf-8")
-        for codificacion in candidatos:
-            try:
-                return self.cuerpo.decode(codificacion)
-            except (LookupError, UnicodeDecodeError):
-                continue
-        return self.cuerpo.decode("cp1252", errors="replace")
+        return decodificar(self.cuerpo, self.cabeceras.get("content-type", ""))
+
+
+def decodificar(cuerpo: bytes, content_type: str = "") -> str:
+    """Decodifica con el charset de la cabecera, el de <meta> o, si no hay, UTF-8 / Windows-1252."""
+    candidatos = []
+    if "charset=" in content_type:
+        candidatos.append(content_type.split("charset=", 1)[1].split(";")[0].strip().strip('"'))
+    meta = _CHARSET_META.search(cuerpo[:4096])
+    if meta:
+        candidatos.append(meta.group(1).decode("ascii", "ignore"))
+    candidatos.append("utf-8")
+    for codificacion in candidatos:
+        try:
+            return cuerpo.decode(codificacion)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return cuerpo.decode("cp1252", errors="replace")
+
+
+# Huellas de las páginas de "comprobando que eres humano" de los servicios antibots más comunes.
+_MARCAS_DESAFIO = (b"challenge-platform", b"cf-chl", b"cf_chl_opt", b"_incapsula_resource",
+                   b"captcha-delivery.com", b"px-captcha", b"/_guard/")
+
+
+def es_desafio_antibots(r: Respuesta) -> bool:
+    """True si la respuesta es un desafío antibots (Cloudflare, Imperva, DataDome...)."""
+    if "cf-mitigated" in r.cabeceras:
+        return True
+    if r.estado_http not in (403, 429, 503):
+        return False
+    inicio = r.cuerpo[:30_000].lower()
+    return any(marca in inicio for marca in _MARCAS_DESAFIO)
 
 
 async def _resolver_dns(host: str) -> bool:
@@ -173,6 +191,8 @@ class ClienteDescarga:
             except httpx.HTTPError as error:
                 fallo = ErrorDescarga("protocolo", f"respuesta inválida de {url} ({type(error).__name__})")
                 continue
+            if es_desafio_antibots(respuesta):
+                return respuesta  # esperar no lo arregla: lo decide quien llama
             if respuesta.estado_http in ESTADOS_APLAZAR:
                 raise Aplazado(url, respuesta.estado_http)
             if respuesta.estado_http in ESTADOS_REINTENTABLES and intento < self.reintentos:

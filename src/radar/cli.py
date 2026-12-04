@@ -158,7 +158,8 @@ def perfil(
         typer.echo("No hay empresas que analizar.")
         return
     typer.echo(
-        f"Se van a analizar {n} empresas: unas {4 * n} peticiones (más redirecciones y reintentos), gratis."
+        f"Se van a analizar {n} empresas: entre {3 * n} y {7 * n} peticiones (más redirecciones y reintentos),"
+        " gratis."
         f" Identificador: {cliente.user_agent}"
     )
 
@@ -176,9 +177,53 @@ def perfil(
 
 
 @app.command()
-def senales() -> None:
-    """Detecta las señales de cada empresa con lo ya descargado."""
-    _pendiente(3)
+def senales(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
+    forzar: bool = typer.Option(False, "--forzar", help="Guardar las observaciones aunque no hayan cambiado."),
+) -> None:
+    """Detecta las señales de cada empresa con lo ya descargado (sin peticiones)."""
+    from radar.descarga.cache import Cache
+    from radar.importar import id_de_lote
+    from radar.senales.catalogo import catalogo
+    from radar.senales.ejecucion import ejecutar_senales
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id = id_de_lote(con, lote)
+        r = ejecutar_senales(con, lote_id, Cache(carpeta_datos()), limite=limite, forzar=forzar)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo(f"Lote {lote}: {r.procesadas} empresas analizadas · {r.excluidas} excluidas"
+               f" · {r.sin_perfil} sin perfil todavía.")
+    if r.sin_perfil:
+        typer.echo(f"Para analizar las que faltan: radar perfil --lote {lote}")
+    if not r.ficha:
+        typer.echo("Aviso: el cliente del lote no tiene ficha en clientes/; ES_COMPETIDOR y HIRING_ROLE"
+                   " quedan como desconocidas.")
+    typer.echo(f"Observaciones nuevas o cambiadas: {r.nuevas} · sin cambios: {r.sin_cambios}.")
+    nombres = {id_senal: d.nombre for id_senal, d in catalogo().items()}
+    if r.positivas:
+        typer.echo("Empresas con cada señal en «sí»:")
+        for id_senal, n in sorted(r.positivas.items(), key=lambda x: -x[1]):
+            typer.echo(f"  {nombres.get(id_senal, id_senal)}: {n}")
+    if r.errores:
+        typer.echo(f"Aviso: {r.errores} señales dieron un error interno de Radar (guardadas como desconocidas).")
+    typer.echo("Detalle de una empresa: radar informe <web>")
+
+
+@app.command()
+def informe(web: str = typer.Argument(..., help="Web o dominio de la empresa.")) -> None:
+    """Muestra cada señal de una empresa con su evidencia y su origen."""
+    from radar.senales.informe import informe_empresa
+
+    con = conectar(ruta_bd())
+    try:
+        lineas = informe_empresa(con, web)
+    except ErrorRadar as error:
+        _fallar(error)
+    for linea in lineas:
+        typer.echo(linea)
 
 
 @app.command()
