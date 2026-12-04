@@ -1,0 +1,48 @@
+# Dominios de plataformas que a veces llegan en la columna "web" pero no son la web
+# de la empresa (redes, directorios, reservas, enlaces cortos...).
+# Si la web de una fila es una de estas (o un subdominio suyo), la fila queda como
+# sin_web. Si no, todas las empresas con "instagram.com/..." acabarían fundidas en
+# una sola empresa "instagram.com".
+plataformas:
+  # Redes sociales
+  - instagram.com
+  - facebook.com
+  - fb.com
+  - fb.me
+  - tiktok.com
+  - twitter.com
+  - x.com
+  - linkedin.com
+  - youtube.com
+  - youtu.be
+  - pinterest.com
+  - pinterest.es
+  - threads.net
+  # Enlaces y mensajería
+  - linktr.ee
+  - wa.me
+  - whatsapp.com
+  - bit.ly
+  - t.me
+  # Google (fichas, mapas, sitios)
+  - google.com
+  - google.es
+  - goo.gl
+  - g.page
+  - business.site
+  # Directorios, reseñas, reservas y pedidos
+  - tripadvisor.com
+  - tripadvisor.es
+  - thefork.es
+  - thefork.com
+  - eltenedor.es
+  - yelp.es
+  - yelp.com
+  - paginasamarillas.es
+  - booking.com
+  - just-eat.es
+  - glovoapp.com
+  - ubereats.com
+  - covermanager.com
+  - booksy.com
+  - treatwell.es

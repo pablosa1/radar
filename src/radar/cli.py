@@ -4,9 +4,14 @@ Los comandos que aún no existen están registrados para que `radar --help`
 muestre el plan completo; al ejecutarlos avisan de en qué fase llegarán.
 """
 
+from pathlib import Path
+
 import typer
 
 from radar import __version__
+from radar.config import ruta_bd
+from radar.db import conectar, version_esquema
+from radar.errores import ErrorRadar
 
 app = typer.Typer(
     help="Radar: señales, decisores y emails verificados a partir de un CSV de webs.",
@@ -15,6 +20,11 @@ app = typer.Typer(
 )
 exclusiones_app = typer.Typer(help="Lista de exclusión central (dominios y emails).", no_args_is_help=True)
 app.add_typer(exclusiones_app, name="exclusiones")
+
+
+def _fallar(error: ErrorRadar) -> None:
+    typer.echo(f"Error: {error}", err=True)
+    raise typer.Exit(code=2)
 
 
 def _pendiente(fase: int) -> None:
@@ -40,31 +50,82 @@ def principal(
 @app.command()
 def iniciar() -> None:
     """Crea datos/radar.db y aplica las migraciones."""
-    _pendiente(1)
+    ruta = ruta_bd()
+    con = conectar(ruta)
+    typer.echo(f"Base de datos lista en {ruta} (versión del esquema {version_esquema(con)}).")
 
 
 @app.command()
-def importar() -> None:
+def importar(
+    archivo: Path = typer.Argument(..., help="CSV de empresas. Columna obligatoria: web."),
+    cliente: str = typer.Option(..., "--cliente", help="Cliente del lote, por ejemplo mafix."),
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote, por ejemplo murcia-hosteleria-01."),
+) -> None:
     """Importa un CSV de empresas en un lote."""
-    _pendiente(1)
+    from radar.importar import importar_csv
+
+    try:
+        r = importar_csv(conectar(ruta_bd()), archivo, cliente, lote)
+    except ErrorRadar as error:
+        _fallar(error)
+    nombres_sep = {";": "punto y coma", ",": "coma", "\t": "tabulador"}
+    typer.echo(f"Leído {r.archivo}: {r.filas} filas (separador {nombres_sep[r.separador]}, codificación {r.codificacion}).")
+    typer.echo(f"Lote {r.lote}:")
+    typer.echo(f"  Empresas con web:          {r.empresas_con_web} ({r.empresas_nuevas} nuevas, {r.empresas_reutilizadas} ya conocidas)")
+    typer.echo(f"  Duplicadas en el archivo:  {r.duplicadas_en_archivo}")
+    if r.ya_en_lote:
+        typer.echo(f"  Ya estaban en el lote:     {r.ya_en_lote}")
+    detalle = ", ".join(f"{n} {m}" for m, n in r.motivos_sin_web.items())
+    typer.echo(f"  Sin web:                   {r.sin_web}" + (f" ({detalle})" if detalle else ""))
+    typer.echo(f"  Excluidas:                 {r.excluidas}")
 
 
 @app.command()
-def estado() -> None:
+def estado(
+    lote: str = typer.Option(None, "--lote", help="Nombre del lote. Sin él, lista los lotes."),
+) -> None:
     """Resume el avance de cada fase de un lote."""
-    _pendiente(1)
+    from radar.estado import listar_lotes, resumen_lote
+
+    con = conectar(ruta_bd())
+    try:
+        lineas = resumen_lote(con, lote) if lote else listar_lotes(con)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo("\n".join(lineas))
 
 
 @exclusiones_app.command("importar")
-def exclusiones_importar() -> None:
+def exclusiones_importar(
+    archivo: Path = typer.Argument(..., help="CSV con columnas tipo (dominio o email), valor y motivo."),
+) -> None:
     """Importa exclusiones desde un CSV (tipo, valor, motivo)."""
-    _pendiente(1)
+    from radar.exclusion import importar_csv
+
+    try:
+        r = importar_csv(conectar(ruta_bd()), archivo)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo(f"Exclusiones nuevas: {r.nuevas} · ya estaban: {r.repetidas} · inválidas: {len(r.invalidas)}")
+    for aviso in r.invalidas:
+        typer.echo(f"  {aviso}")
 
 
 @exclusiones_app.command("anadir")
-def exclusiones_anadir() -> None:
+def exclusiones_anadir(
+    tipo: str = typer.Argument(..., help="dominio o email"),
+    valor: str = typer.Argument(..., help="El dominio o el email."),
+    motivo: str = typer.Option(None, "--motivo", help="Por qué se excluye, por ejemplo 'pidió baja'."),
+) -> None:
     """Añade un dominio o un email a la lista de exclusión."""
-    _pendiente(1)
+    from radar.exclusion import anadir, normalizar_valor
+
+    try:
+        nueva = anadir(conectar(ruta_bd()), tipo.lower(), valor, motivo, origen="manual")
+        valor = normalizar_valor(tipo.lower(), valor)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo(f"Excluido {tipo.lower()} {valor}." if nueva else f"{valor} ya estaba en la lista de exclusión.")
 
 
 @app.command()

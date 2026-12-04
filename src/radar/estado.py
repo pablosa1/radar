@@ -1,0 +1,113 @@
+"""Resumen de un lote (`radar estado`): qué se importó y cómo va cada fase."""
+
+import json
+import sqlite3
+from datetime import datetime
+
+from radar.errores import ErrorRadar
+from radar.exclusion import empresas_excluidas
+
+
+def _hora_local(iso_utc: str) -> str:
+    """La base guarda UTC; se muestra en la hora del equipo."""
+    return datetime.fromisoformat(iso_utc).astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def listar_lotes(con: sqlite3.Connection) -> list[str]:
+    filas = con.execute(
+        "SELECT l.nombre, l.cliente, l.creado_en, COUNT(le.empresa_id) AS empresas"
+        " FROM lotes l LEFT JOIN lote_empresas le ON le.lote_id = l.id"
+        " GROUP BY l.id ORDER BY l.creado_en, l.id"
+    ).fetchall()
+    if not filas:
+        return ["No hay lotes. Crea uno con: radar importar <archivo.csv> --cliente <cliente> --lote <nombre>"]
+    lineas = ["Lotes:"]
+    for f in filas:
+        lineas.append(f"  {f['nombre']}  (cliente {f['cliente']}, {f['empresas']} empresas, creado {_hora_local(f['creado_en'])[:10]})")
+    lineas.append("Detalle de uno: radar estado --lote <nombre>")
+    return lineas
+
+
+def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
+    lote = con.execute("SELECT * FROM lotes WHERE nombre = ?", (nombre,)).fetchone()
+    if lote is None:
+        raise ErrorRadar(f"No existe el lote '{nombre}'")
+    lote_id = lote["id"]
+
+    def contar(sql: str) -> int:
+        return con.execute(sql, (lote_id,)).fetchone()[0]
+
+    total = contar("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?")
+    sin_web = contar(
+        "SELECT COUNT(*) FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
+        " WHERE le.lote_id = ? AND e.dominio IS NULL"
+    )
+    con_web = total - sin_web
+    excluidas = set(empresas_excluidas(con, lote_id))
+    a_procesar = con_web - len(excluidas)
+
+    # Perfil hecho = empresas con web, no excluidas, con estado_perfil ya calculado.
+    perfil_hecho = sum(
+        1
+        for fila in con.execute(
+            "SELECT e.id FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
+            " WHERE le.lote_id = ? AND e.dominio IS NOT NULL AND e.estado_perfil IS NOT NULL",
+            (lote_id,),
+        )
+        if fila["id"] not in excluidas
+    )
+    con_senales = contar(
+        "SELECT COUNT(DISTINCT o.empresa_id) FROM observaciones o"
+        " JOIN lote_empresas le ON le.empresa_id = o.empresa_id WHERE le.lote_id = ?"
+    )
+    personas = contar(
+        "SELECT COUNT(*) FROM personas p JOIN lote_empresas le ON le.empresa_id = p.empresa_id WHERE le.lote_id = ?"
+    )
+    emails = contar(
+        "SELECT COUNT(*) FROM emails m JOIN lote_empresas le ON le.empresa_id = m.empresa_id WHERE le.lote_id = ?"
+    )
+    verificados = contar(
+        "SELECT COUNT(*) FROM emails m JOIN lote_empresas le ON le.empresa_id = m.empresa_id"
+        " WHERE le.lote_id = ? AND m.estado_verificacion IS NOT NULL"
+    )
+    creditos = con.execute(
+        "SELECT COALESCE(SUM(cantidad), 0) FROM creditos WHERE lote_id = ?", (lote_id,)
+    ).fetchone()[0]
+    grupos = dict(
+        con.execute(
+            "SELECT grupo, COUNT(*) FROM puntuaciones WHERE lote_id = ? GROUP BY grupo", (lote_id,)
+        ).fetchall()
+    )
+    exportados = contar("SELECT COUNT(*) FROM exportaciones WHERE lote_id = ?")
+
+    lineas = [
+        f"Lote {lote['nombre']} · cliente {lote['cliente']} · creado {_hora_local(lote['creado_en'])}"
+        f" · archivo {lote['archivo_origen'] or '-'}",
+        "",
+    ]
+
+    ultima = con.execute(
+        "SELECT resumen_json FROM ejecuciones WHERE fase = 'importar' AND lote_id = ? ORDER BY id DESC LIMIT 1",
+        (lote_id,),
+    ).fetchone()
+    if ultima:
+        r = json.loads(ultima["resumen_json"])
+        lineas.append(
+            f"Última importación: {r['filas']} filas · {r['empresas_nuevas']} empresas nuevas"
+            f" · {r['empresas_reutilizadas']} ya conocidas · {r['duplicadas_en_archivo']} duplicadas en el archivo"
+            f" · {r['ya_en_lote']} ya estaban en el lote · {r['sin_web']} sin web"
+        )
+
+    lineas += [
+        f"Empresas en el lote: {total}  (con web {con_web} · sin web {sin_web})",
+        f"Excluidas:           {len(excluidas)}",
+        f"Para procesar:       {a_procesar}",
+        "",
+        f"Perfil:      {perfil_hecho} / {a_procesar}",
+        f"Señales:     {con_senales} empresas con señales",
+        f"Decisores:   {personas} personas",
+        f"Emails:      {emails} ({verificados} verificados, {creditos:g} créditos gastados)",
+        "Puntuación:  " + (" · ".join(f"{g}: {n}" for g, n in sorted(grupos.items())) if grupos else "sin puntuar"),
+        f"Exportados:  {exportados} emails",
+    ]
+    return lineas

@@ -1,0 +1,12 @@
+Nombre;Web;Municipio;Sector;Teléfono;Notas
+Bar Ejemplo;https://www.bar-ejemplo.es/carta?x=1;Murcia;Hostelería;968000001;terraza
+Bar Ejemplo (repetido);bar-ejemplo.es;Murcia;Hostelería;;
+Café Ñandú;http://cafe-nandu.es/;Molina de Segura;Hostelería;968000002;
+Restaurante Sin Web;;Murcia;Hostelería;968000003;solo teléfono
+Asador Ejemplo;www.asador-ejemplo.com;Murcia;Hostelería;;
+Pizzería Ejemplo;HTTPS://PIZZERIA-EJEMPLO.ES/;Alcantarilla;Hostelería;;
+Heladería Ejemplo;instagram.com/heladeria_ejemplo;Murcia;Hostelería;;
+Taberna Ejemplo;no tiene;Murcia;Hostelería;;
+Asador Ejemplo (contacto);http://asador-ejemplo.com/contacto;Murcia;Hostelería;;
+Cervecería Ejemplo;cerveceria-ejemplo.es;Cartagena;Hostelería;;
+;;;;;

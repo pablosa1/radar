@@ -2,8 +2,9 @@
 .env
 
 # Datos locales (base de datos, caché) y resultados
-datos/
-exportaciones/
+# (anclado a la raíz: src/radar/datos/ sí se sube, son los YAML de patrones)
+/datos/
+/exportaciones/
 
 # Python
 __pycache__/
