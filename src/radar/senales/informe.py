@@ -41,6 +41,25 @@ def informe_empresa(con: sqlite3.Connection, web: str) -> list[str]:
         "Lotes: " + (", ".join(f"{l['nombre']} ({l['cliente']})" for l in lotes) or "-"),
         "",
     ]
+    personas = con.execute(
+        "SELECT * FROM personas WHERE empresa_id = ? ORDER BY prioridad_cargo, id", (empresa["id"],)).fetchall()
+    emails = con.execute(
+        "SELECT m.*, p.nombre_completo FROM emails m LEFT JOIN personas p ON p.id = m.persona_id"
+        " WHERE m.empresa_id = ? ORDER BY m.tipo DESC, m.id", (empresa["id"],)).fetchall()
+    if personas or emails:
+        lineas.append("Personas:" if personas else "Personas: ninguna")
+        for p in personas:
+            dueno = " · probable dueño" if p["es_probable_dueno"] else ""
+            lineas.append(f"  {p['nombre_completo']} · {p['cargo'] or 'sin cargo'}{dueno}"
+                          f" ({p['metodo_extraccion']}, confianza {p['confianza']})")
+            lineas.append(f"      {p['url_origen']}")
+        lineas.append("Emails:")
+        for m in emails:
+            de = f" de {m['nombre_completo']}" if m["nombre_completo"] else ""
+            patron = f", formato {m['patron']}" if m["patron"] else ""
+            estado = m["estado_verificacion"] or "sin verificar"
+            lineas.append(f"  {m['email']} · {m['tipo']}{de} · {m['origen']}{patron} · {estado}")
+        lineas.append("")
     actuales = {
         f["senal"]: f for f in con.execute("SELECT * FROM senales_actuales WHERE empresa_id = ?", (empresa["id"],))
     }

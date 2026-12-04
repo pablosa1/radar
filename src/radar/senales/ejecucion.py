@@ -51,7 +51,8 @@ def ejecutar_senales(con: sqlite3.Connection, lote_id: int, cache_paginas: Cache
     ficha = cargar_ficha(cliente)
     empresas, sin_perfil, excluidas = empresas_para_senales(con, lote_id, limite)
     resumen = ResumenSenales(sin_perfil=sin_perfil, excluidas=excluidas, ficha=ficha is not None)
-    definiciones = catalogo()
+    # Las de contacto las calcula `radar decisores` (necesitan sus páginas y personas).
+    definiciones = {k: d for k, d in catalogo().items() if d.fase == "perfil"}
 
     for empresa_id in empresas:
         ctx = cargar_contexto(con, cache_paginas, empresa_id, ficha=ficha, cliente=cliente, hoy=hoy)
@@ -62,7 +63,7 @@ def ejecutar_senales(con: sqlite3.Connection, lote_id: int, cache_paginas: Cache
                 except Exception as error:  # una web rara no debe parar el lote
                     resumen.errores += 1
                     obs = desconocido(f"error interno: {type(error).__name__}: {error}")
-                if _guardar(con, empresa_id, id_senal, obs, forzar):
+                if guardar_observacion(con, empresa_id, id_senal, obs, forzar):
                     resumen.nuevas += 1
                 else:
                     resumen.sin_cambios += 1
@@ -80,7 +81,7 @@ def ejecutar_senales(con: sqlite3.Connection, lote_id: int, cache_paginas: Cache
     return resumen
 
 
-def _guardar(con: sqlite3.Connection, empresa_id: int, id_senal: str, obs: Observacion, forzar: bool) -> bool:
+def guardar_observacion(con: sqlite3.Connection, empresa_id: int, id_senal: str, obs: Observacion, forzar: bool) -> bool:
     valor_json = None if obs.valor is None else json.dumps(obs.valor, ensure_ascii=False)
     nueva = (valor_json, obs.evidencia, obs.url_origen, obs.confianza)
     actual = con.execute(

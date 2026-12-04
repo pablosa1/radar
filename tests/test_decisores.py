@@ -1,0 +1,348 @@
+"""`radar decisores` sobre páginas inventadas (respx): páginas internas, personas, emails y señales. Sin internet."""
+
+import json
+
+import respx
+from typer.testing import CliRunner
+
+from radar.cli import app
+from radar.decisores import datos_legales, deducir_emails, ejecutar_decisores, ResultadoDecisores, Persona
+from radar.descarga.cache import Cache
+from radar.exclusion import anadir
+from radar.importar import importar_csv
+from radar.nombres import analizar_nombre
+from radar.perfil import ejecutar_perfil, empresas_pendientes
+
+from conftest import FIXTURES
+from test_perfil import nuevo_cliente
+
+D = "bar-ejemplo.es"
+BASE = f"https://{D}"
+F = FIXTURES / "decisores"
+runner = CliRunner()
+
+
+def leer(nombre):
+    return (F / nombre).read_bytes()
+
+
+def simular_web(m, aviso="aviso_legal.html", robots="User-agent: *\nAllow: /\n"):
+    html = {"content-type": "text/html; charset=utf-8"}
+    rutas = {
+        "robots": m.get(f"{BASE}/robots.txt").respond(200, text=robots),
+        "portada": m.get(f"{BASE}/").respond(200, content=leer("portada.html"), headers=html),
+        "sitemap": m.get(f"{BASE}/sitemap.xml").respond(404),
+        "equipo": m.get(f"{BASE}/quienes-somos/").respond(200, content=leer("quienes_somos.html"), headers=html),
+        "contacto": m.get(f"{BASE}/contacto/").respond(200, content=leer("contacto.html"), headers=html),
+        "aviso": m.get(f"{BASE}/aviso-legal/").respond(200, content=leer(aviso), headers=html),
+        "privacidad": m.get(f"{BASE}/politica-de-privacidad/").respond(404),
+        "empleo": m.get(f"{BASE}/trabaja-con-nosotros/").respond(200, content=leer("empleo.html"), headers=html),
+    }
+    return rutas
+
+
+def preparar(con, tmp_path):
+    csv = tmp_path / "e.csv"
+    csv.write_text(f"web\n{D}\n", encoding="utf-8")
+    importar_csv(con, csv, "mafix", "l1")
+    lote_id = con.execute("SELECT id FROM lotes WHERE nombre = 'l1'").fetchone()[0]
+    pendientes = empresas_pendientes(con, lote_id)
+    ejecutar_perfil(con, lote_id, pendientes.empresas, nuevo_cliente(), Cache(con_carpeta(con)), con_gtm=False)
+    return lote_id
+
+
+def con_carpeta(con):
+    from pathlib import Path
+
+    ruta = con.execute("PRAGMA database_list").fetchone()["file"]
+    return Path(ruta).parent
+
+
+def decisores(con, lote_id, **opciones):
+    return ejecutar_decisores(con, lote_id, nuevo_cliente(), Cache(con_carpeta(con)), **opciones)
+
+
+def personas(con):
+    return con.execute("SELECT * FROM personas ORDER BY prioridad_cargo, id").fetchall()
+
+
+def emails(con):
+    return {f["email"]: f for f in con.execute("SELECT * FROM emails")}
+
+
+def senal(con, id_senal):
+    f = con.execute("SELECT * FROM senales_actuales WHERE senal = ?", (id_senal,)).fetchone()
+    return (json.loads(f["valor_json"]) if f["valor_json"] else None), f
+
+
+@respx.mock
+def test_paginas_internas_en_orden_y_sin_pdf(con, tmp_path, carpeta_datos):
+    rutas = simular_web(respx.mock)
+    lote_id = preparar(con, tmp_path)
+    r = decisores(con, lote_id)
+    tipos = [f["tipo"] for f in con.execute(
+        "SELECT tipo FROM paginas WHERE tipo NOT IN ('robots', 'portada', 'sitemap', 'internas') ORDER BY id")]
+    assert tipos == ["equipo", "contacto", "aviso_legal", "privacidad", "empleo"]
+    assert r.paginas == 4  # la privacidad da 404: se anota, sin contenido
+    assert all(rutas[k].called for k in ("equipo", "contacto", "aviso", "privacidad", "empleo"))
+    assert not any("carta.pdf" in str(c.request.url) for c in respx.mock.calls)
+
+
+@respx.mock
+def test_personas_cargos_y_minimizacion(con, tmp_path, carpeta_datos):
+    simular_web(respx.mock)
+    lote_id = preparar(con, tmp_path)
+    r = decisores(con, lote_id)
+    filas = personas(con)
+    assert [(p["nombre_completo"], p["cargo"], p["prioridad_cargo"]) for p in filas] == [
+        ("María José García López", "Fundadora y gerente", 1),
+        ("Juan de la Cruz Martínez", "Jefe de cocina", 3),
+    ]
+    maria = filas[0]
+    assert (maria["nombre"], maria["apellido1"], maria["apellido2"]) == ("María José", "García", "López")
+    assert maria["es_probable_dueno"] == 1 and maria["metodo_extraccion"] == "tarjeta"
+    assert maria["url_origen"] == f"{BASE}/quienes-somos/"
+    # La camarera no decide: no se guarda (docs/05).
+    assert not con.execute("SELECT 1 FROM personas WHERE nombre_completo LIKE 'Lucía%'").fetchone()
+    assert r.personas == 2 and r.con_persona == 1
+
+
+@respx.mock
+def test_emails_publicado_formato_deducido_y_generico(con, tmp_path, carpeta_datos):
+    simular_web(respx.mock)
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    todos = emails(con)
+    assert todos["mgarcia@bar-ejemplo.es"]["origen"] == "publicado"
+    assert todos["jdelacruz@bar-ejemplo.es"]["origen"] == "deducido"
+    assert todos["jdelacruz@bar-ejemplo.es"]["patron"] == "inicial+apellido1"
+    assert todos["info@bar-ejemplo.es"]["tipo"] == "generico"
+    assert "reservas@bar-ejemplo.es" not in todos  # solo el mejor genérico
+    assert set(todos) == {"mgarcia@bar-ejemplo.es", "jdelacruz@bar-ejemplo.es", "info@bar-ejemplo.es"}
+    assert all(e["estado_verificacion"] is None for e in todos.values())
+
+    assert senal(con, "EMAIL_PATTERN")[0] == "inicial+apellido1"
+    assert "mgarcia" not in senal(con, "EMAIL_PATTERN")[1]["evidencia"]  # sin datos personales en señales
+
+
+@respx.mock
+def test_senales_de_contacto_y_razon_social(con, tmp_path, carpeta_datos):
+    simular_web(respx.mock)
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    assert senal(con, "CONTACT_FORM_URL")[0] == f"{BASE}/contacto/"
+    assert senal(con, "CONTACT_FOUND")[0] is True
+    assert senal(con, "DECISION_MAKER_TITLE")[0] == "Fundadora y gerente"
+    assert senal(con, "LIKELY_OWNER")[0] is True
+    assert senal(con, "RAZON_SOCIAL")[0] == "BAR EJEMPLO, S.L. · CIF B12345678"
+
+
+@respx.mock
+def test_autonomo_del_aviso_legal_sin_guardar_su_nif(con, tmp_path, carpeta_datos):
+    simular_web(respx.mock, aviso="aviso_legal_autonomo.html")
+    respx.get(f"{BASE}/quienes-somos/").respond(404)
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    filas = personas(con)
+    assert [(p["nombre_completo"], p["metodo_extraccion"], p["es_probable_dueno"]) for p in filas] == [
+        ("Pedro Sánchez Gómez", "aviso_legal", 1)]
+    assert senal(con, "DECISION_MAKER_TITLE")[0] == "titular de la web (aviso legal)"
+    assert senal(con, "RAZON_SOCIAL")[0] is False
+    volcado = "\n".join(con.iterdump())
+    assert "12345678Z" not in volcado  # el NIF de una persona no se guarda
+
+
+@respx.mock
+def test_repetir_no_descarga_ni_duplica(con, tmp_path, carpeta_datos):
+    simular_web(respx.mock)
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    llamadas = respx.mock.calls.call_count
+    segunda = decisores(con, lote_id)
+    assert respx.mock.calls.call_count == llamadas and segunda.descargadas == 0
+    assert len(personas(con)) == 2 and len(emails(con)) == 3
+    # Con --forzar se vuelve a descargar, pero tampoco duplica.
+    decisores(con, lote_id, forzar=True)
+    assert respx.mock.calls.call_count > llamadas
+    assert len(personas(con)) == 2 and len(emails(con)) == 3
+
+
+@respx.mock
+def test_verificacion_se_conserva_al_repetir(con, tmp_path, carpeta_datos):
+    simular_web(respx.mock)
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    with con:
+        con.execute("UPDATE emails SET estado_verificacion = 'verificado' WHERE email = 'mgarcia@bar-ejemplo.es'")
+    decisores(con, lote_id, forzar=True)
+    assert emails(con)["mgarcia@bar-ejemplo.es"]["estado_verificacion"] == "verificado"
+
+
+@respx.mock
+def test_persona_en_la_lista_de_exclusion_no_se_guarda(con, tmp_path, carpeta_datos):
+    simular_web(respx.mock)
+    lote_id = preparar(con, tmp_path)
+    anadir(con, "email", "mgarcia@bar-ejemplo.es", "pidió baja", "manual")
+    decisores(con, lote_id)
+    assert [p["nombre_completo"] for p in personas(con)] == ["Juan de la Cruz Martínez"]
+    assert "mgarcia@bar-ejemplo.es" not in emails(con)
+
+
+@respx.mock
+def test_robots_prohibe_paginas_internas(con, tmp_path, carpeta_datos):
+    rutas = simular_web(respx.mock, robots="User-agent: *\nDisallow: /quienes-somos/\nDisallow: /aviso-legal/\n")
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    assert not rutas["equipo"].called and not rutas["aviso"].called
+    assert rutas["contacto"].called
+
+
+@respx.mock
+def test_hiring_role_lee_la_pagina_de_empleo(con, tmp_path, carpeta_datos, monkeypatch):
+    from radar.senales.ejecucion import ejecutar_senales
+
+    carpeta = tmp_path / "clientes"
+    carpeta.mkdir()
+    (carpeta / "mafix.yaml").write_text("palabras_vacante: [community manager, fotógrafo]\n", encoding="utf-8")
+    monkeypatch.setenv("RADAR_CLIENTES", str(carpeta))
+    simular_web(respx.mock)
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    ejecutar_senales(con, lote_id, Cache(carpeta_datos))
+    assert senal(con, "HIRING_ROLE")[0] == ["community manager"]
+    # `radar senales` no pisa las señales de contacto.
+    assert senal(con, "CONTACT_FOUND")[0] is True
+
+
+def test_otro_dominio_no_se_deduce():
+    r = ResultadoDecisores(personas=[Persona(analizar_nombre("Ana Gil Ruiz"), "gerente", "tarjeta", "alta", "u")],
+                           publicados=["barejemplo@gmail.com"], principales=["barejemplo@gmail.com"])
+    deducir_emails(r, "bar-ejemplo.es")
+    assert r.emails == [] and "otro dominio" in r.avisos[0]
+
+
+def test_emails_de_terceros_en_el_aviso_legal_no_cuentan_como_otro_dominio():
+    # El email de la consultora de protección de datos sale solo en el aviso legal.
+    r = ResultadoDecisores(personas=[Persona(analizar_nombre("Ana Gil Ruiz"), "gerente", "tarjeta", "alta", "u")],
+                           publicados=["dpo@consultora-lopd.com"], principales=[])
+    deducir_emails(r, "bar-ejemplo.es")
+    assert [e["email"] for e in r.emails] == ["ana@bar-ejemplo.es"]
+
+
+@respx.mock
+def test_pagina_que_devuelve_la_portada_no_se_usa(con, tmp_path, carpeta_datos):
+    rutas = simular_web(respx.mock)
+    rutas["equipo"].respond(200, content=leer("portada.html"), headers={"content-type": "text/html"})
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    equipo = con.execute("SELECT * FROM paginas WHERE tipo = 'equipo'").fetchone()
+    assert equipo["ruta_cache"] is None  # se anota el intento, sin contenido
+    assert "María José García López" not in [p["nombre_completo"] for p in personas(con)]
+
+
+@respx.mock
+def test_descarga_cortada_se_repite(con, tmp_path, carpeta_datos):
+    rutas = simular_web(respx.mock)
+    rutas["contacto"].respond(429)
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    assert not rutas["aviso"].called  # tras el 429 no se piden más páginas
+    rutas["contacto"].respond(200, content=leer("contacto.html"), headers={"content-type": "text/html"})
+    segunda = decisores(con, lote_id)
+    assert segunda.descargadas == 1 and rutas["aviso"].called
+    assert decisores(con, lote_id).descargadas == 0  # completa: ya no se repite
+    assert "reservas@bar-ejemplo.es" in emails(con) or "info@bar-ejemplo.es" in emails(con)
+
+
+def test_solo_valen_las_paginas_internas_de_la_ultima_tanda(con, carpeta_datos, tmp_path):
+    from radar.senales.contexto import cargar_contexto
+
+    with respx.mock:
+        simular_web(respx.mock)
+        lote_id = preparar(con, tmp_path)
+    empresa_id = con.execute("SELECT empresa_id FROM lote_empresas WHERE lote_id = ?", (lote_id,)).fetchone()[0]
+    cache = Cache(carpeta_datos)
+    html = b"<html><body>vieja</body></html>"
+    with con:
+        cache.guardar(con, empresa_id, f"{BASE}/equipo-antiguo/", "equipo", 200, html)
+        cache.guardar(con, empresa_id, f"{BASE}/", "internas", 200, b"")
+        cache.guardar(con, empresa_id, f"{BASE}/contacto/", "contacto", 200, html)
+    ctx = cargar_contexto(con, cache, empresa_id)
+    assert [p.tipo for p in ctx.internas] == ["contacto"]
+
+
+@respx.mock
+def test_hiring_role_con_la_pagina_de_empleo_en_404(con, tmp_path, carpeta_datos, monkeypatch):
+    from radar.senales.ejecucion import ejecutar_senales
+
+    carpeta = tmp_path / "clientes"
+    carpeta.mkdir()
+    (carpeta / "mafix.yaml").write_text("palabras_vacante: [community manager]\n", encoding="utf-8")
+    monkeypatch.setenv("RADAR_CLIENTES", str(carpeta))
+    rutas = simular_web(respx.mock)
+    rutas["empleo"].respond(404)
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    ejecutar_senales(con, lote_id, Cache(carpeta_datos))
+    valor, fila = senal(con, "HIRING_ROLE")
+    assert valor is None and "HTTP 404" in fila["evidencia"]
+
+
+def test_cargos_de_la_ficha_tambien_sirven_para_encontrar_personas():
+    from radar.decisores import cargos_conocidos, personas_de_frases
+
+    texto = "Carlos Ruiz Sanz, sumiller de la casa."
+    assert personas_de_frases(texto, "u") == []
+    cargos = cargos_conocidos({"cargos_preferidos": [["sumiller"]]})
+    assert [p.cargo for p in personas_de_frases(texto, "u", cargos)] == ["sumiller"]
+
+
+def test_cif_con_prefijo_es():
+    _, razon, cif = datos_legales("Titular: Bar Ejemplo, S.L. con NIF ESB30123456", "u")
+    assert (razon, cif) == ("Bar Ejemplo, S.L.", "B30123456")
+
+
+def test_sin_emails_publicados_se_deduce_el_formato_por_defecto():
+    r = ResultadoDecisores(personas=[Persona(analizar_nombre("Ana Gil Ruiz"), "gerente", "tarjeta", "alta", "u")])
+    deducir_emails(r, "bar-ejemplo.es", max_candidatos=2)
+    assert [e["email"] for e in r.emails] == ["ana@bar-ejemplo.es", "ana.gil@bar-ejemplo.es"]
+
+
+def test_frases_y_titulares():
+    from radar.decisores import personas_de_frases
+
+    texto = ("Bienvenidos. El restaurante fue fundado en 1998 por Antonio Pérez Ruiz. "
+             "Hoy al frente está Elena Pérez Gómez. Carlos Ruiz Sanz, chef y propietario.")
+    encontradas = {p.nombre.completo: p.cargo for p in personas_de_frases(texto, "u")}
+    assert encontradas == {"Antonio Pérez Ruiz": "fundador", "Elena Pérez Gómez": "al frente del negocio",
+                           "Carlos Ruiz Sanz": "chef y propietario"}
+    personas, razon, cif = datos_legales("Responsable del tratamiento: Inmobiliaria Ejemplo SL\nCIF: B-30123456", "u")
+    assert (personas, razon, cif) == ([], "Inmobiliaria Ejemplo SL", "B30123456")
+
+
+@respx.mock
+def test_cli_decisores_e_informe(carpeta_datos, monkeypatch, tmp_path):
+    from test_perfil import dns_ok
+
+    monkeypatch.setattr("radar.cli.cargar_env", lambda: None)
+    monkeypatch.setenv("RADAR_CONTACTO", "pruebas@ejemplo.es")
+    monkeypatch.setattr("radar.descarga.cliente._resolver_dns", dns_ok)
+    monkeypatch.setattr("radar.descarga.cliente.ClienteDescarga.intervalo", lambda self, _: 0)
+    simular_web(respx.mock)
+    csv = tmp_path / "e.csv"
+    csv.write_text(f"web\n{D}\n", encoding="utf-8")
+    runner.invoke(app, ["importar", str(csv), "--cliente", "mafix", "--lote", "l1"])
+    assert runner.invoke(app, ["perfil", "--lote", "l1", "--sin-gtm"]).exit_code == 0
+
+    resultado = runner.invoke(app, ["decisores", "--lote", "l1"])
+    assert resultado.exit_code == 0, resultado.output
+    assert "Personas: 2 en 1 empresas." in resultado.output
+    assert "1 de persona publicados · 1 deducidos" in resultado.output
+
+    resultado = runner.invoke(app, ["informe", D])
+    assert "María José García López · Fundadora y gerente · probable dueño" in resultado.output
+    assert "jdelacruz@bar-ejemplo.es · personal de Juan de la Cruz Martínez · deducido" in resultado.output
+    assert "Persona encontrada [CONTACT_FOUND]: sí" in resultado.output
+
+    resultado = runner.invoke(app, ["estado", "--lote", "l1"])
+    assert "Decisores:   2 personas" in resultado.output

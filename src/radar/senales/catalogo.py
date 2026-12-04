@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, Callable
 
-FAMILIAS = ("presencia", "publicidad", "redes", "empleo", "descarte")
+FAMILIAS = ("presencia", "publicidad", "redes", "empleo", "contacto", "descarte")
 MAX_EVIDENCIA = 200
 
 

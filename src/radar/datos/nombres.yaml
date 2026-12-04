@@ -1,0 +1,62 @@
+# Nombres de pila frecuentes en España (y variantes en catalán, gallego y euskera).
+# Un nombre solo se acepta como persona si empieza por uno de estos. Se comparan sin tildes.
+# Ampliable: añade nombres al final de la lista que toque.
+
+hombre: [
+  Aarón, Abel, Abraham, Adolfo, Adrián, Agustín, Aitor, Alberto, Albert, Alejandro, Alex, Álex, Alexis,
+  Alfonso, Alfredo, Álvaro, Amador, Ander, Andrés, Ángel, Aniol, Antonio, Arnau, Asier, Augusto, Aurelio,
+  Bartolomé, Basilio, Benito, Benjamín, Bernardo, Blas, Borja, Bruno, Carles, Carlos, César, Cristian,
+  Christian, Cristóbal, Damián, Daniel, Dani, Darío, David, Diego, Domingo, Eduardo, Eduard, Elías, Eloy,
+  Emilio, Enric, Enrique, Ernesto, Esteban, Eugenio, Eusebio, Fabián, Federico, Felipe, Félix, Fermín,
+  Fernando, Fidel, Florencio, Francesc, Francisco, Fran, Paco, Gabriel, Gaspar, Gerard, Gerardo, Germán,
+  Gil, Gonzalo, Gorka, Gregorio, Guillem, Guillermo, Gustavo, Héctor, Hernán, Hilario, Hugo, Ibai,
+  Ignacio, Nacho, Iker, Imanol, Íñigo, Isaac, Isidro, Ismael, Iván, Jacinto, Jacobo, Jaime, Jaume, Javier,
+  Jesús, Joan, Joaquín, Joel, Jon, Jordi, Jorge, José, Josep, Josu, Juan, Julen, Julián, Julio, Justo,
+  Lázaro, Leandro, Leo, Leonardo, Lorenzo, Lucas, Luciano, Luis, Lluís, Manuel, Manolo, Marc, Marcelino,
+  Marcos, Mariano, Mario, Martí, Martín, Mateo, Matías, Mauricio, Máximo, Miguel, Miquel, Mikel, Moisés,
+  Nicolás, Nil, Noel, Octavio, Óliver, Óscar, Pablo, Pascual, Patricio, Pau, Pedro, Pere, Pepe, Rafael,
+  Rafa, Ramiro, Ramón, Raúl, Ricardo, Rodrigo, Rogelio, Roberto, Rubén, Salvador, Samuel, Santiago,
+  Santi, Saúl, Sebastián, Sergio, Sergi, Silvestre, Simón, Telmo, Teodoro, Tomás, Toni, Unai, Urko,
+  Valentín, Vicente, Vicent, Víctor, Xabier, Xavier, Xavi, Xoán, Xosé, Yago, Zacarías
+]
+
+mujer: [
+  Abril, Ada, Adela, Adriana, Agustina, Ainhoa, Aitana, Alba, Alejandra, Alicia, Almudena, Alma, Amaia,
+  Amparo, Ana, Anabel, Andrea, Ángela, Ángeles, Anna, Antonia, Araceli, Aránzazu, Arantxa, Ariadna,
+  Asunción, Aurora, Azucena, Beatriz, Begoña, Belén, Berta, Blanca, Candela, Carla, Carlota, Carmen,
+  Carme, Carolina, Catalina, Cecilia, Celia, Clara, Claudia, Concepción, Concha, Consuelo, Cristina,
+  Daniela, Débora, Diana, Dolores, Lola, Dulce, Elena, Eli, Elisa, Elisabet, Elsa, Elvira, Emilia, Emma,
+  Encarnación, Encarna, Esperanza, Estefanía, Estela, Ester, Esther, Eugenia, Eva, Fátima, Fernanda,
+  Francisca, Gabriela, Gemma, Gema, Gloria, Graciela, Guadalupe, Helena, Inés, Inmaculada, Inma, Irene,
+  Isabel, Itziar, Ivonne, Jessica, Josefa, Josefina, Juana, Judit, Judith, Julia, Juliana, Laia, Lara,
+  Laura, Leire, Leticia, Lidia, Lorena, Lourdes, Lucía, Luisa, Luz, Macarena, Magdalena, Maite, Manuela,
+  Mar, Marga, Margarita, María, Mari, Mariana, Marina, Marisa, Marisol, Marta, Matilde, Mercedes,
+  Meritxell, Milagros, Mireia, Miriam, Mónica, Montserrat, Montse, Nadia, Natalia, Nerea, Nieves, Noelia,
+  Nora, Núria, Nuria, Olga, Olivia, Paloma, Pamela, Paola, Patricia, Paula, Paz, Pilar, Purificación,
+  Raquel, Rebeca, Remedios, Rocío, Rosa, Rosana, Rosario, Rut, Ruth, Sandra, Sara, Silvia, Sofía, Sonia,
+  Soledad, Susana, Tamara, Teresa, Tere, Valentina, Valeria, Vanesa, Vanessa, Verónica, Victoria,
+  Virginia, Xènia, Yolanda, Zoe, Zuriñe
+]
+
+# Nombres que también son apellidos frecuentes ("Ana Gil Ruiz"): solo cuentan como segundo nombre
+# de pila si detrás quedan dos apellidos ("Juan Martín Gil Ruiz").
+tambien_apellidos: [Gil, Martín, Domingo, Román, Pascual, Lorenzo, Marcos, Vicente, Andrés, Blas, Salvador,
+                    Simón, Lázaro, Benito, Bruno, Ramos, Esteban, Hilario, Justo, Félix, Garcés, Cruz, Paz, Luz,
+                    Mar, Nieves, Rosa, Soledad, Victoria, Inés, Ángel, Ángeles, Gabriel, Bernardo, Jacinto, Mateo]
+
+# Partículas que van con el apellido: "Juan de la Cruz" → apellido1 "de la Cruz".
+particulas: [de, del, la, las, los, y, i, san]
+
+# Palabras que delatan una empresa o un lugar, no una persona.
+palabras_empresa: [
+  s.l, sl, s.l.u, slu, s.a, sa, s.coop, scoop, s.c, sc, c.b, cb, sll, s.l.l, sociedad, limitada, anónima,
+  grupo, restaurante, bar, cafetería, café, hotel, hostal, inmobiliaria, asesoría, consultoría, clínica,
+  centro, estudio, taller, tienda, academia, agencia, servicios, construcciones, promociones, gestión,
+  distribuciones, comercial, ingeniería, arquitectura, abogados, asociados, hermanos, hnos, murcia,
+  españa, cartagena, lorca, equipo, contacto, nosotros, empresa, cookies, política, privacidad, aviso,
+  legal, inicio, blog, noticias
+]
+
+# Formas societarias: si el titular del aviso legal acaba así, es una razón social.
+formas_societarias: ['S.L.', 'S.L', 'SL', 'S.L.U.', 'SLU', 'S.A.', 'S.A', 'SA', 'S.A.U.', 'SAU', 'S.COOP.',
+                     'S. COOP.', 'S.C.', 'C.B.', 'CB', 'S.L.L.', 'SLL', 'S.L.P.', 'SLP']

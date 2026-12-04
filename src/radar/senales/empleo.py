@@ -1,13 +1,15 @@
 """Señales de empleo (docs/02_senales.md).
 
-La página de empleo todavía no se descarga (llegará con las páginas internas de la fase 4),
-así que HIRING_ROLE solo puede decidir con lo que se ve en la portada.
+La página de empleo la descarga `radar decisores` (es una de sus 6 páginas internas): hasta entonces
+HIRING_ROLE solo puede decidir con lo que se ve en la portada. Después, hay que repetir `radar senales`.
 """
 
 from urllib.parse import urlsplit
 
+from bs4 import BeautifulSoup
+
 from radar.senales.catalogo import Observacion, desconocido, senal
-from radar.senales.contexto import Contexto, contiene_palabra, enlace_dice, patrones
+from radar.senales.contexto import Contexto, compactar, contiene_palabra, enlace_dice, patrones
 from radar.senales.presencia import confianza_ausencia
 
 
@@ -55,4 +57,17 @@ def hiring_role(ctx: Contexto) -> Observacion:
     en_enlace = [p for p in palabras if contiene_palabra(texto, p)]
     if en_enlace:
         return Observacion(en_enlace, f"ficha {ctx.cliente}: enlace «{texto}»", url, "media")
-    return desconocido(f"hay página de empleo ({url}) pero aún no se descarga (fase 4)")
+    # La página de empleo la descarga `radar decisores`.
+    pagina = next(iter(ctx.internas_de("empleo")), None)
+    intento = next((p for p in ctx.internas if p.tipo == "empleo"), None)
+    if pagina is None:
+        if ctx.es_externo(url):
+            return desconocido(f"la página de empleo está en otro sitio ({urlsplit(url).hostname}), no se visita")
+        if intento is not None:
+            motivo = f"HTTP {intento.estado_http}" if intento.estado_http != 200 else "sin contenido útil"
+            return desconocido(f"la página de empleo ({intento.url}) no se pudo leer: {motivo}")
+        return desconocido(f"hay página de empleo ({url}) pero aún no se ha descargado (radar decisores)")
+    contenido = compactar(BeautifulSoup(pagina.texto, "lxml").get_text(" "))
+    puestos = [p for p in palabras if contiene_palabra(contenido, p)]
+    evidencia = f"ficha {ctx.cliente}: " + (", ".join(puestos) if puestos else "ningún puesto de la ficha")
+    return Observacion(puestos, evidencia + " en la página de empleo", pagina.url, "media")

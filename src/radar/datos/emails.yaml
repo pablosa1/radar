@@ -1,0 +1,25 @@
+# Emails (docs/03_decisores_y_emails.md, apartado 2). Ampliable sin tocar el código.
+
+# Parte local de los emails genéricos, por orden de preferencia para la alternativa genérica.
+genericos: [hola, info, contacto, contact, hello, informacion, comercial, ventas, oficina, administracion,
+            admin, reservas, reserva, pedidos, eventos, gerencia, direccion, recepcion, atencion,
+            atencionalcliente, clientes, consultas, citas, marketing, comunicacion, prensa, rrhh,
+            empleo, trabajo, trabajaconnosotros, cv, facturacion, contabilidad, soporte, tienda, shop,
+            sales, office, mail, correo, web, webmaster, booking, bookings, privacidad, lopd, rgpd,
+            protecciondedatos, dpo, legal, noreply, no-reply, newsletter, postmaster, abuse]
+
+# Genéricos que no sirven ni como alternativa (no los lee nadie que decida).
+genericos_inutiles: [noreply, no-reply, newsletter, postmaster, abuse, privacidad, lopd, rgpd,
+                     protecciondedatos, dpo, legal, webmaster, cv, empleo, trabajo, trabajaconnosotros, rrhh]
+
+# Dominios que aparecen en el código y no son emails reales de nadie.
+dominios_ignorados: [example.com, ejemplo.com, domain.com, dominio.com, email.com, correo.com, tudominio.com,
+                     sentry.io, sentry.wixpress.com, wixpress.com, sentry-next.wixpress.com, w3.org,
+                     schema.org, yourdomain.com, mysite.com, test.com]
+
+# Dominios de correo gratuito: si todos los emails publicados son de aquí, no se deduce ninguno.
+dominios_gratuitos: [gmail.com, hotmail.com, hotmail.es, outlook.com, outlook.es, yahoo.com, yahoo.es,
+                     icloud.com, live.com, msn.com, telefonica.net, movistar.es, terra.es, gmx.es, gmx.com]
+
+# Formatos que se prueban si no se ha podido aprender el de la empresa, en orden.
+formatos_por_defecto: [nombre, nombre.apellido1]

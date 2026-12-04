@@ -1,0 +1,43 @@
+# Fase de decisores (docs/03_decisores_y_emails.md). Ampliable sin tocar el código.
+
+# Páginas internas (como mucho 6 por empresa), en este orden. Se busca en el texto del enlace
+# y en la ruta. Si no hay enlace, se prueba la ruta directa (si robots.txt lo permite).
+paginas:
+  - tipo: equipo
+    textos: [equipo, nosotros, quiénes somos, quienes somos, sobre nosotros, conócenos, conocenos, about,
+             about us, team, historia, nuestra historia, el equipo]
+    rutas: [equipo, nosotros, quienes-somos, sobre-nosotros, conocenos, about, about-us, team, historia]
+    ruta_directa: /quienes-somos/
+    maximo: 2
+  - tipo: contacto
+    textos: [contacto, contacta, contactar, contáctanos, contact]
+    rutas: [contacto, contact, contactar, contacta]
+    ruta_directa: /contacto/
+    maximo: 1
+  - tipo: aviso_legal
+    textos: [aviso legal, nota legal, información legal, legal]
+    rutas: [aviso-legal, nota-legal, informacion-legal, legal, aviso_legal]
+    ruta_directa: /aviso-legal/
+    maximo: 1
+  - tipo: privacidad
+    textos: [política de privacidad, privacidad, protección de datos, privacy]
+    rutas: [politica-de-privacidad, privacidad, proteccion-de-datos, privacy-policy, politica-privacidad]
+    ruta_directa: /politica-de-privacidad/
+    maximo: 1
+  # La de empleo sale de la señal OPEN_ROLES; no se prueba ruta directa.
+  - tipo: empleo
+    maximo: 1
+
+# Cargos por defecto, de más a menos prioridad (la ficha del cliente puede cambiarlos).
+cargos_por_defecto:
+  - [propietario, propietaria, dueño, dueña, fundador, fundadora, cofundador, cofundadora, socio, socia,
+     ceo, gerente, director general, directora general, administrador, administradora, titular,
+     al frente del negocio, dirige el negocio]
+  - [director de marketing, directora de marketing, responsable de marketing, marketing, comunicación,
+     redes sociales, community manager]
+  - [director de operaciones, directora de operaciones, director de sala, directora de sala, chef ejecutivo,
+     jefe de cocina, jefa de cocina, chef, director, directora]
+
+# Cargos que indican que la persona es probablemente la dueña (señal LIKELY_OWNER).
+cargos_dueno: [propietario, propietaria, dueño, dueña, fundador, fundadora, cofundador, cofundadora,
+               socio fundador, socia fundadora, titular]

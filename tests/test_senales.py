@@ -59,7 +59,7 @@ def indice(*entradas):
 # --- catálogo y reglas comunes ---------------------------------------------------------
 
 def test_catalogo_tiene_todas_las_senales_de_la_fase_3():
-    ids = set(catalogo())
+    ids = {k for k, d in catalogo().items() if d.fase == "perfil"}
     assert ids == {
         "NO_WEBSITE", "WEB_JS", "SITE_PAGE_COUNT", "TECH_STACK", "NO_SCHEMA_MARKUP", "BLOCKS_AI_CRAWLERS",
         "BLOG_STALE", "COPYRIGHT_ANTIGUO", "INCUMBENT_AGENCY", "RUNNING_META_ADS", "RUNNING_GOOGLE_ADS",
@@ -371,7 +371,7 @@ def test_hiring_role():
     assert senal("OPEN_ROLES", contexto(vacante)).valor is True
     assert senal("HIRING_ROLE", contexto(vacante)).valor == ["community manager"]
     sin_detalle = senal("HIRING_ROLE", contexto(COMPLETA))
-    assert sin_detalle.valor is None and "fase 4" in sin_detalle.evidencia
+    assert sin_detalle.valor is None and "radar decisores" in sin_detalle.evidencia
     assert senal("HIRING_ROLE", contexto(SENCILLA)).valor == []
 
 

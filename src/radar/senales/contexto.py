@@ -21,6 +21,8 @@ from radar.descarga.cache import Cache
 from radar.descarga.cliente import decodificar, mismo_sitio
 
 TIPOS_PERFIL = ("robots", "portada", "sitemap", "gtm")
+MARCA_INTERNAS = "internas"  # fila que abre cada tanda de páginas internas (sin contenido)
+TIPOS_INTERNOS = ("equipo", "contacto", "aviso_legal", "privacidad", "empleo")  # fase de decisores
 MAX_HTML = 2_000_000  # caracteres que se analizan de la portada
 
 
@@ -74,6 +76,7 @@ class Contexto:
     perfil_detalle: str | None = None
     paginas: dict[str, PaginaGuardada] = field(default_factory=dict)
     subsitemaps: list[PaginaGuardada] = field(default_factory=list)
+    internas: list[PaginaGuardada] = field(default_factory=list)  # páginas de la fase de decisores
     ficha: dict | None = None
     cliente: str | None = None
     hoy: date = field(default_factory=date.today)
@@ -154,6 +157,10 @@ class Contexto:
     def carga_gtm(self) -> bool:
         return "googletagmanager.com/gtm.js" in self.html_min
 
+    def internas_de(self, *tipos: str) -> list[PaginaGuardada]:
+        """Páginas internas con contenido de esos tipos."""
+        return [p for p in self.internas if p.tipo in tipos and p.cuerpo]
+
     @property
     def robots(self) -> PaginaGuardada | None:
         return self.paginas.get("robots")
@@ -177,8 +184,12 @@ def cargar_contexto(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: i
     inicio = max((f["id"] for f in filas if f["tipo"] == "robots"), default=None)
     if inicio is None:
         return ctx
+    # Las páginas internas valen solo de la última tanda de `radar decisores` (tras su marca).
+    marca = max((f["id"] for f in filas if f["tipo"] == MARCA_INTERNAS and f["id"] > inicio), default=inicio)
     for f in filas:
-        if f["id"] < inicio:
+        if f["id"] < inicio or f["tipo"] == MARCA_INTERNAS:
+            continue
+        if f["tipo"] in TIPOS_INTERNOS and f["id"] < marca:
             continue
         pagina = PaginaGuardada(
             f["tipo"], f["url"], f["estado_http"], cache_paginas.leer(f["ruta_cache"]),
@@ -186,6 +197,9 @@ def cargar_contexto(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: i
         )
         if f["tipo"] == "subsitemap":
             ctx.subsitemaps.append(pagina)
+        elif f["tipo"] in TIPOS_INTERNOS:
+            # Si se repite la fase, vale la última descarga de cada URL.
+            ctx.internas = [p for p in ctx.internas if p.url != pagina.url] + [pagina]
         else:
             ctx.paginas[f["tipo"]] = pagina  # la última de cada tipo
     return ctx

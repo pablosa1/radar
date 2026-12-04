@@ -227,9 +227,47 @@ def informe(web: str = typer.Argument(..., help="Web o dominio de la empresa."))
 
 
 @app.command()
-def decisores() -> None:
-    """Busca quién decide y deduce su email."""
-    _pendiente(4)
+def decisores(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
+    forzar: bool = typer.Option(False, "--forzar", help="Volver a descargar las páginas internas."),
+    max_candidatos: int = typer.Option(1, "--max-candidatos", min=1, max=3,
+                                       help="Emails deducidos por persona si no se conoce el formato."),
+) -> None:
+    """Busca quién decide y deduce su email (hasta 6 páginas internas por empresa)."""
+    from radar.decisores import MAX_PAGINAS_INTERNAS, ejecutar_decisores
+    from radar.descarga.cache import Cache
+    from radar.descarga.cliente import ClienteDescarga
+    from radar.importar import id_de_lote
+
+    con = conectar(ruta_bd())
+    try:
+        cliente = ClienteDescarga(contacto())
+        lote_id = id_de_lote(con, lote)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo(f"Lote {lote}: se buscan decisores en las empresas con perfil ok (como mucho"
+               f" {MAX_PAGINAS_INTERNAS} páginas internas por empresa, gratis). Identificador: {cliente.user_agent}")
+
+    def avisar(dominio, mensaje):
+        typer.echo(f"  {dominio}: {mensaje}")
+
+    try:
+        r = ejecutar_decisores(con, lote_id, cliente, Cache(carpeta_datos()), limite=limite, forzar=forzar,
+                               max_candidatos=max_candidatos, avisar=avisar)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo(f"Hecho: {r.procesadas} empresas · {r.excluidas} excluidas · {r.sin_perfil_ok} sin perfil ok.")
+    if r.descargadas:
+        typer.echo(f"Páginas internas: {r.paginas} útiles en {r.descargadas} empresas ({r.peticiones} peticiones).")
+    typer.echo(f"Personas: {r.personas} en {r.con_persona} empresas.")
+    typer.echo(f"Emails: {r.emails_publicados} de persona publicados · {r.deducidos} deducidos"
+               f" ({r.con_formato} empresas con formato aprendido) · {r.genericos} genéricos.")
+    if not r.ficha:
+        typer.echo("Aviso: el cliente del lote no tiene ficha en clientes/; se usan los cargos por defecto.")
+    if r.errores:
+        typer.echo(f"Aviso: {r.errores} errores internos de Radar. Revísalos arriba.")
+    typer.echo("Ningún email está verificado todavía (fase 5). Detalle de una empresa: radar informe <web>")
 
 
 @app.command()

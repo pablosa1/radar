@@ -1,0 +1,104 @@
+"""Señales de contacto (docs/02_senales.md). Las calcula `radar decisores`, no `radar senales`.
+
+No llevan nombres ni emails en la evidencia: esos datos personales viven solo en las tablas
+personas y emails, con su origen, para poder borrarlos con `radar olvidar`.
+"""
+
+from radar.senales.catalogo import Observacion, desconocido, senal
+from radar.senales.contexto import Contexto
+
+
+def _resultado(ctx: Contexto):
+    return ctx.memo.get("decisores")
+
+
+def _falta(ctx: Contexto) -> str | None:
+    if motivo := ctx.falta_web():
+        return motivo
+    if _resultado(ctx) is None:
+        return "falta la fase de decisores (radar decisores)"
+    return None
+
+
+@senal("CONTACT_FORM_URL", "Formulario de contacto", "Página con un formulario para escribir a la empresa.",
+       fase="decisores")
+def contact_form_url(ctx: Contexto) -> Observacion:
+    if motivo := _falta(ctx):
+        return desconocido(motivo)
+    url = _resultado(ctx).formulario
+    if url:
+        return Observacion(url, "formulario con campo de mensaje", url, "alta")
+    revisadas = 1 + len(ctx.internas_de("contacto"))
+    return Observacion(False, f"sin formulario en {revisadas} página(s) revisada(s)", ctx.portada.url, "media")
+
+
+@senal("CONTACT_FOUND", "Persona encontrada", "Se encontró al menos una persona que decide.", fase="decisores")
+def contact_found(ctx: Contexto) -> Observacion:
+    if motivo := _falta(ctx):
+        return desconocido(motivo)
+    personas = _resultado(ctx).personas
+    paginas = 1 + len([p for p in ctx.internas if p.cuerpo])
+    if personas:
+        metodos = ", ".join(sorted({p.metodo for p in personas}))
+        return Observacion(True, f"{len(personas)} persona(s) ({metodos})", personas[0].url, "alta")
+    return Observacion(False, f"nadie con cargo reconocible en {paginas} página(s)", ctx.portada.url, "media")
+
+
+@senal("DECISION_MAKER_TITLE", "Cargo de quien decide", "Cargo de la persona más prioritaria.", fase="decisores")
+def decision_maker_title(ctx: Contexto) -> Observacion:
+    if motivo := _falta(ctx):
+        return desconocido(motivo)
+    personas = _resultado(ctx).personas
+    if not personas:
+        return desconocido("no se encontró a nadie")
+    p = personas[0]
+    cargo = p.cargo or ("titular de la web (aviso legal)" if p.metodo == "aviso_legal" else None)
+    if not cargo:
+        return desconocido("la persona encontrada no tiene cargo")
+    return Observacion(cargo, f"método: {p.metodo}", p.url, p.confianza)
+
+
+@senal("LIKELY_OWNER", "Probablemente es el dueño", "La persona más prioritaria es dueña, fundadora o titular.",
+       fase="decisores")
+def likely_owner(ctx: Contexto) -> Observacion:
+    if motivo := _falta(ctx):
+        return desconocido(motivo)
+    personas = _resultado(ctx).personas
+    if not personas:
+        return desconocido("no se encontró a nadie")
+    p = personas[0]
+    if p.dueno:
+        motivo = "titular en el aviso legal" if p.metodo == "aviso_legal" and not p.cargo else f"cargo «{p.cargo}»"
+        return Observacion(True, motivo, p.url, p.confianza)
+    return Observacion(False, f"cargo «{p.cargo}»", p.url, p.confianza)
+
+
+@senal("EMAIL_PATTERN", "Formato de email de la empresa",
+       "Aprendido de emails publicados que coinciden con una persona encontrada.", fase="decisores")
+def email_pattern(ctx: Contexto) -> Observacion:
+    if motivo := _falta(ctx):
+        return desconocido(motivo)
+    r = _resultado(ctx)
+    if r.formato:
+        formato, compuesto = r.formato
+        detalle = "" if compuesto == "punto" else f" (nombre compuesto: {compuesto})"
+        return Observacion(formato + detalle, f"visto en {r.formato_evidencias} email(s) publicado(s) de la empresa",
+                           None, "alta" if r.formato_evidencias > 1 else "media")
+    if not r.personas:
+        return desconocido("sin personas con las que comparar los emails publicados")
+    return desconocido("ningún email publicado coincide con las personas encontradas")
+
+
+@senal("RAZON_SOCIAL", "Razón social y CIF", "Titular de la web si es una sociedad, según el aviso legal.",
+       fase="decisores")
+def razon_social(ctx: Contexto) -> Observacion:
+    if motivo := _falta(ctx):
+        return desconocido(motivo)
+    r = _resultado(ctx)
+    legales = ctx.internas_de("aviso_legal", "privacidad")
+    if not legales:
+        return desconocido("no se pudo leer el aviso legal ni la privacidad")
+    if r.razon_social or r.cif:
+        valor = " · ".join(x for x in (r.razon_social, f"CIF {r.cif}" if r.cif else None) if x)
+        return Observacion(valor, "aviso legal / privacidad", r.url_legal or legales[0].url, "media")
+    return Observacion(False, "sin sociedad como titular (puede ser un autónomo)", legales[0].url, "media")

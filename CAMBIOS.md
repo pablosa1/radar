@@ -2,8 +2,8 @@
 
 ## Estado actual
 
-- **Hecho:** fases 0 a 3. Prueba real de la fase 3: perfil repetido con `--forzar` sobre las 5 webs (27 peticiones, las 5 `ok`). Sub-sitemaps leídos en 3 de ellas: tamaños 246, «al menos 255» y «al menos 58» páginas.
-- **Siguiente:** fase 4, decisores y email.
+- **Hecho:** fases 0 a 4. La fase 4 está probada solo con páginas inventadas; falta pasarla por las 5 webs reales (lote `prueba-fase2`).
+- **Siguiente:** prueba real de `radar decisores` y después fase 5, verificación de emails.
 
 ## Decisiones tomadas
 
@@ -32,10 +32,28 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Historial de señales:** solo se guarda una observación nueva si cambia algo; `radar senales --forzar` la guarda siempre. Las evidencias no llevan nada que cambie solo con el paso de los días.
 - **Señales que dependen del cliente** (`ES_COMPETIDOR`, `HIRING_ROLE`): usan la ficha `clientes/<cliente>.yaml` del lote, sin validar hasta la fase 6; la evidencia dice qué ficha. Sin ficha quedan `desconocido`.
 - **Señal extra `WEB_JS`** (docs/04 la cita como aviso): portada con menos de 200 caracteres de texto. Si sale, los "no" de otras señales bajan a confianza baja.
-- **`HIRING_ROLE`:** la página de empleo aún no se descarga. Solo decide con el texto del enlace de empleo de la portada; si hay página de empleo sin más pistas, `desconocido`. Se completará en la fase 4.
+- **`HIRING_ROLE`:** primero mira el texto del enlace de empleo de la portada. Si no basta, lee la página de empleo, que descarga `radar decisores` (es una de sus páginas internas). Por eso hay que repetir `radar senales` después de `radar decisores`. Si la página de empleo está en otro sitio (un portal), `desconocido`: no se visita.
 - **Publicidad en GTM:** en el contenedor solo valen huellas fuertes (id `AW-`, etiqueta de conversión, `fbq init`, id de píxel). Su código interno menciona siempre `googleadservices.com` (falso positivo visto con datos reales).
 - **Fixtures de señales inventadas:** docs/04 pide HTML real, pero las portadas reales llevan datos personales. Se usan páginas inventadas que imitan los casos reales.
+- **Páginas internas (fase 4):** hasta 6 por empresa, en este orden: equipo (2), contacto, aviso legal, privacidad y empleo. Se buscan entre los enlaces de la portada y, si no hay, en la ruta típica (`/aviso-legal`...). El enlace de empleo no puede contar como página de equipo ("Trabaja con *nosotros*"). Una página que devuelve la portada (soft 404) se anota sin contenido.
+- **Tandas de páginas internas:** cada `radar decisores` que descarga abre una tanda con una fila marca (`tipo = 'internas'`). Solo valen las páginas de la última tanda. Si la tanda se corta (429/503 o desafío antibots), la marca queda sin estado y la siguiente ejecución la repite entera.
+- **Personas que se guardan (minimización):** solo las que tienen un cargo de decisión reconocible (grupos de la ficha o los de por defecto en `src/radar/datos/decisores.yaml`) o el titular del aviso legal. Como mucho 2 por empresa (`max_personas_por_empresa` en la ficha). Sin cargo reconocible, no se guarda.
+- **NIF y CIF:** solo se guarda el CIF de una sociedad (señal `RAZON_SOCIAL`). El NIF de un autónomo nunca se guarda.
+- **Nombres compuestos en emails:** `maria.jose` con los formatos que llevan punto o guion bajo; `mariajose` si el formato no lleva separador (`mariajosegarcia`). El formato aprendido recuerda si la empresa usa la variante con punto, junta o solo el primer nombre.
+- **Nombres que también son apellidos** (Gil, Martín, Cruz…, en `src/radar/datos/nombres.yaml`): solo cuentan como segundo nombre si detrás quedan dos apellidos. "Ana Gil Ruiz" → Gil es apellido; "Juan Martín Gil Ruiz" → Martín es nombre.
+- **Emails que se guardan:** el de cada persona guardada (publicado o deducido, hasta `--max-candidatos`, por defecto 1) y el mejor genérico (hola@, info@...). El resto de emails publicados no se guarda. Si la empresa publica emails solo de otro dominio (gmail...) en portada, equipo o contacto, no se deduce nada. Los emails del aviso legal (consultoras, agencias) no cuentan para esa regla.
+- **Señales de contacto sin datos personales:** `CONTACT_FOUND`, `DECISION_MAKER_TITLE`, `LIKELY_OWNER`... dicen sí/no, el cargo o el formato, nunca el nombre ni el email. Así `radar olvidar` puede borrar a una persona sin tocar el historial de señales.
+- **Señal extra `RAZON_SOCIAL`:** razón social y CIF del aviso legal si el titular es una sociedad; `false` si es un autónomo.
+- **Fixtures de decisores inventadas:** como en la fase 3, las páginas de equipo y avisos legales reales llevan datos personales.
 - **Huellas de webs aparcadas** (dominio en venta, página por defecto del hosting): en `src/radar/datos/paginas_aparcadas.yaml`.
+
+## Fase 4 · Decisores y email
+- **Añadido:** `radar decisores --lote X [--limite N] [--forzar] [--max-candidatos 1-3]`: descarga hasta 6 páginas internas por empresa, extrae personas (schema.org, tarjetas de equipo, frases como "fundado por…" y titular del aviso legal), emails publicados (también ofuscados y los de Cloudflare), formato de email de la empresa y candidatos.
+- **Añadido:** nombres españoles (`src/radar/nombres.py`): compuestos, partículas ("de la Cruz"), tildes, mayúsculas de los avisos legales y razones sociales.
+- **Añadido:** señales `CONTACT_FORM_URL`, `CONTACT_FOUND`, `DECISION_MAKER_TITLE`, `LIKELY_OWNER`, `EMAIL_PATTERN` y `RAZON_SOCIAL`. Se calculan en `radar decisores`; `radar senales` no las toca.
+- **Añadido:** listas editables en `src/radar/datos/`: `nombres.yaml`, `decisores.yaml` (páginas y cargos) y `emails.yaml` (genéricos, dominios gratuitos, formatos por defecto).
+- **Modificado:** `HIRING_ROLE` lee la página de empleo descargada. `radar informe` muestra personas y emails.
+- **Corregido tras code-review:** páginas que devuelven la portada, descargas cortadas que no se repetían, páginas internas viejas tras `--forzar`, emails de terceros en el aviso legal, cargos de la ficha que no servían para encontrar personas, mensaje de `HIRING_ROLE` con la página de empleo en 404 y CIF con prefijo `ES`.
 
 ## Fase 3 · Señales
 - **Añadido:** `radar senales --lote X [--limite N] [--forzar]`: 19 señales de docs/02 (todas salvo las de contacto) más `WEB_JS`, cada una con valor, evidencia, URL de origen y confianza. Sin peticiones.

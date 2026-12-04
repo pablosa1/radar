@@ -48,7 +48,7 @@ Las claves de los verificadores van en `.env` (copia `.env.example`). `.env`, `d
 - [x] Sitemaps índice: hasta 3 sub-sitemaps por empresa, parando al contar 300 páginas. Límite por empresa subido a 13 peticiones (docs/05). Sin tramos de tamaño por ahora: para Mafix la web no es el foco.
 - [x] Portadas con bloqueo antibots o que responden 401/403: estado propio `bloqueada_antibots`, para revisarlas a mano.
 - [ ] Revisar los patrones de señales con más webs reales (`src/radar/datos/patrones_senales.yaml` y `tecnologias.yaml`).
-- [ ] Descargar la página de empleo en la fase 4, para que `HIRING_ROLE` pueda decidir (ahora solo ve la portada).
+- [x] Descargar la página de empleo en la fase 4, para que `HIRING_ROLE` pueda decidir. Hecho: la descarga `radar decisores`.
 - [ ] Qué significa "encaja en el segmento" para el grupo B. Necesario en la fase 6.
 - [ ] Añadir `uvicorn` como dependencia para servir el panel. No está en docs/04, se pregunta en la fase 7.
 - [ ] Revisión del abogado: base legal para guardar nombre, cargo y email de decisores (RGPD) y uso posterior en email comercial (LSSI).
