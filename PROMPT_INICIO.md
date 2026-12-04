@@ -1,4 +1,17 @@
-# Prompt de inicio
+# Prompts de inicio
+
+## Retomar el proyecto (lo normal a partir de ahora)
+
+Copia esto en una sesión nueva de Claude Code abierta en la carpeta `radar/`:
+
+```
+Retomamos Radar. Responde siempre en español.
+Lee README.md (puesta en marcha y pendientes), CAMBIOS.md (estado actual y decisiones tomadas), la sección "Reglas que no se negocian" y "Cómo trabajar" del prompt de inicio de más abajo en PROMPT_INICIO.md, y los documentos de docs/ que afecten a la siguiente fase.
+Comprueba que el entorno funciona (pytest pasa). Dime en 5 líneas dónde estamos, qué toca ahora y qué necesitas de mí. No empieces la fase sin mi visto bueno.
+Al cerrar cada fase: revisa los cambios con la skill code-review, corrige, añade la fase a CAMBIOS.md, haz commit y súbelo.
+```
+
+## Empezar desde cero (ya usado para las fases 0 y 1)
 
 Copia el bloque de abajo en una sesión nueva de Claude Code abierta en la carpeta `radar/`.
 

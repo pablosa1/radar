@@ -27,14 +27,32 @@ Toma como referencia funcional cuatro piezas del proyecto open source [Sellbird]
 | [PROMPT_INICIO.md](PROMPT_INICIO.md) | Prompt para arrancar el proyecto en una sesión nueva de Claude Code |
 | [CAMBIOS.md](CAMBIOS.md) | Qué se ha añadido o modificado en cada fase |
 
+## Puesta en marcha (Windows, PowerShell)
+
+Requiere Python 3.12. Desde la carpeta `radar`:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m radar iniciar
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Se ejecuta siempre con `.\.venv\Scripts\python.exe -m radar <comando>`. El lanzador `radar.exe` lo bloquea el Control de aplicaciones de Windows.
+
+Las claves de los verificadores van en `.env` (copia `.env.example`). `.env`, `datos/` y `exportaciones/` no se suben a git.
+
 ## Primer uso previsto
 
 Piloto de [Mafix Studios](../Plan_Piloto_Murcia.md): agencia de redes sociales y Meta Ads en Murcia, con la hostelería como primer sector.
 
 ## Pendiente de decidir
 
-- [ ] Instalar Python 3.12 en el equipo (ver el plan piloto, sección 9).
+- [x] Instalar Python 3.12 en el equipo.
 - [ ] Verificador por defecto: Reoon (600 comprobaciones gratis al mes) o Reacher autoalojado, que es el que propone el plan piloto.
-- [ ] URL de contacto que irá en el identificador del rastreador (User-Agent).
+- [ ] URL de contacto que irá en el identificador del rastreador (User-Agent). **Necesaria en la fase 2.**
+- [ ] 5 webs reales para la primera prueba de la fase 2 (`--limite 5`).
+- [ ] Qué significa "encaja en el segmento" para el grupo B. Necesario en la fase 6.
+- [ ] Añadir `uvicorn` como dependencia para servir el panel. No está en docs/04, se pregunta en la fase 7.
 - [ ] Revisión del abogado: base legal para guardar nombre, cargo y email de decisores (RGPD) y uso posterior en email comercial (LSSI).
 - [ ] Señales clave de Mafix, a confirmar en la entrevista con el cliente.
