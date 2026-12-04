@@ -25,6 +25,7 @@ Toma como referencia funcional cuatro piezas del proyecto open source [Sellbird]
 | [docs/04_arquitectura.md](docs/04_arquitectura.md) | Stack, módulos, base de datos, ficha de cliente, comandos y panel |
 | [docs/05_cumplimiento.md](docs/05_cumplimiento.md) | robots.txt, ritmo de peticiones, datos personales, licencias y costes |
 | [PROMPT_INICIO.md](PROMPT_INICIO.md) | Prompt para arrancar el proyecto en una sesión nueva de Claude Code |
+| [CAMBIOS.md](CAMBIOS.md) | Qué se ha añadido o modificado en cada fase |
 
 ## Primer uso previsto
 
