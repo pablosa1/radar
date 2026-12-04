@@ -2,8 +2,7 @@
 
 ## Estado actual
 
-- **Hecho:** fases 0 a 3. Señales probadas con las 5 webs reales ya descargadas (sin peticiones nuevas).
-- **Pendiente de la fase 3:** repetir el perfil de las 5 webs reales con `--forzar` (con tu permiso) para estrenar sub-sitemaps y cabeceras.
+- **Hecho:** fases 0 a 3. Prueba real de la fase 3: perfil repetido con `--forzar` sobre las 5 webs (27 peticiones, las 5 `ok`). Sub-sitemaps leídos en 3 de ellas: tamaños 246, «al menos 255» y «al menos 58» páginas.
 - **Siguiente:** fase 4, decisores y email.
 
 ## Decisiones tomadas
