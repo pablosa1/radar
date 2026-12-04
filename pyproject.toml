@@ -1,0 +1,38 @@
+[project]
+name = "radar"
+version = "0.1.0"
+description = "Herramienta interna de Crece: señales, decisores y emails verificados a partir de un CSV de webs."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+    "pydantic>=2.6",
+    "PyYAML>=6.0",
+    "typer>=0.12",
+    "fastapi>=0.110",
+    "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "respx>=0.21",
+]
+
+[project.scripts]
+radar = "radar.cli:app"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+radar = ["datos/*.yaml", "panel/templates/*", "panel/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
