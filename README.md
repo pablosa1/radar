@@ -1,6 +1,6 @@
 # Radar
 
-Herramienta interna de Crece. Recibe un CSV con las webs de las empresas que se van a contactar y devuelve, para cada una:
+Herramienta interna. Recibe un CSV con las webs de las empresas que se van a contactar y devuelve, para cada una:
 
 1. **Señales** detectadas en su web (anuncios, tecnología, vacantes, redes, web abandonada…).
 2. **Quién decide** (nombre y cargo), sacado de las páginas públicas de la propia empresa.
