@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% set e = f.empresa %}
+{% block titulo %}{{ e.nombre or e.dominio or 'Empresa' }}{% endblock %}
+{% block contenido %}
+{% if f.lote %}<p class="pequeno"><a href="/lotes/{{ f.lote.id }}">← {{ f.lote.nombre }}</a></p>{% endif %}
+<h1>{{ e.nombre or e.dominio or '(sin nombre)' }}</h1>
+<p class="sub">{% if f.empresa.web %}<a href="{{ f.empresa.web }}" target="_blank" rel="noopener noreferrer">{{ e.dominio }}</a>{% else %}sin web{% endif %}
+{% if e.municipio %} · {{ e.municipio }}{% endif %}{% if e.sector %} · {{ e.sector }}{% endif %}</p>
+
+{% if f.grupo %}
+<p><span class="grupo grupo-{{ f.grupo.grupo.split()[0] }}">{{ f.grupo.grupo }}</span> <span class="motivo">{{ f.grupo.motivo }}</span>
+<span class="pequeno">(ficha {{ f.lote.cliente }}, lote {{ f.lote.nombre }})</span></p>
+{% endif %}
+
+<dl class="datos">
+  <dt>Perfil</dt><dd>{{ e.estado_perfil or 'sin perfil' }}{% if e.perfil_detalle %} ({{ e.perfil_detalle }}){% endif %}{% if e.perfil_fecha %} <span class="pequeno">· {{ e.perfil_fecha }}</span>{% endif %}</dd>
+  {% if e.telefono %}<dt>Teléfono</dt><dd>{{ e.telefono }}</dd>{% endif %}
+  {% if e.fuente %}<dt>Fuente</dt><dd>{{ e.fuente }}</dd>{% endif %}
+  <dt>Lotes</dt><dd>{% for l in f.lotes %}<a href="/empresas/{{ e.id }}?lote={{ l.id }}">{{ l.nombre }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+  <dt>Exclusión</dt><dd>{% if f.excluida %}<strong>dominio excluido</strong>{% elif e.dominio %}
+    <form method="post" action="/exclusiones" class="fila-formulario">
+      <input type="hidden" name="tipo" value="dominio"><input type="hidden" name="valor" value="{{ e.dominio }}">
+      <input type="hidden" name="volver" value="/empresas/{{ e.id }}{% if f.lote %}?lote={{ f.lote.id }}{% endif %}">
+      <input type="text" name="motivo" placeholder="Motivo (opcional)" aria-label="Motivo">
+      <button type="submit" class="secundario">Excluir {{ e.dominio }}</button>
+    </form>{% else %}—{% endif %}</dd>
+</dl>
+
+<h2>Señales</h2>
+<table>
+<thead><tr><th>Señal</th><th>Valor</th><th>Evidencia</th><th>Origen</th><th>Confianza</th><th>Fecha</th></tr></thead>
+<tbody>
+{% for s in f.senales %}
+<tr class="{{ '' if s.positiva else 'apagado' }}">
+  <td>{% if s.positiva %}<strong>{{ s.nombre }}</strong>{% else %}{{ s.nombre }}{% endif %}<div class="pequeno">{{ s.id }}</div></td>
+  <td>{{ s.valor }}</td>
+  <td class="evidencia">{{ s.evidencia }}</td>
+  <td class="evidencia">{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.url_texto }}</a>{% else %}{{ s.url_texto }}{% endif %}</td>
+  <td>{{ s.confianza }}</td>
+  <td class="pequeno">{{ s.fecha }}</td>
+</tr>
+{% else %}<tr><td colspan="6" class="apagado">Sin señales todavía (radar senales).</td></tr>{% endfor %}
+</tbody>
+</table>
+
+<div class="dos-columnas">
+<div>
+<h2>Personas</h2>
+<table>
+<thead><tr><th>Nombre</th><th>Cargo</th><th>De dónde salió</th></tr></thead>
+<tbody>
+{% for p in f.personas %}
+<tr><td>{{ p.nombre_completo }}{% if p.es_probable_dueno %} <span class="etiqueta">probable dueño</span>{% endif %}</td>
+<td>{{ p.cargo or '' }}</td>
+<td class="evidencia">{{ p.metodo_extraccion or '' }}{% if p.confianza %} · {{ p.confianza }}{% endif %}
+  {% if p.url %}<br><a href="{{ p.url }}" target="_blank" rel="noopener noreferrer">{{ p.url_origen }}</a>{% endif %}
+  <div class="pequeno">{{ p.fecha }}</div></td></tr>
+{% else %}<tr><td colspan="3" class="apagado">Sin personas (radar decisores).</td></tr>{% endfor %}
+</tbody>
+</table>
+</div>
+<div>
+<h2>Emails</h2>
+<table>
+<thead><tr><th>Email</th><th>Origen</th><th>Estado</th></tr></thead>
+<tbody>
+{% for m in f.emails %}
+<tr><td class="{{ 'apagado' if m.excluido }}">{{ m.email }}<div class="pequeno">{{ m.tipo }}{% if m.persona %} · {{ m.persona }}{% endif %}{% if m.excluido %} · <strong>excluido</strong>{% endif %}</div></td>
+<td>{{ m.origen }}{% if m.patron %}<div class="pequeno">formato {{ m.patron }}</div>{% endif %}</td>
+<td class="estado-{{ m.estado_verificacion or 'sin_verificar' }}">{{ m.estado_verificacion or 'sin verificar' }}
+  {% if m.verificador %}<div class="pequeno">{{ m.verificador }} · {{ m.fecha }}</div>{% endif %}
+  {% if not m.excluido %}
+  <form method="post" action="/exclusiones">
+    <input type="hidden" name="tipo" value="email"><input type="hidden" name="valor" value="{{ m.email }}">
+    <input type="hidden" name="motivo" value="desde la ficha de empresa">
+    <input type="hidden" name="volver" value="/empresas/{{ e.id }}{% if f.lote %}?lote={{ f.lote.id }}{% endif %}">
+    <button type="submit" class="secundario pequeno">Excluir</button>
+  </form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="3" class="apagado">Sin emails (radar decisores).</td></tr>{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+
+<h2>Revisión manual</h2>
+<form method="post" action="/empresas/{{ e.id }}/revision" class="fila-formulario">
+  {% if f.lote %}<input type="hidden" name="lote" value="{{ f.lote.id }}">{% endif %}
+  <div><label for="campo">Campo</label>
+    <select id="campo" name="campo">{% for c in f.campos %}<option value="{{ c }}">{{ c.replace('_', ' ') }}</option>{% endfor %}</select></div>
+  <div><label for="valor">Valor</label>
+    <select id="valor" name="valor">{% for v in f.valores %}<option value="{{ v }}">{{ v }}</option>{% endfor %}</select></div>
+  <div style="flex:1"><label for="nota">Nota (qué has visto)</label><input type="text" id="nota" name="nota" style="width:100%" maxlength="500"></div>
+  <div><button type="submit">Guardar revisión</button></div>
+</form>
+{% if f.revisiones %}
+<table>
+<thead><tr><th>Campo</th><th>Valor</th><th>Nota</th><th>Autor</th><th>Fecha</th></tr></thead>
+<tbody>{% for r in f.revisiones %}
+<tr><td>{{ r.campo.replace('_', ' ') }}</td><td>{{ r.valor }}</td><td class="evidencia">{{ r.nota or '' }}</td><td>{{ r.autor or '' }}</td><td class="pequeno">{{ r.fecha }}</td></tr>
+{% endfor %}</tbody>
+</table>
+<p class="pequeno">Cuenta la última revisión de cada campo.</p>
+{% endif %}
+
+<h2>Historial de señales</h2>
+<details><summary>{{ f.historial|length }} observaciones{% if f.historial|length == 200 %} (las 200 últimas){% endif %}</summary>
+<table>
+<thead><tr><th>Fecha</th><th>Señal</th><th>Valor</th><th>Evidencia</th></tr></thead>
+<tbody>{% for h in f.historial %}
+<tr><td class="pequeno">{{ h.fecha }}</td><td>{{ h.nombre }}</td><td>{{ h.valor }}</td><td class="evidencia">{{ h.evidencia }}</td></tr>
+{% endfor %}</tbody>
+</table>
+</details>
+{% endblock %}

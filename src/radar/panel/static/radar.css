@@ -1,0 +1,49 @@
+/* Radar: sobrio, blanco, negro y grises. */
+:root { --negro: #111; --gris-oscuro: #444; --gris: #777; --gris-claro: #d9d9d9; --fondo: #f5f5f5; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--negro); background: #fff; }
+a { color: var(--negro); }
+a:hover { color: var(--gris-oscuro); }
+header { border-bottom: 1px solid var(--negro); padding: 14px 32px; display: flex; gap: 32px; align-items: baseline; }
+header .marca { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; text-decoration: none; }
+header nav a { margin-right: 20px; text-decoration: none; color: var(--gris); }
+header nav a.activo, header nav a:hover { color: var(--negro); border-bottom: 2px solid var(--negro); }
+main { padding: 24px 32px 64px; max-width: 1400px; }
+h1 { font-size: 24px; margin: 0 0 4px; }
+h2 { font-size: 17px; margin: 32px 0 8px; border-bottom: 1px solid var(--gris-claro); padding-bottom: 4px; }
+.sub { color: var(--gris); margin: 0 0 20px; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--gris-claro); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--gris-oscuro); border-bottom: 1px solid var(--negro); }
+tr:hover td { background: var(--fondo); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.etiqueta { display: inline-block; font-size: 12px; padding: 1px 8px; margin: 1px 2px 1px 0; border-radius: 10px; background: var(--fondo); border: 1px solid var(--gris-claro); white-space: nowrap; }
+.etiqueta.clave { background: var(--negro); color: #fff; border-color: var(--negro); }
+.grupo { display: inline-block; min-width: 26px; text-align: center; font-weight: 700; font-size: 13px; padding: 1px 6px; border: 1px solid var(--negro); }
+.grupo-A { background: var(--negro); color: #fff; }
+.grupo-B { background: var(--gris-oscuro); color: #fff; border-color: var(--gris-oscuro); }
+.grupo-C { background: var(--gris-claro); }
+.grupo-descartada, .grupo-sin { color: var(--gris); border-color: var(--gris-claro); font-weight: 400; }
+.estado-verificado { font-weight: 600; }
+.estado-invalido, .apagado { color: var(--gris); }
+.estado-invalido { text-decoration: line-through; }
+.motivo { color: var(--gris-oscuro); font-size: 13px; }
+td.col-grupo { min-width: 260px; max-width: 420px; }
+.evidencia { font-size: 13px; color: var(--gris-oscuro); max-width: 520px; overflow-wrap: anywhere; }
+.pequeno { font-size: 12px; color: var(--gris); }
+form.filtros { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin: 16px 0; padding: 12px; background: var(--fondo); }
+label { display: block; font-size: 12px; color: var(--gris-oscuro); }
+select, input[type=text], textarea { font: inherit; padding: 5px 8px; border: 1px solid var(--gris); background: #fff; color: var(--negro); }
+textarea { width: 100%; min-height: 120px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+button { font: inherit; padding: 6px 16px; background: var(--negro); color: #fff; border: 1px solid var(--negro); cursor: pointer; }
+button:hover { background: var(--gris-oscuro); }
+button.secundario { background: #fff; color: var(--negro); }
+.aviso { padding: 10px 14px; margin: 0 0 20px; border-left: 4px solid var(--negro); background: var(--fondo); }
+.aviso.error { border-left-color: var(--gris); background: #fff; outline: 1px solid var(--negro); }
+.fila-formulario { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+.dos-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+dl.datos { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0; }
+dl.datos dt { color: var(--gris); }
+dl.datos dd { margin: 0; }
+details summary { cursor: pointer; color: var(--gris-oscuro); margin: 8px 0; }
+@media (max-width: 900px) { .dos-columnas { grid-template-columns: 1fr; } main, header { padding-left: 16px; padding-right: 16px; } }

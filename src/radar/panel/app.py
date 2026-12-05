@@ -1,0 +1,287 @@
+"""Panel local (fase 7): FastAPI + Jinja2, solo en 127.0.0.1 y con token.
+
+Seguridad, porque el panel enseña datos personales:
+- Solo escucha en 127.0.0.1 y rechaza peticiones con otra cabecera Host (evita que una web ajena
+  llegue al panel cambiando su DNS a 127.0.0.1).
+- Token aleatorio en la URL que imprime `radar panel`. La primera visita lo cambia por una cookie
+  HttpOnly y SameSite=Strict y quita el token de la barra de direcciones.
+- Los formularios (POST) se rechazan si vienen de otro origen; la cookie Strict tampoco viaja desde
+  otra web.
+- Solo lectura, salvo exclusiones, revisiones manuales y exportar (docs/04).
+
+Los formularios se leen a mano (application/x-www-form-urlencoded), sin python-multipart: importar
+exclusiones es pegar el CSV en un cuadro de texto.
+"""
+
+import re
+import secrets
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
+
+from radar.config import cargar_ficha, ruta_bd
+from radar.db import conectar
+from radar.errores import ErrorRadar
+from radar.exclusion import TIPOS, anadir, importar_csv
+from radar.panel import datos
+
+CARPETA = Path(__file__).parent
+COOKIE = "radar_panel"
+MAX_FORMULARIO = 2 * 1024 * 1024  # 2 MB: de sobra para pegar un CSV de exclusiones
+GRUPOS = ("A", "B", "C", "descartada")
+_ARCHIVO_CSV = re.compile(r"^[\w.-]+\.csv$")
+
+
+def _igual(a: str, b: str) -> bool:
+    return secrets.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+
+def _host(valor: str | None) -> str:
+    """Nombre del host sin el puerto (admite [::1]:8765)."""
+    if not valor:
+        return ""
+    return (urlsplit("//" + valor).hostname or "").lower()
+
+
+def _volver(valor: str | None, defecto: str = "/") -> str:
+    """Solo rutas del propio panel ("/..."), nunca otra web."""
+    if valor and valor.startswith("/") and not valor.startswith("//") and "\\" not in valor:
+        return valor
+    return defecto
+
+
+@contextmanager
+def _bd():
+    con = conectar(ruta_bd())
+    try:
+        yield con
+    finally:
+        con.close()
+
+
+async def _formulario(request: Request) -> dict[str, str]:
+    demasiado = ErrorRadar("El formulario es demasiado grande (máximo 2 MB)")
+    longitud = request.headers.get("content-length", "")
+    if longitud.isdigit() and int(longitud) > MAX_FORMULARIO:
+        raise demasiado
+    cuerpo = bytearray()
+    async for trozo in request.stream():
+        cuerpo += trozo
+        if len(cuerpo) > MAX_FORMULARIO:
+            raise demasiado
+    cuerpo = bytes(cuerpo)
+    campos = parse_qs(cuerpo.decode("utf-8", "replace"), keep_blank_values=True)
+    return {k: v[-1] for k, v in campos.items()}
+
+
+def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -> FastAPI:
+    app = FastAPI(title="Radar", docs_url=None, redoc_url=None, openapi_url=None)
+    plantillas = Jinja2Templates(directory=str(CARPETA / "templates"))
+    app.mount("/static", StaticFiles(directory=str(CARPETA / "static")), name="static")
+    avisos: dict[str, tuple[str, str]] = {}  # id → (tipo, texto): mensajes tras un formulario
+
+    def avisar(url: str, texto: str, tipo: str = "ok") -> RedirectResponse:
+        clave = secrets.token_urlsafe(8)
+        if len(avisos) > 100:
+            avisos.clear()
+        avisos[clave] = (tipo, texto)
+        return RedirectResponse(url + ("&" if "?" in url else "?") + f"aviso={clave}", status_code=303)
+
+    def pagina(request: Request, plantilla: str, **contexto) -> HTMLResponse:
+        aviso = avisos.pop(request.query_params.get("aviso", ""), None)
+        return plantillas.TemplateResponse(request, plantilla, {"aviso": aviso, **contexto})
+
+    @app.middleware("http")
+    async def proteger(request: Request, call_next):
+        if _host(request.headers.get("host")) not in hosts:
+            return PlainTextResponse("Host no permitido.", status_code=400)
+        t = request.query_params.get("t")
+        if t is not None and _igual(t, token):
+            # El token pasa a una cookie y desaparece de la URL (y del historial).
+            destino = request.url.path
+            consulta = request.url.remove_query_params("t").query
+            if consulta:
+                destino += "?" + consulta
+            respuesta = RedirectResponse(destino, status_code=303)
+            respuesta.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+            return respuesta
+        if not _igual(request.cookies.get(COOKIE, ""), token):
+            return PlainTextResponse(
+                "Acceso no autorizado. Abre el panel con la dirección que muestra `radar panel`"
+                " (lleva el token).", status_code=403)
+        if request.method not in ("GET", "HEAD"):
+            # El origen tiene que ser exactamente este panel (host y puerto): otra web servida en
+            # 127.0.0.1 con otro puerto cuenta como "mismo sitio" para la cookie, pero no pasa de aquí.
+            origen = request.headers.get("origin")
+            if origen and urlsplit(origen).netloc.lower() != (request.headers.get("host") or "").lower():
+                return PlainTextResponse("Origen no permitido.", status_code=403)
+        respuesta = await call_next(request)
+        respuesta.headers.setdefault("Cache-Control", "no-store")
+        respuesta.headers.setdefault("X-Frame-Options", "DENY")
+        respuesta.headers.setdefault("Referrer-Policy", "no-referrer")
+        respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return respuesta
+
+    @app.exception_handler(ErrorRadar)
+    async def error_radar(request: Request, error: ErrorRadar):
+        return plantillas.TemplateResponse(request, "error.html", {"aviso": None, "error": str(error)},
+                                           status_code=404 if "No existe" in str(error) else 400)
+
+    # 1. Lotes -------------------------------------------------------------------------------------
+    @app.get("/", response_class=HTMLResponse)
+    def ver_lotes(request: Request):
+        with _bd() as con:
+            return pagina(request, "lotes.html", lotes=datos.lotes(con), seccion="lotes")
+
+    # 2. Empresas del lote ------------------------------------------------------------------------
+    @app.get("/lotes/{lote_id}", response_class=HTMLResponse)
+    def ver_lote(request: Request, lote_id: int, grupo: str = "", senal: str = "", email: str = "",
+                 municipio: str = ""):
+        with _bd() as con:
+            tabla = datos.tabla_lote(con, lote_id, grupo=grupo, senal=senal, email=email, municipio=municipio)
+        return pagina(request, "lote.html", t=tabla, seccion="lotes", grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
+                      filtro={"grupo": grupo, "senal": senal, "email": email, "municipio": municipio})
+
+    # 3. Ficha de empresa -------------------------------------------------------------------------
+    @app.get("/empresas/{empresa_id}", response_class=HTMLResponse)
+    def ver_empresa(request: Request, empresa_id: int, lote: str = ""):
+        with _bd() as con:
+            ficha = datos.ficha_empresa(con, empresa_id, int(lote) if lote.isdigit() else None)
+        return pagina(request, "empresa.html", f=ficha, seccion="lotes")
+
+    @app.post("/empresas/{empresa_id}/revision")
+    async def guardar_revision(request: Request, empresa_id: int):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_guardar_revision, empresa_id, campos)
+
+    def _guardar_revision(empresa_id: int, campos: dict[str, str]):
+        volver = f"/empresas/{empresa_id}"
+        lote = campos.get("lote", "")
+        with _bd() as con:
+            fila = con.execute("SELECT l.id, l.cliente FROM lote_empresas le JOIN lotes l ON l.id = le.lote_id"
+                               " WHERE le.empresa_id = ? ORDER BY (CAST(l.id AS TEXT) = ?) DESC, l.creado_en DESC,"
+                               " l.id DESC LIMIT 1", (empresa_id, lote)).fetchone()
+            if fila is not None:
+                volver += f"?lote={fila['id']}"
+            try:
+                datos.revisar(con, empresa_id, campos.get("campo", ""), campos.get("valor", ""),
+                              campos.get("nota", ""), datos.campos_revision(cargar_ficha(fila["cliente"]) if fila else None))
+            except ErrorRadar as error:
+                return avisar(volver, str(error), "error")
+        return avisar(volver, "Revisión guardada. El grupo ya la tiene en cuenta.")
+
+    # 4. Exclusiones ------------------------------------------------------------------------------
+    @app.get("/exclusiones", response_class=HTMLResponse)
+    def ver_exclusiones(request: Request, buscar: str = ""):
+        with _bd() as con:
+            filas, total = datos.exclusiones(con, buscar)
+        return pagina(request, "exclusiones.html", filas=filas, total=total, buscar=buscar, tipos=TIPOS,
+                      seccion="exclusiones")
+
+    @app.post("/exclusiones")
+    async def anadir_exclusion(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_anadir_exclusion, campos)
+
+    def _anadir_exclusion(campos: dict[str, str]):
+        volver = _volver(campos.get("volver"), "/exclusiones")
+        with _bd() as con:
+            try:
+                nueva = anadir(con, campos.get("tipo", ""), campos.get("valor", ""),
+                               campos.get("motivo", "").strip() or None, "panel")
+            except ErrorRadar as error:
+                return avisar(volver, str(error), "error")
+        return avisar(volver, "Exclusión añadida." if nueva else "Ya estaba en la lista de exclusión.")
+
+    @app.post("/exclusiones/importar")
+    async def importar_exclusiones(request: Request):
+        try:
+            texto = (await _formulario(request)).get("csv", "")
+        except ErrorRadar as error:
+            return avisar("/exclusiones", str(error), "error")
+        if not texto.strip():
+            return avisar("/exclusiones", "Pega el CSV (columnas tipo, valor y motivo).", "error")
+        return await run_in_threadpool(_importar_exclusiones, texto)
+
+    def _importar_exclusiones(texto: str):
+        with tempfile.TemporaryDirectory() as carpeta, _bd() as con:
+            ruta = Path(carpeta) / "exclusiones.csv"
+            ruta.write_text(texto, encoding="utf-8")
+            try:
+                r = importar_csv(con, ruta, origen="panel")
+            except ErrorRadar as error:
+                return avisar("/exclusiones", str(error), "error")
+        texto = f"Importadas {r.nuevas} exclusiones nuevas; {r.repetidas} ya estaban."
+        if r.invalidas:
+            texto += f" {len(r.invalidas)} filas no válidas: " + "; ".join(r.invalidas[:5])
+            texto += "…" if len(r.invalidas) > 5 else ""
+        return avisar("/exclusiones", texto, "error" if r.invalidas else "ok")
+
+    # 5. Créditos ---------------------------------------------------------------------------------
+    @app.get("/creditos", response_class=HTMLResponse)
+    def ver_creditos(request: Request):
+        with _bd() as con:
+            return pagina(request, "creditos.html", c=datos.creditos(con), seccion="creditos")
+
+    # 6. Exportar ---------------------------------------------------------------------------------
+    @app.get("/exportar", response_class=HTMLResponse)
+    def ver_exportar(request: Request):
+        from radar.exportar import _nombre_carpeta, carpeta_exportaciones
+
+        with _bd() as con:
+            lotes = datos.lotes(con)
+        for lote in lotes:
+            carpeta = carpeta_exportaciones() / _nombre_carpeta(lote["nombre"])
+            archivos = sorted(carpeta.glob("*.csv"), key=lambda p: p.stat().st_mtime, reverse=True) \
+                if carpeta.is_dir() else []
+            lote["archivos"] = [{"nombre": p.name, "bytes": p.stat().st_size,
+                                 "fecha": datos.fecha_archivo(p)} for p in archivos]
+        return pagina(request, "exportar.html", lotes=lotes, seccion="exportar")
+
+    @app.post("/lotes/{lote_id}/exportar")
+    async def exportar_lote(request: Request, lote_id: int):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_exportar_lote, lote_id, campos)
+
+    def _exportar_lote(lote_id: int, campos: dict[str, str]):
+        from radar.exportar import exportar
+
+        with _bd() as con:
+            try:
+                lote = datos.lote_por_id(con, lote_id)
+                nombre = lote["nombre"]
+                ficha = cargar_ficha(lote["cliente"])
+                if ficha is None:
+                    raise ErrorRadar(f"El cliente {lote['cliente']} no tiene ficha en clientes/.")
+                r = exportar(con, lote_id, nombre, ficha, lote["cliente"], repetir=campos.get("repetir") == "1")
+            except ErrorRadar as error:
+                return avisar("/exportar", str(error), "error")
+        texto = (f"{nombre}: smartlead.csv con {r.filas_smartlead} contactos, completo.csv con {r.empresas} empresas"
+                 f" y descartes.csv con {r.descartadas}.")
+        if r.ya_exportados:
+            texto += f" {r.ya_exportados} contactos ya exportados antes no se repiten."
+        if r.anterior:
+            texto += f" El smartlead.csv anterior se guardó como {r.anterior}."
+        return avisar("/exportar", texto)
+
+    @app.get("/lotes/{lote_id}/archivos/{archivo}")
+    def descargar(lote_id: int, archivo: str):
+        from radar.exportar import _nombre_carpeta, carpeta_exportaciones
+
+        with _bd() as con:
+            nombre = datos.lote_por_id(con, lote_id)["nombre"]
+        carpeta = (carpeta_exportaciones() / _nombre_carpeta(nombre)).resolve()
+        ruta = (carpeta / archivo).resolve()
+        if not _ARCHIVO_CSV.match(archivo) or ruta.parent != carpeta or not ruta.is_file():
+            raise ErrorRadar("No existe ese archivo")
+        return FileResponse(ruta, media_type="text/csv", filename=archivo)
+
+    return app
+

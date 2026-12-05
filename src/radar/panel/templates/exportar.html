@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Exportar{% endblock %}
+{% block contenido %}
+<h1>Exportar</h1>
+<p class="sub">Puntúa el lote y genera <code>smartlead.csv</code>, <code>completo.csv</code> y <code>descartes.csv</code> en <code>exportaciones/&lt;lote&gt;/</code>.
+En smartlead.csv solo salen emails verificados y no excluidos, y nunca un contacto ya exportado antes.</p>
+{% for l in lotes %}
+<h2>{{ l.nombre }} <span class="pequeno">· cliente {{ l.cliente }} · {{ l.avance.total }} empresas{% if l.exportado %} · última exportación {{ l.exportado }}{% endif %}</span></h2>
+<form method="post" action="/lotes/{{ l.id }}/exportar" class="fila-formulario">
+  <button type="submit">Generar los tres CSV</button>
+  <label><input type="checkbox" name="repetir" value="1"> Incluir contactos ya exportados antes</label>
+</form>
+{% if l.archivos %}
+<table>
+<thead><tr><th>Archivo</th><th class="num">Tamaño</th><th>Fecha</th></tr></thead>
+<tbody>{% for a in l.archivos %}
+<tr><td><a href="/lotes/{{ l.id }}/archivos/{{ a.nombre }}">{{ a.nombre }}</a></td><td class="num">{{ '{:,}'.format(a.bytes).replace(',', '.') }} B</td><td class="pequeno">{{ a.fecha }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% else %}<p class="apagado">Todavía no hay archivos.</p>{% endif %}
+{% else %}
+<p>No hay lotes.</p>
+{% endfor %}
+{% endblock %}

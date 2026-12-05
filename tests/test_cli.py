@@ -33,7 +33,33 @@ def test_python_m_radar_funciona():
     assert "Usage: radar" in resultado.stdout
 
 
-def test_comando_pendiente_avisa_y_falla():
-    resultado = runner.invoke(app, ["panel"])
-    assert resultado.exit_code == 1
-    assert "fase 7" in resultado.output
+def test_panel_arranca_solo_en_127_0_0_1(monkeypatch, carpeta_datos):
+    import uvicorn
+
+    llamadas = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app_web, **opciones: llamadas.update(opciones))
+    resultado = runner.invoke(app, ["panel", "--no-abrir", "--puerto", "8799"])
+    assert resultado.exit_code == 0, resultado.output
+    assert llamadas["host"] == "127.0.0.1" and llamadas["port"] == 8799
+    assert "http://127.0.0.1:8799/?t=" in resultado.output
+
+
+def test_panel_no_abre_el_navegador_si_el_servidor_falla(monkeypatch, carpeta_datos):
+    import threading
+    import uvicorn
+
+    temporizadores = []
+    original = threading.Timer
+
+    def timer(*args, **kwargs):
+        t = original(*args, **kwargs)
+        temporizadores.append(t)
+        return t
+
+    def falla(*_a, **_k):
+        raise SystemExit(1)
+
+    monkeypatch.setattr(threading, "Timer", timer)
+    monkeypatch.setattr(uvicorn, "run", falla)
+    runner.invoke(app, ["panel", "--puerto", "8798"])
+    assert temporizadores and temporizadores[0].finished.is_set()  # cancelado

@@ -2,9 +2,9 @@
 
 ## Estado actual
 
-- **Hecho:** fases 0 a 6. Las fases 5 y 6 están probadas solo con datos simulados: la primera verificación real (con créditos) la lanza el usuario.
+- **Hecho:** fases 0 a 7: el plan de PROMPT_INICIO está completo. Las fases 5 a 7 están probadas solo con datos simulados (el panel también se ha abierto sobre el lote real prueba-fase2): la primera verificación real (con créditos) la lanza el usuario.
 - **Fase 4:** Prueba real de la fase 4 sobre las 5 webs (22 peticiones): 16 páginas internas útiles, 0 personas (estas inmobiliarias no publican nombres con cargo, solo nombres de pila sueltos), 4 emails genéricos de la propia empresa y 2 razones sociales (una con CIF). En una web, contacto, aviso legal y privacidad devolvían la portada.
-- **Siguiente:** fase 7, panel.
+- **Siguiente:** primera verificación real del usuario y revisar los resultados en el panel.
 
 ## Decisiones tomadas
 
@@ -63,7 +63,18 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **No repetir contactos:** la tabla `exportaciones` guarda cada email exportado; ni ese email ni otro de la misma persona vuelven a salir (`--repetir` para forzarlo). El `smartlead.csv` anterior se renombra con su fecha, nunca se pisa.
 - **`radar olvidar`:** borra persona, emails y señales de contacto de su empresa, las páginas en caché que la nombran, y la quita de los CSV ya exportados (su nombre solo en las filas de su empresa, para no tocar a un homónimo). El email queda en exclusiones.
 - **`radar todo`:** perfil → señales → decisores → señales (para `HIRING_ROLE`) → verificar → exportar. Pide `--max-creditos` y confirma antes de verificar, como `radar verificar`.
+- **Dependencia `uvicorn`** (aprobada por el usuario): sirve el panel. Anotada en docs/04. No se añade `python-multipart`: los formularios se leen a mano e importar exclusiones es pegar el CSV en un cuadro de texto.
+- **Seguridad del panel:** solo `127.0.0.1`; cabecera Host comprobada (contra DNS rebinding); token nuevo en cada arranque que la primera visita cambia por una cookie HttpOnly y SameSite=Strict; los formularios solo se aceptan si el origen es exactamente el panel (host y puerto); enlaces de las webs solo si son http(s); sin caché ni iframes.
+- **URLs del panel con el id del lote**, no con el nombre (un nombre de lote puede llevar `/`).
+- **Grupo en el panel:** la tabla del lote y la ficha calculan el grupo al abrirlas con la ficha del cliente, sin guardarlo, para que una revisión o exclusión nueva se vea al momento. La página de lotes muestra la última puntuación guardada (`radar puntuar` o exportar).
+- **Revisiones manuales:** sí/no y una nota; campos `redes_abandonadas`, `anuncios_activos`, `apertura_reciente` y los `revision_manual:` de la ficha. Autor `panel`. Cuenta la última de cada campo.
 - **Huellas de webs aparcadas** (dominio en venta, página por defecto del hosting): en `src/radar/datos/paginas_aparcadas.yaml`.
+
+## Fase 7 · Panel
+- **Añadido:** `radar panel [--puerto 8765] [--no-abrir]`: FastAPI + Jinja2 en 127.0.0.1 con token, diseño en blanco, negro y grises (`src/radar/panel/`).
+- **Añadido:** las 6 pantallas de docs/04: lotes con su avance; empresas del lote con filtros por grupo, señal, estado del email y municipio; ficha de empresa con cada señal, persona y email con su evidencia, origen y fecha, historial y revisión manual; exclusiones (buscar, añadir, importar pegando el CSV, y excluir dominio o email desde la ficha); créditos por verificador, lote y mes; exportar con descarga de los CSV.
+- **Modificado:** `radar estado` y el panel comparten el cálculo del avance (`avance_lote`). `exclusiones.importar_csv` admite un origen. `cargar_empresas` puede cargar solo algunas empresas.
+- **Corregido tras code-review:** una web servida en 127.0.0.1 con otro puerto podía enviar formularios al panel; la ficha de una empresa cargaba el lote entero; un formulario enorme se leía entero antes de rechazarlo; exportar bloqueaba el panel; `?lote=` no numérico daba un error en JSON; el navegador se abría aunque el servidor no arrancara.
 
 ## Fase 6 · Puntuación y exportación
 - **Añadido:** ficha de cliente validada con pydantic (`src/radar/ficha.py`) y `clientes/mafix.yaml` reescrita con los grupos explicados.

@@ -11,7 +11,7 @@
 | Base de datos | SQLite con `sqlite3` de la librería estándar | Un solo archivo, sin servidor |
 | Configuración | `pydantic` + `PyYAML` | Validar la ficha del cliente y dar errores claros |
 | Línea de comandos | `typer` | Comandos y ayuda en pocas líneas |
-| Panel | `FastAPI` + plantillas `Jinja2` + HTML/CSS sin compilación | Sin Node ni paso de build |
+| Panel | `FastAPI` + plantillas `Jinja2` + HTML/CSS sin compilación, servido con `uvicorn` | Sin Node ni paso de build |
 | Pruebas | `pytest` + `respx` para simular HTTP | Pruebas sin internet |
 | Entorno | `uv` o `venv` + `pip`, con `pyproject.toml` | Instalación reproducible |
 

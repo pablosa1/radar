@@ -62,8 +62,9 @@ class ResumenExclusiones:
     invalidas: list[str] = field(default_factory=list)
 
 
-def importar_csv(con: sqlite3.Connection, ruta: Path) -> ResumenExclusiones:
-    """Importa un CSV con columnas tipo, valor y (opcional) motivo. Las filas inválidas se informan, no paran."""
+def importar_csv(con: sqlite3.Connection, ruta: Path, origen: str | None = None) -> ResumenExclusiones:
+    """Importa un CSV con columnas tipo, valor y (opcional) motivo. Las filas inválidas se informan, no paran.
+    `origen` queda anotado en cada exclusión (por defecto, el nombre del archivo)."""
     lectura = leer_csv(ruta)
     claves = {clave_columna(c): c for c in lectura.columnas}
     faltan = [c for c in ("tipo", "valor") if c not in claves]
@@ -86,7 +87,7 @@ def importar_csv(con: sqlite3.Connection, ruta: Path) -> ResumenExclusiones:
         for tipo, valor, motivo in filas_validas:
             cursor = con.execute(
                 "INSERT OR IGNORE INTO exclusiones (tipo, valor, motivo, origen, creada_en) VALUES (?, ?, ?, ?, ?)",
-                (tipo, valor, motivo, ruta.name, ahora()),
+                (tipo, valor, motivo, origen or ruta.name, ahora()),
             )
             if cursor.rowcount == 1:
                 resumen.nuevas += 1

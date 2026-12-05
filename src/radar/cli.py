@@ -1,8 +1,4 @@
-"""Comandos de Radar.
-
-Los comandos que aún no existen están registrados para que `radar --help`
-muestre el plan completo; al ejecutarlos avisan de en qué fase llegarán.
-"""
+"""Comandos de Radar (docs/04_arquitectura.md, "Comandos")."""
 
 from pathlib import Path
 
@@ -25,11 +21,6 @@ app.add_typer(exclusiones_app, name="exclusiones")
 def _fallar(error: ErrorRadar) -> None:
     typer.echo(f"Error: {error}", err=True)
     raise typer.Exit(code=2)
-
-
-def _pendiente(fase: int) -> None:
-    typer.echo(f"Todavía no está implementado (llega en la fase {fase}).", err=True)
-    raise typer.Exit(code=1)
 
 
 def _ver_version(valor: bool) -> None:
@@ -468,7 +459,44 @@ def olvidar(
     typer.echo("Recuerda: si el contacto ya se subió a Smartlead u otra herramienta, bórralo también allí.")
 
 
+def _puerto_libre(puerto: int) -> bool:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", puerto))
+        except OSError:
+            return False
+    return True
+
+
 @app.command()
-def panel() -> None:
-    """Abre el panel local en 127.0.0.1."""
-    _pendiente(7)
+def panel(
+    puerto: int = typer.Option(8765, "--puerto", min=1024, max=65535, help="Puerto en 127.0.0.1."),
+    abrir: bool = typer.Option(True, "--abrir/--no-abrir", help="Abrir el navegador al arrancar."),
+) -> None:
+    """Abre el panel local en 127.0.0.1 (Ctrl+C para cerrarlo)."""
+    import secrets
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from radar.panel.app import crear_app
+
+    conectar(ruta_bd()).close()  # crea la base o aplica migraciones antes de servir
+    if not _puerto_libre(puerto):
+        _fallar(ErrorRadar(f"El puerto {puerto} está ocupado (¿ya hay un panel abierto?). Prueba con --puerto 8766."))
+    token = secrets.token_urlsafe(24)
+    url = f"http://127.0.0.1:{puerto}/?t={token}"
+    typer.echo(f"Panel en {url}")
+    typer.echo("Solo se puede abrir desde este equipo y con esta dirección (lleva un token nuevo en cada arranque).")
+    typer.echo("Ctrl+C para cerrarlo.")
+    temporizador = threading.Timer(1.0, webbrowser.open, (url,))
+    temporizador.daemon = True
+    if abrir:
+        temporizador.start()
+    try:
+        uvicorn.run(crear_app(token), host="127.0.0.1", port=puerto, log_level="warning")
+    finally:
+        temporizador.cancel()  # si el servidor no llega a arrancar, no se abre el navegador

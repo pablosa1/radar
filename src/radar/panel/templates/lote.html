@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block titulo %}{{ t.lote.nombre }}{% endblock %}
+{% block contenido %}
+<h1>{{ t.lote.nombre }}</h1>
+<p class="sub">Cliente {{ t.lote.cliente }} · {{ t.total }} empresas ·
+{% set partes = [] %}{% for g in ['A', 'B', 'C', 'descartada', 'sin ficha'] %}{% if t.grupos.get(g) %}{% set _ = partes.append(g ~ ' ' ~ t.grupos[g]) %}{% endif %}{% endfor %}{{ partes|join(' · ') }}
+<br>El grupo se calcula ahora con la ficha del cliente: ya cuenta las revisiones y exclusiones nuevas.</p>
+{% if not t.ficha %}<div class="aviso error">El cliente {{ t.lote.cliente }} no tiene ficha en <code>clientes/</code>: no se pueden calcular grupos.</div>{% endif %}
+<form class="filtros" method="get">
+  <div><label for="grupo">Grupo</label>
+    <select id="grupo" name="grupo"><option value="">Todos</option>
+    {% for g in grupos %}<option value="{{ g }}" {{ 'selected' if filtro.grupo == g }}>{{ g }}</option>{% endfor %}</select></div>
+  <div><label for="senal">Señal</label>
+    <select id="senal" name="senal"><option value="">Cualquiera</option>
+    {% for id, nombre in t.senales %}<option value="{{ id }}" {{ 'selected' if filtro.senal == id }}>{{ nombre }}</option>{% endfor %}</select></div>
+  <div><label for="email">Estado del email</label>
+    <select id="email" name="email"><option value="">Cualquiera</option>
+    {% for e in estados %}<option value="{{ e }}" {{ 'selected' if filtro.email == e }}>{{ e.replace('_', ' ') }}</option>{% endfor %}</select></div>
+  <div><label for="municipio">Municipio</label>
+    <select id="municipio" name="municipio"><option value="">Todos</option>
+    {% for m in t.municipios %}<option value="{{ m }}" {{ 'selected' if filtro.municipio == m }}>{{ m }}</option>{% endfor %}</select></div>
+  <div><button type="submit">Filtrar</button> <a href="/lotes/{{ t.lote.id }}">Quitar filtros</a></div>
+</form>
+<p class="pequeno">{{ t.filas|length }} de {{ t.total }} empresas.</p>
+<table>
+<thead><tr><th>Empresa</th><th>Grupo</th><th>Señales clave</th><th>Persona</th><th>Email</th><th>Estado</th></tr></thead>
+<tbody>
+{% for f in t.filas %}
+<tr>
+  <td><a href="/empresas/{{ f.id }}?lote={{ t.lote.id }}"><strong>{{ f.nombre or f.dominio or '(sin nombre)' }}</strong></a>
+    <div class="pequeno">{{ f.dominio or 'sin web' }}{% if f.municipio %} · {{ f.municipio }}{% endif %}</div></td>
+  <td class="col-grupo"><span class="grupo grupo-{{ f.grupo.split()[0] }}">{{ f.grupo }}</span><div class="motivo">{{ f.motivo }}</div></td>
+  <td>{% for c in f.claves %}<span class="etiqueta clave">{{ c }}</span>{% endfor %}{% for c in f.apoyo %}<span class="etiqueta">{{ c }}</span>{% endfor %}</td>
+  <td>{{ f.persona }}{% if f.cargo %}<div class="pequeno">{{ f.cargo }}</div>{% endif %}</td>
+  <td>{{ f.email }}</td>
+  <td class="estado-{{ f.estado }}">{{ f.estado.replace('_', ' ') }}</td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="apagado">Ninguna empresa cumple los filtros.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}

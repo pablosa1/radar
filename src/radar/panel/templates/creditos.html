@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Créditos{% endblock %}
+{% block contenido %}
+<h1>Créditos</h1>
+<p class="sub">{{ '%g' % c.total }} créditos gastados en total. Cada verificación queda anotada con su verificador y su lote.</p>
+<h2>Por verificador</h2>
+<table>
+<thead><tr><th>Verificador</th><th class="num">Verificaciones</th><th class="num">Créditos</th><th>Desde</th><th>Hasta</th></tr></thead>
+<tbody>{% for f in c.por_verificador %}
+<tr><td>{{ f.verificador }}</td><td class="num">{{ f.llamadas }}</td><td class="num">{{ '%g' % f.creditos }}</td><td class="pequeno">{{ f.desde }}</td><td class="pequeno">{{ f.hasta }}</td></tr>
+{% else %}<tr><td colspan="5" class="apagado">Todavía no se ha gastado ningún crédito.</td></tr>{% endfor %}</tbody>
+</table>
+<h2>Por lote</h2>
+<table>
+<thead><tr><th>Lote</th><th>Verificador</th><th class="num">Verificaciones</th><th class="num">Créditos</th></tr></thead>
+<tbody>{% for f in c.por_lote %}
+<tr><td>{{ f.lote }}</td><td>{{ f.verificador }}</td><td class="num">{{ f.llamadas }}</td><td class="num">{{ '%g' % f.creditos }}</td></tr>
+{% else %}<tr><td colspan="4" class="apagado">—</td></tr>{% endfor %}</tbody>
+</table>
+<h2>Por mes</h2>
+<table>
+<thead><tr><th>Mes (UTC)</th><th>Verificador</th><th class="num">Créditos</th></tr></thead>
+<tbody>{% for f in c.por_mes %}
+<tr><td>{{ f.mes }}</td><td>{{ f.verificador }}</td><td class="num">{{ '%g' % f.creditos }}</td></tr>
+{% else %}<tr><td colspan="3" class="apagado">—</td></tr>{% endfor %}</tbody>
+</table>
+{% endblock %}

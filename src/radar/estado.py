@@ -28,11 +28,8 @@ def listar_lotes(con: sqlite3.Connection) -> list[str]:
     return lineas
 
 
-def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
-    lote = con.execute("SELECT * FROM lotes WHERE nombre = ?", (nombre,)).fetchone()
-    if lote is None:
-        raise ErrorRadar(f"No existe el lote '{nombre}'")
-    lote_id = lote["id"]
+def avance_lote(con: sqlite3.Connection, lote_id: int) -> dict:
+    """Cifras de cada fase de un lote (las usan `radar estado` y el panel)."""
 
     def contar(sql: str) -> int:
         return con.execute(sql, (lote_id,)).fetchone()[0]
@@ -80,6 +77,24 @@ def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
         ).fetchall()
     )
     exportados = contar("SELECT COUNT(*) FROM exportaciones WHERE lote_id = ?")
+    return {
+        "total": total, "sin_web": sin_web, "con_web": con_web, "excluidas": len(excluidas),
+        "a_procesar": a_procesar, "perfil_hecho": perfil_hecho, "por_estado": por_estado,
+        "desglose_perfil": desglose_perfil, "con_senales": con_senales, "personas": personas, "emails": emails,
+        "verificados": verificados, "creditos": creditos, "grupos": grupos, "exportados": exportados,
+    }
+
+
+def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
+    lote = con.execute("SELECT * FROM lotes WHERE nombre = ?", (nombre,)).fetchone()
+    if lote is None:
+        raise ErrorRadar(f"No existe el lote '{nombre}'")
+    lote_id = lote["id"]
+    a = avance_lote(con, lote_id)
+    total, sin_web, con_web, a_procesar = a["total"], a["sin_web"], a["con_web"], a["a_procesar"]
+    perfil_hecho, desglose_perfil, con_senales = a["perfil_hecho"], a["desglose_perfil"], a["con_senales"]
+    personas, emails, verificados, creditos = a["personas"], a["emails"], a["verificados"], a["creditos"]
+    grupos, exportados = a["grupos"], a["exportados"]
 
     lineas = [
         f"Lote {lote['nombre']} · cliente {lote['cliente']} · creado {hora_local(lote['creado_en'])}"
@@ -101,7 +116,7 @@ def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
 
     lineas += [
         f"Empresas en el lote: {total}  (con web {con_web} · sin web {sin_web})",
-        f"Excluidas:           {len(excluidas)}",
+        f"Excluidas:           {a['excluidas']}",
         f"Para procesar:       {a_procesar}",
         "",
         f"Perfil:      {perfil_hecho} / {a_procesar}" + (f"  ({desglose_perfil})" if desglose_perfil else ""),

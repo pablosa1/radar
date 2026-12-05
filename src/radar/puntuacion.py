@@ -90,13 +90,18 @@ def _nombres_senales() -> dict[str, str]:
     return {k: d.nombre for k, d in catalogo().items()}
 
 
-def cargar_empresas(con: sqlite3.Connection, lote_id: int) -> list[Empresa]:
+def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None = None) -> list[Empresa]:
+    """Empresas del lote con sus señales, revisiones, personas y emails (solo las de `ids`, si se da)."""
     nombres = _nombres_senales()
     excluidas = set(empresas_excluidas(con, lote_id))
     empresas: dict[int, Empresa] = {}
+    filtro, parametros = "", [lote_id]
+    if ids is not None:
+        filtro = f" AND e.id IN ({','.join('?' * len(ids))})" if ids else " AND 0"
+        parametros += list(ids)
     for f in con.execute(
             "SELECT e.* FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id WHERE le.lote_id = ?"
-            " ORDER BY e.id", (lote_id,)):
+            + filtro + " ORDER BY e.id", parametros):
         empresas[f["id"]] = Empresa(f["id"], dict(f), f["id"] in excluidas)
     if not empresas:
         return []
@@ -126,7 +131,7 @@ def _revision(empresa: Empresa, senal: str) -> Senal | None:
     return Senal(senal, f"revisión manual: {campo.replace('_', ' ')}", True, nota or "revisión manual", None, "alta")
 
 
-def _senal(empresa: Empresa, id_senal: str) -> Senal | None:
+def senal_presente(empresa: Empresa, id_senal: str) -> Senal | None:
     if id_senal.startswith(PREFIJO_REVISION):
         return _revision(empresa, id_senal)
     s = empresa.senales.get(id_senal)
@@ -163,7 +168,7 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
     if _fuera(fila.get("sector"), ficha.get("sectores") or []):
         return descartada(f"fuera de sector: {fila['sector']}")
     for id_senal in ficha.get("descartar_si") or []:
-        s = _senal(empresa, id_senal)
+        s = senal_presente(empresa, id_senal)
         if s is not None:
             return descartada(f"{s.nombre}" + (f" ({s.evidencia})" if s.evidencia else ""))
     bajas: list[str] = []
@@ -177,9 +182,9 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
             return False
         return True
 
-    claves = [s for s in (_senal(empresa, k) for k in ficha.get("senales_clave") or []) if cuenta(s)]
+    claves = [s for s in (senal_presente(empresa, k) for k in ficha.get("senales_clave") or []) if cuenta(s)]
     pesos = {k: 1 for k in ficha.get("senales_apoyo") or []} | dict(ficha.get("pesos") or {})
-    encaje = [(s, p) for s, p in ((_senal(empresa, k), p) for k, p in pesos.items() if p) if cuenta(s)]
+    encaje = [(s, p) for s, p in ((senal_presente(empresa, k), p) for k, p in pesos.items() if p) if cuenta(s)]
     puntos_encaje = sum(p for _s, p in encaje)
     detalle_encaje = (f"encaje {puntos_encaje}" + (" (" + ", ".join(
         f"{s.nombre}{'' if p > 0 else f' {p}'}" for s, p in encaje) + ")" if encaje else ""))

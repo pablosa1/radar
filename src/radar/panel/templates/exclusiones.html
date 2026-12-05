@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Exclusiones{% endblock %}
+{% block contenido %}
+<h1>Exclusiones</h1>
+<p class="sub">{{ total }} en la lista. Un dominio excluido cubre sus subdominios y todos sus emails. Se aplica al verificar y al exportar.</p>
+<div class="dos-columnas">
+<div>
+<h2>Añadir</h2>
+<form method="post" action="/exclusiones" class="fila-formulario">
+  <div><label for="tipo">Tipo</label><select id="tipo" name="tipo">{% for t in tipos %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></div>
+  <div><label for="valor">Dominio o email</label><input type="text" id="valor" name="valor" required></div>
+  <div><label for="motivo">Motivo</label><input type="text" id="motivo" name="motivo"></div>
+  <div><button type="submit">Añadir</button></div>
+</form>
+</div>
+<div>
+<h2>Importar</h2>
+<form method="post" action="/exclusiones/importar">
+  <label for="csv">Pega un CSV con las columnas <code>tipo</code>, <code>valor</code> y <code>motivo</code> (coma o punto y coma).</label>
+  <textarea id="csv" name="csv" placeholder="tipo;valor;motivo&#10;dominio;ejemplo.es;cliente actual&#10;email;ana@ejemplo.es;pidió baja"></textarea>
+  <p><button type="submit">Importar</button></p>
+</form>
+</div>
+</div>
+<h2>Lista</h2>
+<form method="get" class="fila-formulario">
+  <div><label for="buscar">Buscar</label><input type="text" id="buscar" name="buscar" value="{{ buscar }}"></div>
+  <div><button type="submit" class="secundario">Buscar</button></div>
+</form>
+<table>
+<thead><tr><th>Tipo</th><th>Valor</th><th>Motivo</th><th>Origen</th><th>Fecha</th></tr></thead>
+<tbody>{% for x in filas %}
+<tr><td>{{ x.tipo }}</td><td>{{ x.valor }}</td><td>{{ x.motivo or '' }}</td><td>{{ x.origen or '' }}</td><td class="pequeno">{{ x.fecha }}</td></tr>
+{% else %}<tr><td colspan="5" class="apagado">{{ 'Nada coincide con la búsqueda.' if buscar else 'La lista está vacía.' }}</td></tr>{% endfor %}</tbody>
+</table>
+{% if filas|length == 200 %}<p class="pequeno">Se muestran las 200 más recientes; usa la búsqueda.</p>{% endif %}
+{% endblock %}
