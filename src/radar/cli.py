@@ -36,6 +36,12 @@ def principal(
     ),
 ) -> None:
     """Radar: señales, decisores y emails verificados a partir de un CSV de webs."""
+    import sys
+
+    # Con la salida redirigida, Windows escribe en cp1252: un carácter que no cabe (→) no debe tumbar el comando.
+    for flujo in (sys.stdout, sys.stderr):
+        if hasattr(flujo, "reconfigure"):
+            flujo.reconfigure(errors="replace")
     cargar_env()
 
 

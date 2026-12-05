@@ -72,6 +72,8 @@ Se calculan en la fase de decisores. Detalle en [03_decisores_y_emails.md](03_de
 | id | Qué indica | Cómo se detecta | Valor |
 | --- | --- | --- | --- |
 | `ES_COMPETIDOR` | La empresa es competencia del cliente | Palabras de la ficha en el título, la descripción y los encabezados. Para Mafix: "agencia de marketing", "social media", "community manager", "marketing digital", "agencia de publicidad" | sí/no + palabra encontrada |
+| `SECTOR_OBJETIVO` | Es de un sector que el cliente quiere (alto ticket para Mafix) | Palabras de `sectores_objetivo` de la ficha en el título, la descripción y los encabezados. Al puntuar también cuenta la columna `sector` del CSV | nombre del sector o no |
+| `SECTOR_DESCARTADO` | Es de un sector que el cliente no quiere (hostelería para Mafix) | Igual, con `sectores_descartados`. Descarta solo si no es también un sector objetivo | nombre del sector o no |
 
 ## Señales de Sellbird que no se incluyen
 

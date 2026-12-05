@@ -27,7 +27,7 @@ from radar.errores import ErrorRadar
 from radar.puntuacion import EmailEmpresa, Puntuacion, puntuar, utilizables
 
 COLUMNAS_SMARTLEAD = ["email", "first_name", "last_name", "company_name", "website", "cargo", "grupo",
-                      "senal_principal", "evidencia", "municipio"]
+                      "senal_principal", "evidencia", "municipio", "servicio", "oferta_entrada", "sector"]
 PERSONAS_EN_COMPLETO = 2
 
 
@@ -149,6 +149,9 @@ def _filas_smartlead(con, resultados: list[Puntuacion], ficha: dict, repetir: bo
                 "senal_principal": principal.nombre if principal else "",
                 "evidencia": _texto_seguro(principal.evidencia) if principal else "",
                 "municipio": _texto_seguro(e.fila.get("municipio")),
+                "servicio": r.servicio,
+                "oferta_entrada": r.oferta_entrada,
+                "sector": r.sector,
             }, m.id))
     return filas
 
@@ -164,9 +167,10 @@ def _columnas_extra(resultados: list[Puntuacion]) -> list[str]:
 
 def _base(r: Puntuacion, extra: list[str]) -> dict:
     f = r.empresa.fila
-    datos = {"dominio": f["dominio"] or "", "nombre": f["nombre"], "municipio": f["municipio"], "sector": f["sector"],
-             "telefono": f["telefono"], "fuente": f["fuente"], "estado_web": f["estado_perfil"] or "pendiente",
-             "grupo": r.grupo, "motivo": r.motivo}
+    datos = {"dominio": f["dominio"] or "", "nombre": f["nombre"], "municipio": f["municipio"],
+             "provincia": r.provincia or f.get("provincia") or "", "codigo_postal": f.get("codigo_postal"),
+             "sector": f["sector"], "empleados": f.get("empleados"), "telefono": f["telefono"], "fuente": f["fuente"],
+             "estado_web": f["estado_perfil"] or "pendiente", "grupo": r.grupo, "motivo": r.motivo}
     otras = json.loads(f.get("extra_json") or "{}")
     datos.update({f"csv_{k}": otras.get(k) for k in extra})
     return datos
@@ -176,8 +180,8 @@ def _filas_completo(resultados: list[Puntuacion], extra: list[str]) -> tuple[lis
     from radar.senales.catalogo import catalogo
 
     senales = catalogo()
-    columnas = ["dominio", "nombre", "municipio", "sector", "telefono", "fuente", "estado_web", "grupo", "motivo",
-                "puntos"]
+    columnas = ["dominio", "nombre", "municipio", "provincia", "codigo_postal", "sector", "empleados", "telefono",
+                "fuente", "estado_web", "grupo", "motivo", "puntos", "servicio", "oferta_entrada"]
     for i in range(1, PERSONAS_EN_COMPLETO + 1):
         columnas += [f"persona{i}", f"cargo{i}", f"email{i}", f"estado_email{i}"]
     columnas += ["email_generico", "estado_email_generico"]
@@ -185,7 +189,8 @@ def _filas_completo(resultados: list[Puntuacion], extra: list[str]) -> tuple[lis
     filas = []
     for r in resultados:
         e = r.empresa
-        fila = _base(r, extra) | {"puntos": r.puntos if r.grupo != "descartada" else ""}
+        fila = _base(r, extra) | {"puntos": r.puntos if r.grupo != "descartada" else "", "servicio": r.servicio,
+                                  "oferta_entrada": r.oferta_entrada}
         # Nada de una empresa o un email excluidos: ni nombres ni direcciones.
         if not e.excluida:
             # Quien tiene un email excluido (pidió la baja) no sale, ni su nombre.
@@ -222,7 +227,8 @@ def exportar(con: sqlite3.Connection, lote_id: int, lote: str, ficha: dict, clie
     extra = _columnas_extra(resultados)
     columnas_completo, completo = _filas_completo(resultados, extra)
     descartadas = [r for r in resultados if r.grupo == "descartada"]
-    columnas_descartes = ["dominio", "nombre", "municipio", "sector", "telefono", "fuente", "estado_web", "motivo"]
+    columnas_descartes = ["dominio", "nombre", "municipio", "provincia", "codigo_postal", "sector", "empleados",
+                          "telefono", "fuente", "estado_web", "motivo"]
     columnas_descartes += [f"csv_{k}" for k in extra]
 
     # Primero se calcula todo; solo entonces se aparta el smartlead.csv anterior y se escriben los nuevos.

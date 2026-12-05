@@ -136,7 +136,7 @@ def test_smartlead_solo_lleva_emails_verificados_y_no_excluidos(con, lote, tmp_p
     assert ana["senal_principal"] == META
     assert ana["evidencia"] == "evidencia de RUNNING_META_ADS"
     assert list(filas[0]) == ["email", "first_name", "last_name", "company_name", "website", "cargo", "grupo",
-                              "senal_principal", "evidencia", "municipio"]
+                              "senal_principal", "evidencia", "municipio", "servicio", "oferta_entrada", "sector"]
     assert r.filas_smartlead == 3
     registrados = {f[0] for f in con.execute(
         "SELECT m.email FROM exportaciones x JOIN emails m ON m.id = x.email_id WHERE x.lote_id = ?", (lote,))}

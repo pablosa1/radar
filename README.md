@@ -54,4 +54,6 @@ Las claves de los verificadores van en `.env` (copia `.env.example`). `.env`, `d
 - [x] Qué significa "encaja en el segmento" para el grupo B: encaje por pesos de señales en la ficha (`pesos`, `umbral_b`). Para Mafix lo propuso Claude por delegación del usuario; está explicado en `clientes/mafix.yaml`.
 - [x] Añadir `uvicorn` como dependencia para servir el panel: aprobado y anotado en docs/04.
 - [ ] Revisión del abogado: base legal para guardar nombre, cargo y email de decisores (RGPD) y uso posterior en email comercial (LSSI).
-- [ ] Señales clave de Mafix, a confirmar en la entrevista con el cliente.
+- [x] Señales clave de Mafix: confirmadas con la entrevista (diciembre de 2026); ver `clientes/mafix.yaml`.
+- [ ] Exclusividad del Departamento de marketing (un negocio por sector y zona): cuando Mafix tenga clientes con exclusividad, añadir sus competidores directos a la lista de exclusión o a la ficha.
+- [ ] Importar en la lista de exclusión los clientes actuales de Mafix (dominios), para no contactarlos.

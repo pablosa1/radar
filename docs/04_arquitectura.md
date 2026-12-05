@@ -78,7 +78,7 @@ Principio, igual que en Sellbird: **cada dato es una fila con su origen y su fec
 lotes(id, nombre, cliente, archivo_origen, creado_en)
 
 empresas(id, dominio UNIQUE, nombre, municipio, sector, telefono, fuente,
-         extra_json, estado_perfil, perfil_en, creado_en)
+         provincia, codigo_postal, empleados, extra_json, estado_perfil, perfil_en, perfil_detalle, creado_en)
 
 lote_empresas(lote_id, empresa_id, fila_original_json,
               PRIMARY KEY(lote_id, empresa_id))
@@ -116,60 +116,60 @@ Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al
 
 ## Ficha del cliente
 
-Un archivo YAML por cliente en `clientes/`. Ejemplo para Mafix (valores provisionales hasta la entrevista):
+Un archivo YAML por cliente en `clientes/`, validado al cargarlo (`src/radar/ficha.py`). La ficha real de
+Mafix, con lo que dijo en la entrevista y por qué, está en `clientes/mafix.yaml`. Resumen de los campos:
 
 ```yaml
 cliente: mafix
-nombre: Mafix Studios
-oferta: Gestión de redes sociales y Meta Ads por cuota mensual, con contenido (fotos y reels)
-
-senales_clave:            # cualquiera de estas → grupo A
-  - RUNNING_META_ADS
-  - RUNNING_GOOGLE_ADS
-  - HIRING_ROLE
-  - revision_manual:redes_abandonadas
-
-senales_apoyo:            # se muestran y se exportan, no cambian el grupo
-  - SIN_VIDEO
-  - BLOG_STALE
-  - COPYRIGHT_ANTIGUO
-  - SIN_INSTAGRAM
-  - NO_ONLINE_BOOKING
-  - INCUMBENT_AGENCY
-
-descartar_si:
-  - ES_COMPETIDOR
-  - NO_WEBSITE
-
-palabras_competidor: [agencia de marketing, marketing digital, social media, community manager, agencia de publicidad]
-palabras_vacante:    [community manager, marketing, redes sociales, social media, contenido, fotógrafo, diseñador]
-
-cargos_preferidos:        # orden de prioridad
-  - [propietario, propietaria, dueño, dueña, fundador, fundadora, socio, socia, gerente, ceo, director general, directora general]
-  - [marketing, comunicación, redes sociales]
-  - [chef ejecutivo, director de sala, directora de sala, director de operaciones]
-
+oferta: ...
+servicios:                       # lo que vende, cada uno con su zona y su oferta de entrada
+  - nombre: Sistema de captación
+    provincias: []               # vacío = toda España (Meta Ads en remoto)
+    solo_sectores_objetivo: true
+    senales: [RUNNING_META_ADS, RUNNING_GOOGLE_ADS]   # por qué le encaja
+    oferta_entrada: "Calculadora de resultados en 20 minutos"
+  - nombre: Sistema de contenido
+    provincias: [Murcia, Alicante, Almería, Valencia, Albacete]   # grabación presencial
+    senales: [SIN_VIDEO, SIN_INSTAGRAM]
+    oferta_entrada: "Auditoría gratis de redes con el planning del próximo mes"
+senales_clave: [RUNNING_META_ADS, RUNNING_GOOGLE_ADS, HIRING_ROLE, revision_manual:redes_abandonadas]
+requisitos_a: [SECTOR_OBJETIVO]  # además de una señal clave, para el grupo A
+senales_apoyo: [SIN_VIDEO, BLOG_STALE, SIN_INSTAGRAM]
+pesos: {SECTOR_OBJETIVO: 3, LIKELY_OWNER: 2, SIN_INSTAGRAM: 2, INCUMBENT_AGENCY: -1}
+umbral_b: 3                      # encaje mínimo para B
+empleados: {min: 5, max: 50}     # si el CSV trae empleados
+descartar_si: [ES_COMPETIDOR, NO_WEBSITE]
+sectores_objetivo: {clínica dental: [clínica dental, dentista], inmobiliaria: [inmobiliaria]}
+sectores_descartados: {hostelería: [restaurante, bar, cafetería]}
+palabras_competidor: [agencia de marketing, marketing digital, social media]
+palabras_vacante: [community manager, marketing, redes sociales]
+cargos_preferidos:               # orden de prioridad
+  - [propietario, dueño, fundador, gerente, director general]
+  - [marketing, comunicación]
 max_personas_por_empresa: 2
 exportar_grupos: [A, B]
 aceptar_arriesgados: false
-municipios: [Murcia]      # vacío = sin filtro
+municipios: []                   # filtro general; mejor la zona de cada servicio
 ```
+
+La provincia sale de la columna `provincia` del CSV, del código postal (`codigo_postal` o `cp`) o del
+municipio (lista parcial en `src/radar/datos/provincias.yaml`). Un dato que falta nunca descarta.
 
 ## Comandos
 
 ```
 radar iniciar                               # crea datos/radar.db y aplica migraciones
-radar importar empresas.csv --cliente mafix --lote murcia-hosteleria-01
+radar importar empresas.csv --cliente mafix --lote murcia-clinicas-01
 radar exclusiones importar exclusiones.csv  # columnas: tipo, valor, motivo
 radar exclusiones anadir dominio ejemplo.es --motivo "pidió baja"
-radar perfil --lote murcia-hosteleria-01
-radar senales --lote murcia-hosteleria-01
-radar decisores --lote murcia-hosteleria-01
-radar verificar --lote murcia-hosteleria-01 --verificador reoon --max-creditos 100
-radar puntuar --lote murcia-hosteleria-01
-radar exportar --lote murcia-hosteleria-01
-radar todo --lote murcia-hosteleria-01 --max-creditos 100   # todas las fases en orden
-radar estado --lote murcia-hosteleria-01                   # resumen de cada fase
+radar perfil --lote murcia-clinicas-01
+radar senales --lote murcia-clinicas-01
+radar decisores --lote murcia-clinicas-01
+radar verificar --lote murcia-clinicas-01 --verificador reoon --max-creditos 100
+radar puntuar --lote murcia-clinicas-01
+radar exportar --lote murcia-clinicas-01
+radar todo --lote murcia-clinicas-01 --max-creditos 100   # todas las fases en orden
+radar estado --lote murcia-clinicas-01                   # resumen de cada fase
 radar olvidar --email persona@ejemplo.es                    # borra a una persona (derecho de supresión)
 radar panel                                                 # abre el panel en 127.0.0.1
 ```

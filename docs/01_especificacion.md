@@ -53,7 +53,7 @@ CSV de empresas
 ### 1. Importar
 
 - Entrada: CSV en UTF-8 o Windows-1252, separado por `,` o `;`, porque Excel en español exporta con `;`. Se detecta solo.
-- Columna obligatoria: `web`. Opcionales y reconocidas: `nombre`, `municipio`, `sector`, `telefono`, `fuente`. Cualquier otra columna se guarda tal cual y vuelve en la exportación.
+- Columna obligatoria: `web`. Opcionales y reconocidas: `nombre`, `municipio`, `sector`, `telefono`, `fuente`, `provincia`, `codigo_postal` (o `cp`) y `empleados`. Conviene traer `sector`, `provincia` o código postal y `empleados`: deciden el servicio y los descartes de la ficha. Cualquier otra columna se guarda tal cual y vuelve en la exportación.
 - Normalización: quitar `http(s)://`, `www.`, rutas y parámetros. `https://www.bar-ejemplo.es/carta?x=1` → `bar-ejemplo.es`.
 - Duplicados: mismo dominio en el mismo lote = una empresa. Mismo dominio ya analizado en otro lote = se reutiliza su perfil si es reciente (caché, por defecto 90 días).
 - Filas sin web o con web inválida: se guardan con estado `sin_web` y aparecen en el CSV de descartes.
@@ -108,7 +108,7 @@ Cada empresa guarda el motivo de su grupo, en texto legible: "A: píxel de Meta 
 
 Tres archivos por lote, en `exportaciones/<lote>/`:
 
-1. **`smartlead.csv`**: solo grupos elegidos (por defecto A y B), una fila por persona. Columnas: `email`, `first_name`, `last_name`, `company_name`, `website`, `cargo`, `grupo`, `senal_principal`, `evidencia`, `municipio`. Los nombres de las columnas propias se mapean en Smartlead al importar.
+1. **`smartlead.csv`**: solo grupos elegidos (por defecto A y B), una fila por persona. Columnas: `email`, `first_name`, `last_name`, `company_name`, `website`, `cargo`, `grupo`, `senal_principal`, `evidencia`, `municipio`, `servicio`, `oferta_entrada`, `sector` (servicio de la ficha que proponer y su oferta de entrada, para personalizar el primer email). Los nombres de las columnas propias se mapean en Smartlead al importar.
 2. **`completo.csv`**: todas las empresas con todas las señales en columnas, personas, emails, estados y motivos.
 3. **`descartes.csv`**: empresas descartadas y por qué.
 

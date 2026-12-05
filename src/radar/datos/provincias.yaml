@@ -1,0 +1,56 @@
+# Provincias de España: código del INE (= dos primeras cifras del código postal), nombre y otros
+# nombres con que puede venir en un CSV. `municipios`: municipios conocidos de cada provincia (lista
+# parcial: la capital y los más grandes de la zona de Mafix; la Región de Murcia completa).
+# Si el CSV trae provincia o código postal, se usa eso antes que el municipio.
+"01": {nombre: Álava, otros: [Araba, Araba/Álava], municipios: [Vitoria, Vitoria-Gasteiz, Gasteiz]}
+"02": {nombre: Albacete, municipios: [Albacete, Hellín, Villarrobledo, Almansa, La Roda, Caudete, Tobarra]}
+"03": {nombre: Alicante, otros: [Alacant, Alicante/Alacant], municipios: [Alicante, Alacant, Elche, Elx, Torrevieja, Orihuela, Benidorm, Alcoy, Alcoi, Elda, Petrer, Villena, San Vicente del Raspeig, Sant Vicent del Raspeig, Santa Pola, Dénia, Jávea, Xàbia, Altea, Calpe, Calp, Pilar de la Horadada, Guardamar del Segura, Crevillent, Crevillente, Novelda, Aspe, Ibi, Almoradí, Callosa de Segura, Rojales, Villajoyosa, La Vila Joiosa, Mutxamel, Sant Joan d'Alacant, El Campello]}
+"04": {nombre: Almería, municipios: [Almería, Roquetas de Mar, El Ejido, Vícar, Níjar, Huércal-Overa, Vera, Mojácar, Garrucha, Cuevas del Almanzora, Pulpí, Adra, Huércal de Almería]}
+"05": {nombre: Ávila, municipios: [Ávila]}
+"06": {nombre: Badajoz, municipios: [Badajoz, Mérida]}
+"07": {nombre: Baleares, otros: [Illes Balears, Islas Baleares, Balears], municipios: [Palma, Palma de Mallorca]}
+"08": {nombre: Barcelona, municipios: [Barcelona]}
+"09": {nombre: Burgos, municipios: [Burgos]}
+"10": {nombre: Cáceres, municipios: [Cáceres]}
+"11": {nombre: Cádiz, municipios: [Cádiz, Jerez de la Frontera]}
+"12": {nombre: Castellón, otros: [Castelló, Castellón/Castelló], municipios: [Castellón de la Plana, Castelló de la Plana]}
+"13": {nombre: Ciudad Real, municipios: [Ciudad Real]}
+"14": {nombre: Córdoba, municipios: [Córdoba]}
+"15": {nombre: A Coruña, otros: [La Coruña, Coruña], municipios: [A Coruña, La Coruña, Santiago de Compostela]}
+"16": {nombre: Cuenca, municipios: [Cuenca]}
+"17": {nombre: Girona, otros: [Gerona], municipios: [Girona, Gerona]}
+"18": {nombre: Granada, municipios: [Granada]}
+"19": {nombre: Guadalajara, municipios: [Guadalajara]}
+"20": {nombre: Gipuzkoa, otros: [Guipúzcoa], municipios: [San Sebastián, Donostia, Donostia-San Sebastián]}
+"21": {nombre: Huelva, municipios: [Huelva]}
+"22": {nombre: Huesca, municipios: [Huesca]}
+"23": {nombre: Jaén, municipios: [Jaén]}
+"24": {nombre: León, municipios: [León]}
+"25": {nombre: Lleida, otros: [Lérida], municipios: [Lleida, Lérida]}
+"26": {nombre: La Rioja, otros: [Rioja], municipios: [Logroño]}
+"27": {nombre: Lugo, municipios: [Lugo]}
+"28": {nombre: Madrid, otros: [Comunidad de Madrid], municipios: [Madrid]}
+"29": {nombre: Málaga, municipios: [Málaga, Marbella]}
+"30": {nombre: Murcia, otros: [Región de Murcia], municipios: [Abanilla, Abarán, Águilas, Albudeite, Alcantarilla, Los Alcázares, Aledo, Alguazas, Alhama de Murcia, Archena, Beniel, Blanca, Bullas, Calasparra, Campos del Río, Caravaca de la Cruz, Cartagena, Cehegín, Ceutí, Cieza, Fortuna, Fuente Álamo de Murcia, Fuente Álamo, Jumilla, Librilla, Lorca, Lorquí, Mazarrón, Molina de Segura, Moratalla, Mula, Murcia, Ojós, Pliego, Puerto Lumbreras, Ricote, San Javier, San Pedro del Pinatar, Santomera, Torre-Pacheco, Torre Pacheco, Las Torres de Cotillas, Totana, Ulea, La Unión, Villanueva del Río Segura, Yecla]}
+"31": {nombre: Navarra, otros: [Nafarroa, Comunidad Foral de Navarra], municipios: [Pamplona, Iruña]}
+"32": {nombre: Ourense, otros: [Orense], municipios: [Ourense, Orense]}
+"33": {nombre: Asturias, otros: [Principado de Asturias], municipios: [Oviedo, Gijón]}
+"34": {nombre: Palencia, municipios: [Palencia]}
+"35": {nombre: Las Palmas, municipios: [Las Palmas de Gran Canaria]}
+"36": {nombre: Pontevedra, municipios: [Pontevedra, Vigo]}
+"37": {nombre: Salamanca, municipios: [Salamanca]}
+"38": {nombre: Santa Cruz de Tenerife, otros: [Tenerife], municipios: [Santa Cruz de Tenerife]}
+"39": {nombre: Cantabria, municipios: [Santander]}
+"40": {nombre: Segovia, municipios: [Segovia]}
+"41": {nombre: Sevilla, municipios: [Sevilla]}
+"42": {nombre: Soria, municipios: [Soria]}
+"43": {nombre: Tarragona, municipios: [Tarragona]}
+"44": {nombre: Teruel, municipios: [Teruel]}
+"45": {nombre: Toledo, municipios: [Toledo]}
+"46": {nombre: Valencia, otros: [València, Valencia/València], municipios: [Valencia, València, Gandia, Gandía, Torrent, Paterna, Sagunto, Sagunt, Mislata, Burjassot, Burjasot, Ontinyent, Xàtiva, Játiva, Alzira, Cullera, Requena, Manises, Aldaia, Quart de Poblet, Oliva, Sueca, Catarroja, Paiporta, Alboraya, Alboraia]}
+"47": {nombre: Valladolid, municipios: [Valladolid]}
+"48": {nombre: Bizkaia, otros: [Vizcaya], municipios: [Bilbao]}
+"49": {nombre: Zamora, municipios: [Zamora]}
+"50": {nombre: Zaragoza, municipios: [Zaragoza]}
+"51": {nombre: Ceuta, municipios: [Ceuta]}
+"52": {nombre: Melilla, municipios: [Melilla]}

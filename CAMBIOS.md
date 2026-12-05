@@ -4,7 +4,8 @@
 
 - **Hecho:** fases 0 a 7: el plan de PROMPT_INICIO está completo. Las fases 5 a 7 están probadas solo con datos simulados (el panel también se ha abierto sobre el lote real prueba-fase2): la primera verificación real (con créditos) la lanza el usuario.
 - **Fase 4:** Prueba real de la fase 4 sobre las 5 webs (22 peticiones): 16 páginas internas útiles, 0 personas (estas inmobiliarias no publican nombres con cargo, solo nombres de pila sueltos), 4 emails genéricos de la propia empresa y 2 razones sociales (una con CIF). En una web, contacto, aviso legal y privacidad devolvían la portada.
-- **Siguiente:** primera verificación real del usuario y revisar los resultados en el panel.
+- **Ficha de Mafix con la entrevista** (2026-12-05): servicios con zona, sectores objetivo y descartados, empleados y oferta de entrada.
+- **Siguiente:** repetir `radar senales` en los lotes (para las señales de sector), la primera verificación real del usuario y revisar los resultados en el panel.
 
 ## Decisiones tomadas
 
@@ -56,8 +57,11 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Saldo:** antes de confirmar se consulta el saldo del proveedor (consulta gratuita) y se muestra.
 - **Señal `EMAIL_STATUS`:** el mejor estado de los emails de la empresa (a igualdad, el de persona). La evidencia dice si es de persona o genérico y qué verificador, nunca la dirección.
 - **Fixtures de decisores inventadas:** como en la fase 3, las páginas de equipo y avisos legales reales llevan datos personales.
-- **Grupos para Mafix** (el usuario delegó el diseño; Mafix vende gestión de redes y Meta Ads por cuota, con contenido de foto y reels): señales clave = ya anuncia en Meta o Google, busca perfil de marketing o redes, o revisión manual `redes_abandonadas`. Encaje con pesos: sin Instagram 3, sin vídeo 2; blog parado, copyright antiguo, vacantes, WhatsApp, sin reservas online y propietario visible 1; agencia actual -2. B desde 2 puntos (`umbral_b`). Solo `municipios: [Murcia]`; sin filtro de sector.
-- **Ficha validada** (`src/radar/ficha.py`): campos desconocidos o IDs de señal que no existen dan error al cargarla. Campos nuevos respecto a docs/04: `pesos`, `umbral_b` y `sectores`. `revision_manual:<campo>` vale como señal clave o de apoyo (no en `descartar_si`).
+- **Grupos para Mafix** (rehechos con la entrevista; razonados en `clientes/mafix.yaml`): A = email de persona verificado + sector objetivo (alto ticket) + una señal clave (anuncia en Meta o Google, busca perfil de marketing o redes abandonadas). B desde 3 puntos de encaje: sector objetivo 3, dueño visible 2, sin Instagram 2, sin vídeo 2, otras 1, agencia actual -1 (su mejor cliente venía de una agencia con la que no estaba contento: no descarta). Descartadas: hostelería (salvo hoteles, fincas y salones de celebraciones, bodegas y grupos de restauración), menos de 5 o más de 50 empleados, y fuera de la zona de grabación sin ser de alto ticket.
+- **Servicios con zona:** Sistema de captación (Meta Ads) en toda España pero solo para sectores objetivo; Sistema de contenido (redes) solo en Murcia, Alicante, Almería, Valencia y Albacete, donde se graba en un día. Se propone el servicio posible con más señales a favor y su oferta de entrada (calculadora de resultados o auditoría de redes con el planning del mes), que salen en `smartlead.csv`.
+- **Provincia:** columna `provincia`, código postal (también de 4 cifras, porque Excel quita el cero) o municipio (`src/radar/datos/provincias.yaml`: Región de Murcia completa y los grandes de la zona). Sin dato, cuenta como dentro y el motivo dice "zona sin confirmar".
+- **Sector:** palabras de la ficha en la columna `sector` del CSV o en el título, la descripción y los encabezados de la web (señales `SECTOR_OBJETIVO` y `SECTOR_DESCARTADO`). Un sector objetivo manda sobre uno descartado. Si se quita un sector de la ficha, la señal guardada con él deja de contar.
+- **Ficha validada** (`src/radar/ficha.py`): campos desconocidos o IDs de señal que no existen dan error al cargarla. Campos propios de Radar: `pesos`, `umbral_b`, `requisitos_a`, `servicios`, `sectores_objetivo`, `sectores_descartados` y `empleados` (docs/04 tiene el resumen). `revision_manual:<campo>` vale como señal clave o de apoyo (no en `descartar_si`).
 - **Orden de las reglas:** excluida → sin web → fuera de zona o sector → `descartar_si` → A/B/C según email y señales → descartada sin email utilizable. Una empresa sin municipio o sector cuenta como dentro. Una web caída, no encontrada o aparcada solo descarta si no queda email utilizable. Las señales de confianza baja no cuentan (el motivo lo dice).
 - **CSV:** `smartlead.csv` con comas, UTF-8 sin BOM, un email por persona (primero el verificado; un genérico solo si está verificado) y sin caracteres de fórmula al principio de los textos de la web. `completo.csv` y `descartes.csv` con `;`, BOM y celdas que parecen fórmulas escapadas con `'` (para Excel). Van en `exportaciones/<lote>/`.
 - **No repetir contactos:** la tabla `exportaciones` guarda cada email exportado; ni ese email ni otro de la misma persona vuelven a salir (`--repetir` para forzarlo). El `smartlead.csv` anterior se renombra con su fecha, nunca se pisa.
@@ -69,6 +73,13 @@ No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 - **Grupo en el panel:** la tabla del lote y la ficha calculan el grupo al abrirlas con la ficha del cliente, sin guardarlo, para que una revisión o exclusión nueva se vea al momento. La página de lotes muestra la última puntuación guardada (`radar puntuar` o exportar).
 - **Revisiones manuales:** sí/no y una nota; campos `redes_abandonadas`, `anuncios_activos`, `apertura_reciente` y los `revision_manual:` de la ficha. Autor `panel`. Cuenta la última de cada campo.
 - **Huellas de webs aparcadas** (dominio en venta, página por defecto del hosting): en `src/radar/datos/paginas_aparcadas.yaml`.
+
+## Ficha de Mafix con la entrevista
+- **Añadido:** en la ficha, `servicios` (zona por provincias, solo sectores objetivo, señales y oferta de entrada), `sectores_objetivo`, `sectores_descartados`, `empleados` y `requisitos_a`. Se quita `sectores`.
+- **Añadido:** señales `SECTOR_OBJETIVO` y `SECTOR_DESCARTADO`; columnas reconocidas al importar `provincia`, `codigo_postal` (o `cp`) y `empleados` (y otros nombres: `localidad`, `población`, `trabajadores`...), migración 004; `src/radar/zonas.py` y `datos/provincias.yaml`.
+- **Modificado:** `clientes/mafix.yaml` reescrita con la entrevista. `smartlead.csv` lleva `servicio`, `oferta_entrada` y `sector`; `completo.csv` y `descartes.csv`, provincia, código postal, empleados y servicio. El panel muestra el servicio y la oferta, y filtra por servicio.
+- **Corregido:** `radar puntuar` y `radar exportar` fallaban con la salida redirigida a un archivo (Windows no podía escribir la flecha →).
+- **Corregido tras code-review:** códigos postales sin el cero inicial; lotes importados antes con la provincia en las columnas extra; señales de sector de una ficha anterior; "bodega" a secas rescataba bares; provincias escritas como "Murcia (Región de)".
 
 ## Fase 7 · Panel
 - **Añadido:** `radar panel [--puerto 8765] [--no-abrir]`: FastAPI + Jinja2 en 127.0.0.1 con token, diseño en blanco, negro y grises (`src/radar/panel/`).

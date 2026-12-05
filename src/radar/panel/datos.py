@@ -85,6 +85,7 @@ class FilaEmpresa:
     nombre: str
     dominio: str | None
     municipio: str
+    provincia: str
     grupo: str
     motivo: str
     claves: list[str] = field(default_factory=list)
@@ -94,6 +95,7 @@ class FilaEmpresa:
     email: str = ""
     estado: str = "sin_email"
     excluida: bool = False
+    servicio: str = ""
 
 
 @dataclass
@@ -105,6 +107,7 @@ class TablaLote:
     grupos: dict[str, int]
     senales: list[tuple[str, str]]  # (id, nombre) que aparecen en el lote, para el filtro
     municipios: list[str]
+    servicios: list[str]
 
 
 def _puntuar(empresas: list[Empresa], ficha: dict | None) -> list[Puntuacion]:
@@ -114,7 +117,7 @@ def _puntuar(empresas: list[Empresa], ficha: dict | None) -> list[Puntuacion]:
 
 
 def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal: str = "", email: str = "",
-               municipio: str = "") -> TablaLote:
+               municipio: str = "", servicio: str = "") -> TablaLote:
     lote = lote_por_id(con, lote_id)
     ficha = cargar_ficha(lote["cliente"])
     nombres = {k: d.nombre for k, d in catalogo().items()}
@@ -146,18 +149,22 @@ def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal:
             continue
         if municipio and (e.fila.get("municipio") or "").strip().lower() != municipio.strip().lower():
             continue
+        if servicio and r.servicio != servicio:
+            continue
         persona = e.personas.get(m.persona_id) if m and m.persona_id else None
         if persona is None and e.personas:
             persona = min(e.personas.values(), key=lambda p: (p["prioridad_cargo"] or 99, p["id"]))
         filas.append(FilaEmpresa(
             id=e.id, nombre=e.fila.get("nombre") or "", dominio=e.fila["dominio"],
-            municipio=e.fila.get("municipio") or "", grupo=r.grupo, motivo=r.motivo,
+            municipio=e.fila.get("municipio") or "", provincia=r.provincia or "", grupo=r.grupo, motivo=r.motivo,
+            servicio=r.servicio,
             claves=[s.nombre for s in (senal_presente(e, k) for k in r.claves) if s],
             apoyo=[s.nombre for s in (senal_presente(e, k) for k, p in r.encaje if p > 0) if s],
             persona=persona["nombre_completo"] if persona else "", cargo=(persona["cargo"] or "") if persona else "",
             email=m.email if m else "", estado=estado_email(m), excluida=e.excluida))
     return TablaLote(lote=dict(lote), ficha=ficha is not None, filas=filas, total=len(resultados), grupos=grupos,
-                     senales=opciones, municipios=sorted(municipios, key=str.lower))
+                     senales=opciones, municipios=sorted(municipios, key=str.lower),
+                     servicios=[sv["nombre"] for sv in (ficha or {}).get("servicios") or []])
 
 
 # --- Ficha de empresa ------------------------------------------------------------------------------
@@ -184,7 +191,8 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
         e = next(iter(cargar_empresas(con, lote["id"], [empresa_id])), None)
         if e is not None:
             p = _puntuar([e], ficha)[0]
-            grupo = {"grupo": p.grupo, "motivo": p.motivo, "excluida": e.excluida}
+            grupo = {"grupo": p.grupo, "motivo": p.motivo, "excluida": e.excluida, "servicio": p.servicio,
+                     "oferta": p.oferta_entrada, "provincia": p.provincia}
     excluida = lote is not None and empresa_id in set(empresas_excluidas(con, lote["id"]))
 
     definiciones = catalogo()

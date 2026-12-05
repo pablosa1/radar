@@ -64,7 +64,7 @@ def test_catalogo_tiene_todas_las_senales_de_la_fase_3():
         "NO_WEBSITE", "WEB_JS", "SITE_PAGE_COUNT", "TECH_STACK", "NO_SCHEMA_MARKUP", "BLOCKS_AI_CRAWLERS",
         "BLOG_STALE", "COPYRIGHT_ANTIGUO", "INCUMBENT_AGENCY", "RUNNING_META_ADS", "RUNNING_GOOGLE_ADS",
         "REDES_ENLAZADAS", "SIN_INSTAGRAM", "SIN_VIDEO", "NO_ONLINE_BOOKING", "WHATSAPP_CONTACTO",
-        "OPEN_ROLES", "HIRING_ROLE", "ES_COMPETIDOR",
+        "OPEN_ROLES", "HIRING_ROLE", "ES_COMPETIDOR", "SECTOR_OBJETIVO", "SECTOR_DESCARTADO",
     }
     assert all(d.nombre and d.descripcion for d in catalogo().values())
     assert {k for k, d in catalogo().items() if d.creditos} == {"EMAIL_STATUS"}  # la única de pago (docs/02)

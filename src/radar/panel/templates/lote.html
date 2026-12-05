@@ -19,6 +19,9 @@
   <div><label for="municipio">Municipio</label>
     <select id="municipio" name="municipio"><option value="">Todos</option>
     {% for m in t.municipios %}<option value="{{ m }}" {{ 'selected' if filtro.municipio == m }}>{{ m }}</option>{% endfor %}</select></div>
+  {% if t.servicios %}<div><label for="servicio">Servicio</label>
+    <select id="servicio" name="servicio"><option value="">Cualquiera</option>
+    {% for s in t.servicios %}<option value="{{ s }}" {{ 'selected' if filtro.servicio == s }}>{{ s }}</option>{% endfor %}</select></div>{% endif %}
   <div><button type="submit">Filtrar</button> <a href="/lotes/{{ t.lote.id }}">Quitar filtros</a></div>
 </form>
 <p class="pequeno">{{ t.filas|length }} de {{ t.total }} empresas.</p>
@@ -28,8 +31,8 @@
 {% for f in t.filas %}
 <tr>
   <td><a href="/empresas/{{ f.id }}?lote={{ t.lote.id }}"><strong>{{ f.nombre or f.dominio or '(sin nombre)' }}</strong></a>
-    <div class="pequeno">{{ f.dominio or 'sin web' }}{% if f.municipio %} · {{ f.municipio }}{% endif %}</div></td>
-  <td class="col-grupo"><span class="grupo grupo-{{ f.grupo.split()[0] }}">{{ f.grupo }}</span><div class="motivo">{{ f.motivo }}</div></td>
+    <div class="pequeno">{{ f.dominio or 'sin web' }}{% if f.municipio %} · {{ f.municipio }}{% endif %}{% if f.provincia and f.provincia != f.municipio %} ({{ f.provincia }}){% endif %}</div></td>
+  <td class="col-grupo"><span class="grupo grupo-{{ f.grupo.split()[0] }}">{{ f.grupo }}</span>{% if f.servicio %} <strong class="pequeno">{{ f.servicio }}</strong>{% endif %}<div class="motivo">{{ f.motivo }}</div></td>
   <td>{% for c in f.claves %}<span class="etiqueta clave">{{ c }}</span>{% endfor %}{% for c in f.apoyo %}<span class="etiqueta">{{ c }}</span>{% endfor %}</td>
   <td>{{ f.persona }}{% if f.cargo %}<div class="pequeno">{{ f.cargo }}</div>{% endif %}</td>
   <td>{{ f.email }}</td>

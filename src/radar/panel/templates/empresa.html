@@ -5,11 +5,12 @@
 {% if f.lote %}<p class="pequeno"><a href="/lotes/{{ f.lote.id }}">← {{ f.lote.nombre }}</a></p>{% endif %}
 <h1>{{ e.nombre or e.dominio or '(sin nombre)' }}</h1>
 <p class="sub">{% if f.empresa.web %}<a href="{{ f.empresa.web }}" target="_blank" rel="noopener noreferrer">{{ e.dominio }}</a>{% else %}sin web{% endif %}
-{% if e.municipio %} · {{ e.municipio }}{% endif %}{% if e.sector %} · {{ e.sector }}{% endif %}</p>
+{% if e.municipio %} · {{ e.municipio }}{% endif %}{% if f.grupo and f.grupo.provincia and f.grupo.provincia != e.municipio %} ({{ f.grupo.provincia }}){% endif %}{% if e.sector %} · {{ e.sector }}{% endif %}{% if e.empleados %} · {{ e.empleados }} empleados{% endif %}</p>
 
 {% if f.grupo %}
 <p><span class="grupo grupo-{{ f.grupo.grupo.split()[0] }}">{{ f.grupo.grupo }}</span> <span class="motivo">{{ f.grupo.motivo }}</span>
 <span class="pequeno">(ficha {{ f.lote.cliente }}, lote {{ f.lote.nombre }})</span></p>
+{% if f.grupo.servicio %}<p><strong>Servicio:</strong> {{ f.grupo.servicio }}{% if f.grupo.oferta %} · <strong>Oferta de entrada:</strong> {{ f.grupo.oferta }}{% endif %}</p>{% endif %}
 {% endif %}
 
 <dl class="datos">

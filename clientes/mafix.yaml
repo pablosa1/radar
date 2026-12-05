@@ -1,21 +1,51 @@
-# Ficha de Mafix (docs/04_arquitectura.md). Valores provisionales hasta la entrevista con el cliente.
+# Ficha de Mafix, con las respuestas de la entrevista (diciembre de 2026).
 # Se valida al cargarla (src/radar/ficha.py): un campo mal escrito o una señal que no existe da error.
 #
-# Cómo se reparten los grupos (src/radar/puntuacion.py):
-#   A: email de persona verificado + al menos una señal clave (ya invierte o busca ayuda ahora).
-#   B: email de persona verificado, sin señal clave, con encaje >= umbral_b (puntos de `pesos`).
-#   C: email arriesgado (el dominio acepta todo), solo email genérico o encaje bajo.
-#   Descartada: excluida, competidor, sin web, fuera de municipios/sectores o sin email utilizable.
+# Lo que dijo Mafix y cómo se aplica:
+# - Cliente ideal: negocio de alto ticket, de 5 a 50 empleados, que lleve el dueño y pueda invertir
+#   500-1.800 €/mes sin pensárselo → `sectores_objetivo`, `empleados`, LIKELY_OWNER con peso 2, y solo
+#   los sectores objetivo pueden ser grupo A (`requisitos_a`).
+# - No quieren hostelería (nicho quemado, pagan a duras penas y exigen mucho) → `sectores_descartados`.
+#   Sí valen hoteles, fincas y salones de celebraciones, bodegas y grupos de restauración: si la web
+#   dice uno de esos sectores objetivo, no se descarta aunque también diga "restaurante".
+# - Redes (Sistema de contenido) solo donde se puede grabar en un día de ida y vuelta: Región de Murcia,
+#   Alicante, Almería, Valencia y Albacete. Meta Ads (Sistema de captación) en cualquier sitio, pero
+#   solo para alto ticket → `servicios`. Fuera de la zona de grabación y sin sector objetivo: descartada.
+# - No quieren negocios con agencia y contentos; pero su mejor cliente venía de una agencia con la que
+#   no estaba conforme → agencia actual resta poco (-1) y no descarta.
+# - Decide el dueño, fundador o gerente; rara vez el de comunicación → `cargos_preferidos`.
+# - Oferta de entrada: auditoría de redes con el planning del mes (contenido) o calculadora de
+#   resultados en 20 minutos (captación) → `oferta_entrada`, que sale en smartlead.csv.
+#
+# Grupos (src/radar/puntuacion.py):
+#   A: email de persona verificado + sector objetivo + una señal clave (ya invierte o busca ayuda ahora).
+#   B: email de persona verificado y encaje >= 3 (un sector objetivo ya suma 3).
+#   C: email arriesgado, solo email genérico o encaje bajo.
+#   Descartada: excluida, competidor, sin web, hostelería, tamaño fuera de 5-50, ningún servicio posible
+#   o sin email utilizable.
 cliente: mafix
 nombre: Mafix Studios
-oferta: Gestión de redes sociales y Meta Ads por cuota mensual, con contenido (fotos y reels)
+oferta: Contenido para redes (Sistema de contenido), Meta Ads (Sistema de captación) o los dos juntos (Departamento de marketing), por cuota mensual sin permanencia
+
+servicios:                # a igualdad de señales se propone el primero
+  - nombre: Sistema de captación
+    provincias: []        # Meta Ads se lleva en remoto: toda España
+    solo_sectores_objetivo: true
+    senales: [RUNNING_META_ADS, RUNNING_GOOGLE_ADS, NO_ONLINE_BOOKING, 'revision_manual:anuncios_activos']
+    oferta_entrada: "Calculadora de resultados: en 20 minutos le enseñamos cuántos clientes le saldrían en su sector con su inversión"
+  - nombre: Sistema de contenido
+    provincias: [Murcia, Alicante, Almería, Valencia, Albacete]   # grabación presencial: ida y vuelta en el día
+    solo_sectores_objetivo: false
+    senales: [SIN_VIDEO, SIN_INSTAGRAM, BLOG_STALE, HIRING_ROLE, 'revision_manual:redes_abandonadas']
+    oferta_entrada: "Auditoría gratis de sus redes con el planning del próximo mes: guiones y referencias de fotos para su negocio"
 
 # Intención: ya gasta en publicidad digital o busca a alguien para hacerlo.
-senales_clave:            # cualquiera de estas → grupo A
-  - RUNNING_META_ADS      # ya paga Meta Ads: Mafix lo gestiona y lo mejora
+senales_clave:            # cualquiera de estas (con sector objetivo) → grupo A
+  - RUNNING_META_ADS      # ya paga Meta Ads: Mafix lo gestiona con previsión y garantía
   - RUNNING_GOOGLE_ADS    # invierte en anuncios: abierto a probar Meta
   - HIRING_ROLE           # busca community manager o marketing: Mafix es la alternativa por cuota
   - revision_manual:redes_abandonadas
+requisitos_a: [SECTOR_OBJETIVO]
 
 senales_apoyo:            # se muestran y se exportan
   - SIN_VIDEO
@@ -25,33 +55,57 @@ senales_apoyo:            # se muestran y se exportan
   - NO_ONLINE_BOOKING
   - INCUMBENT_AGENCY
 
-# Encaje: lo que Mafix resuelve. Decide entre B y C y ordena dentro de cada grupo.
+# Encaje: decide entre B y C y ordena dentro de cada grupo.
 pesos:
-  SIN_INSTAGRAM: 3        # no está en la red principal del servicio
-  SIN_VIDEO: 2            # sin vídeo en la web: reels y contenido
+  SECTOR_OBJETIVO: 3      # alto ticket: con un cliente al mes paga la cuota
+  LIKELY_OWNER: 2         # lo lleva el dueño, que es quien decide
+  SIN_INSTAGRAM: 2        # no está en la red principal del servicio
+  SIN_VIDEO: 2            # sin vídeo: reels y contenido
   BLOG_STALE: 1           # contenido abandonado
   COPYRIGHT_ANTIGUO: 1    # web descuidada
   OPEN_ROLES: 1           # está contratando: crece
-  WHATSAPP_CONTACTO: 1    # negocio de trato directo con el cliente
-  NO_ONLINE_BOOKING: 1    # los anuncios pueden llevar reservas
-  LIKELY_OWNER: 1         # hablamos con quien decide
-  INCUMBENT_AGENCY: -2    # ya trabaja con una agencia
-umbral_b: 2
+  WHATSAPP_CONTACTO: 1    # trato directo: encaja con el embudo de WhatsApp de captación
+  NO_ONLINE_BOOKING: 1    # los anuncios pueden llevar reservas o citas
+  INCUMBENT_AGENCY: -1    # ya tiene agencia: puede estar contento (no interesa) o no (su mejor cliente)
+umbral_b: 3
+
+empleados: {min: 5, max: 50}   # solo cuenta si el CSV trae los empleados
 
 descartar_si:
   - ES_COMPETIDOR
   - NO_WEBSITE
 
+# Palabras que delatan el sector en la columna `sector` del CSV o en el título, la descripción y los
+# encabezados de la web. Frases concretas: una palabra suelta como "club" daría falsos positivos.
+sectores_objetivo:
+  clínica estética: [clínica estética, medicina estética, estética avanzada, centro de estética, depilación láser]
+  clínica dental: [clínica dental, dentista, dentistas, odontología, ortodoncia, implantes dentales, implantología]
+  clínica capilar: [clínica capilar, injerto capilar, trasplante capilar, injerto de pelo, microinjerto capilar]
+  inmobiliaria: [inmobiliaria, agencia inmobiliaria, venta de viviendas, alquiler de viviendas, promotora inmobiliaria, real estate]
+  cocinas a medida: [cocinas a medida, muebles de cocina, diseño de cocinas, estudio de cocinas]
+  reformas: [reformas integrales, reforma integral, empresa de reformas, reformas de viviendas, reformas de baños]
+  placas solares: [placas solares, paneles solares, energía solar, fotovoltaica, autoconsumo solar, instalaciones fotovoltaicas]
+  piscinas: [construcción de piscinas, piscinas de obra, mantenimiento de piscinas, empresa de piscinas]
+  gimnasio boutique: [gimnasio boutique, entrenamiento personal, entrenador personal, centro de entrenamiento, crossfit, gimnasio]
+  pilates: [pilates, estudio de pilates, centro de pilates]
+  hotel: [hotel, hoteles, hotel boutique, casa rural, resort]
+  finca o salón de celebraciones: [finca de bodas, fincas para bodas, salón de celebraciones, salones de celebraciones, celebración de bodas, banquetes]
+  bodega: [enoturismo, viñedos, nuestros vinos, visita a la bodega, visitas a la bodega, bodega familiar, vinos de autor]   # "bodega" suelta es también un bar
+  grupo de restauración: [grupo de restauración, grupo hostelero, nuestros restaurantes]
+  club de pádel o tenis: [club de pádel, club de padel, pistas de pádel, club de tenis, escuela de pádel]
+
+sectores_descartados:
+  hostelería: [restaurante, bar, cafetería, taberna, tasca, pizzería, hamburguesería, mesón, gastrobar, bar de tapas, cervecería, heladería, churrería, arrocería, asador, hostelería]
+
 palabras_competidor: [agencia de marketing, marketing digital, social media, community manager, agencia de publicidad]
-palabras_vacante:    [community manager, marketing, redes sociales, social media, contenido, fotógrafo, diseñador]
+palabras_vacante:    [community manager, marketing, redes sociales, social media, contenido, fotógrafo, videógrafo, audiovisual, diseñador]
 
 cargos_preferidos:        # orden de prioridad
-  - [propietario, propietaria, dueño, dueña, fundador, fundadora, socio, socia, gerente, ceo, director general, directora general]
+  - [propietario, propietaria, dueño, dueña, fundador, fundadora, socio, socia, gerente, ceo, director general, directora general, director médico, directora médica]
   - [marketing, comunicación, redes sociales]
-  - [chef ejecutivo, director de sala, directora de sala, director de operaciones]
+  - [director comercial, directora comercial, director de operaciones, directora de operaciones]
 
 max_personas_por_empresa: 2
 exportar_grupos: [A, B]
 aceptar_arriesgados: false
-municipios: [Murcia]      # vacío = sin filtro; las empresas sin municipio en el CSV cuentan como dentro
-sectores: []              # vacío = sin filtro (columna `sector` del CSV)
+municipios: []            # sin filtro: la zona va por servicio (`servicios[].provincias`)

@@ -1,11 +1,17 @@
 """Fase 6: puntuar (docs/01_especificacion.md, apartado 8), según la ficha del cliente.
 
 Reglas, en este orden:
-1. Descartada: excluida; sin web; fuera de `municipios` o `sectores` (si la ficha los pone y la empresa
-   trae el dato); una señal de `descartar_si`; o sin email utilizable.
-2. A: email de persona verificado (o arriesgado, si la ficha acepta arriesgados) + una señal clave.
-3. B: email de persona verificado, sin señal clave, con encaje >= `umbral_b`.
+1. Descartada: excluida; sin web; fuera de `municipios`; empleados fuera del rango de la ficha; un
+   sector descartado que no sea también objetivo; una señal de `descartar_si`; ningún servicio de
+   la ficha posible (por zona o por sector); o sin email utilizable.
+2. A: email de persona verificado (o arriesgado, si la ficha acepta arriesgados) + una señal clave
+   + todas las de `requisitos_a`.
+3. B: email de persona verificado, con encaje >= `umbral_b` (sin señal clave o sin los requisitos de A).
 4. C: email arriesgado (el dominio acepta todo), solo email genérico o encaje bajo.
+
+Servicio: de los posibles (la provincia está en su zona, o no se sabe; y el sector vale), el que
+tiene más de sus `senales` presentes. Se exporta con su oferta de entrada.
+Un dato que falta (municipio, provincia, sector, empleados) nunca descarta: cuenta como dentro.
 
 Encaje: suma de `pesos` de las señales presentes (las de apoyo sin peso valen 1). Una señal está
 presente si su valor es sí, un texto o una lista no vacía; las revisiones manuales, si su último
@@ -19,6 +25,7 @@ Un email excluido nunca cuenta como utilizable, aunque esté verificado.
 """
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass, field
 
@@ -26,6 +33,8 @@ from radar.db import ahora
 from radar.exclusion import email_excluido, empresas_excluidas
 from radar.ficha import PREFIJO_REVISION
 from radar.nombres import sin_tildes
+from radar.senales.contexto import contiene_palabra
+from radar.zonas import provincia_de
 
 PUNTOS_CLAVE = 10
 VALORES_SI = {"si", "sí", "true", "1", "x", "yes"}
@@ -74,6 +83,10 @@ class Puntuacion:
     claves: list[str] = field(default_factory=list)
     encaje: list[tuple[str, int]] = field(default_factory=list)
     senal_principal: Senal | None = None
+    servicio: str = ""  # servicio de la ficha que proponer
+    oferta_entrada: str = ""
+    provincia: str | None = None
+    sector: str = ""  # sector objetivo, si lo es
 
 
 def presente(valor) -> bool:
@@ -102,7 +115,7 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
     for f in con.execute(
             "SELECT e.* FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id WHERE le.lote_id = ?"
             + filtro + " ORDER BY e.id", parametros):
-        empresas[f["id"]] = Empresa(f["id"], dict(f), f["id"] in excluidas)
+        empresas[f["id"]] = Empresa(f["id"], _con_columnas_antiguas(dict(f)), f["id"] in excluidas)
     if not empresas:
         return []
     marcas = ",".join("?" * len(empresas))
@@ -121,6 +134,23 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
             f["id"], f["email"], f["tipo"], f["origen"], f["estado_verificacion"], f["persona_id"],
             email_excluido(con, f["email"])))
     return list(empresas.values())
+
+
+def _con_columnas_antiguas(fila: dict) -> dict:
+    """Lotes importados antes de reconocer provincia, código postal y empleados: esos datos están en
+    extra_json con el nombre de columna original. Se usan si las columnas nuevas están vacías."""
+    from radar.csv_entrada import clave_columna
+    from radar.importar import ALIAS
+
+    faltan = [c for c in ("provincia", "codigo_postal", "empleados") if not fila.get(c)]
+    if not faltan or not fila.get("extra_json"):
+        return fila
+    extra = {clave_columna(k): v for k, v in json.loads(fila["extra_json"]).items() if v}
+    for campo in faltan:
+        valor = next((extra[a] for a in (campo, *ALIAS.get(campo, ())) if a in extra), None)
+        if valor:
+            fila[campo] = valor
+    return fila
 
 
 def _revision(empresa: Empresa, senal: str) -> Senal | None:
@@ -154,23 +184,110 @@ def utilizables(empresa: Empresa, ficha: dict) -> tuple[list[EmailEmpresa], list
     return buenos, arriesgados, genericos
 
 
+def _sector_csv(empresa: Empresa, sectores: dict[str, list[str]]) -> tuple[str, str] | None:
+    """(sector de la ficha, palabra) que aparece en la columna `sector` del CSV."""
+    texto = empresa.fila.get("sector") or ""
+    if not texto.strip():
+        return None
+    for nombre, palabras in sectores.items():
+        if palabra := next((p for p in palabras if contiene_palabra(texto, p)), None):
+            return nombre, palabra
+    return None
+
+
+def sector_de(empresa: Empresa, ficha: dict) -> tuple[Senal | None, Senal | None]:
+    """(sector objetivo, sector descartado): de la columna `sector` del CSV o de la web.
+
+    Si el CSV dice un sector objetivo y la web no, se añade a las señales de la empresa como
+    `SECTOR_OBJETIVO` (para el encaje, el filtro del panel y la exportación)."""
+    sectores_objetivo = ficha.get("sectores_objetivo") or {}
+    objetivo = senal_presente(empresa, "SECTOR_OBJETIVO")
+    if objetivo is not None and objetivo.valor not in sectores_objetivo:
+        objetivo = None  # guardada con una ficha anterior que tenía ese sector: ya no cuenta
+    if objetivo is None and (csv := _sector_csv(empresa, sectores_objetivo)):
+        objetivo = Senal("SECTOR_OBJETIVO", _nombres_senales().get("SECTOR_OBJETIVO", "SECTOR_OBJETIVO"), csv[0],
+                         f"columna sector del CSV: «{empresa.fila['sector']}» («{csv[1]}»)", None, "alta")
+        empresa.senales["SECTOR_OBJETIVO"] = objetivo
+    descartado = senal_presente(empresa, "SECTOR_DESCARTADO")
+    if descartado is not None and descartado.valor not in (ficha.get("sectores_descartados") or {}):
+        descartado = None
+    if descartado is None and (csv := _sector_csv(empresa, ficha.get("sectores_descartados") or {})):
+        descartado = Senal("SECTOR_DESCARTADO", "Sector que el cliente no quiere", csv[0],
+                           f"columna sector del CSV: «{empresa.fila['sector']}» («{csv[1]}»)", None, "alta")
+    return objetivo, descartado
+
+
+def rango_empleados(texto: str | None) -> tuple[int, float] | None:
+    """'6-10' → (6, 10); 'más de 50' → (51, inf); 'menos de 5' → (0, 4); '12' → (12, 12)."""
+    if not texto:
+        return None
+    limpio = sin_tildes(texto).replace(".", "")
+    numeros = [int(n) for n in re.findall(r"\d+", limpio)]
+    if not numeros:
+        return None
+    if len(numeros) == 1:
+        n = numeros[0]
+        if re.search(r"mas de|>|\+|o mas", limpio):
+            return (n + (0 if re.search(r"\+|o mas|>=", limpio) else 1), float("inf"))
+        if re.search(r"menos de|<", limpio):
+            return (0, n - (0 if "<=" in limpio else 1))
+        return (n, n)
+    return (min(numeros), max(numeros))
+
+
+def _empleados_fuera(empresa: Empresa, ficha: dict) -> str | None:
+    rango = ficha.get("empleados") or {}
+    empleados = rango_empleados(empresa.fila.get("empleados"))
+    if empleados is None or not rango:
+        return None
+    minimo, maximo = rango.get("min"), rango.get("max")
+    if minimo is not None and empleados[1] < minimo:
+        return f"demasiado pequeña: {empresa.fila['empleados']} empleados (mínimo {minimo})"
+    if maximo is not None and empleados[0] > maximo:
+        return f"demasiado grande: {empresa.fila['empleados']} empleados (máximo {maximo})"
+    return None
+
+
+def provincia_empresa(empresa: Empresa) -> str | None:
+    f = empresa.fila
+    return provincia_de(f.get("provincia"), f.get("codigo_postal"), f.get("municipio"))
+
+
 def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
     def descartada(motivo: str) -> Puntuacion:
-        return Puntuacion(empresa, "descartada", motivo)
+        return Puntuacion(empresa, "descartada", motivo, provincia=provincia)
 
     fila = empresa.fila
+    provincia = provincia_empresa(empresa)
     if empresa.excluida:
         return descartada("excluida (lista de exclusión)")
     if not fila["dominio"]:
         return descartada("sin web")
     if _fuera(fila.get("municipio"), ficha.get("municipios") or []):
         return descartada(f"fuera de zona: {fila['municipio']}")
-    if _fuera(fila.get("sector"), ficha.get("sectores") or []):
-        return descartada(f"fuera de sector: {fila['sector']}")
+    if motivo := _empleados_fuera(empresa, ficha):
+        return descartada(motivo)
+    objetivo, descartado = sector_de(empresa, ficha)
+    if descartado is not None and objetivo is None:
+        return descartada(f"sector que no se trabaja: {descartado.valor} ({descartado.evidencia})")
     for id_senal in ficha.get("descartar_si") or []:
         s = senal_presente(empresa, id_senal)
         if s is not None:
             return descartada(f"{s.nombre}" + (f" ({s.evidencia})" if s.evidencia else ""))
+
+    # Servicios: dónde se puede dar cada uno y a qué sectores. Sin ninguno posible, descartada.
+    servicios = ficha.get("servicios") or []
+    posibles, por_que_no = [], []
+    for sv in servicios:
+        if sv["provincias"] and provincia is not None and provincia not in sv["provincias"]:
+            por_que_no.append(f"{sv['nombre']}: {provincia} queda fuera de su zona")
+        elif sv["solo_sectores_objetivo"] and objetivo is None:
+            por_que_no.append(f"{sv['nombre']}: solo para sectores objetivo")
+        else:
+            posibles.append(sv)
+    if servicios and not posibles:
+        return descartada("ningún servicio encaja: " + "; ".join(por_que_no))
+
     bajas: list[str] = []
 
     def cuenta(s: Senal | None) -> bool:
@@ -192,14 +309,32 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
         detalle_encaje += f" · sin contar por confianza baja: {', '.join(bajas)}"
     principal = claves[0] if claves else max(
         (s for s, p in encaje if p > 0), key=lambda s: pesos[s.id], default=None)
-    resultado = Puntuacion(empresa, "C", "", PUNTOS_CLAVE * len(claves) + puntos_encaje,
-                           [s.id for s in claves], [(s.id, p) for s, p in encaje], principal)
 
+    # Servicio que proponer: el posible con más señales a favor (a igualdad, el primero de la ficha).
+    servicio = max(posibles, key=lambda sv: (sum(cuenta(senal_presente(empresa, k)) for k in sv["senales"]),
+                                             -posibles.index(sv)), default=None)
+    detalle_servicio = ""
+    if servicio is not None:
+        detalle_servicio = f" · servicio: {servicio['nombre']}"
+        if len(posibles) > 1:
+            detalle_servicio += f" (también {', '.join(sv['nombre'] for sv in posibles if sv is not servicio)})"
+        if provincia is None and any(sv["provincias"] for sv in posibles):
+            detalle_servicio += " · zona sin confirmar (el CSV no trae provincia ni código postal reconocible)"
+    resultado = Puntuacion(empresa, "C", "", PUNTOS_CLAVE * len(claves) + puntos_encaje,
+                           [s.id for s in claves], [(s.id, p) for s, p in encaje], principal,
+                           servicio=servicio["nombre"] if servicio else "",
+                           oferta_entrada=(servicio or {}).get("oferta_entrada") or "", provincia=provincia,
+                           sector=str(objetivo.valor) if objetivo else "")
+
+    faltan = [k for k in ficha.get("requisitos_a") or [] if not cuenta(senal_presente(empresa, k))]
+    nombres = _nombres_senales()
     buenos, arriesgados, genericos = utilizables(empresa, ficha)
-    if buenos and claves:
+    if buenos and claves and not faltan:
         resultado.grupo, resultado.motivo = "A", f"A: {', '.join(s.nombre for s in claves)} · {detalle_encaje}"
     elif buenos and puntos_encaje >= int(ficha.get("umbral_b", 1)):
-        resultado.grupo, resultado.motivo = "B", f"B: sin señal clave · {detalle_encaje}"
+        sin_a = (f"{', '.join(s.nombre for s in claves)}, pero falta {', '.join(nombres.get(k, k) for k in faltan)}"
+                 if claves else "sin señal clave")
+        resultado.grupo, resultado.motivo = "B", f"B: {sin_a} · {detalle_encaje}"
     elif buenos:
         resultado.motivo = f"C: encaje bajo (umbral {ficha.get('umbral_b', 1)}) · {detalle_encaje}"
     elif arriesgados:
@@ -219,6 +354,7 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
         if not empresa.emails:
             return descartada("sin email utilizable: no se encontró ninguno (radar decisores)")
         return descartada("sin email utilizable: inválidos, desconocidos o excluidos")
+    resultado.motivo += detalle_servicio
     return resultado
 
 

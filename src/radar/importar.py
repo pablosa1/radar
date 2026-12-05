@@ -1,7 +1,8 @@
 """Importación de un CSV de empresas a un lote.
 
 - Codificación UTF-8 (con o sin BOM) o Windows-1252, y separador `,` `;` o tabulador: se detectan solos.
-- Columna obligatoria `web`. Reconocidas: nombre, municipio, sector, telefono, fuente.
+- Columna obligatoria `web`. Reconocidas: nombre, municipio, sector, telefono, fuente, provincia,
+  codigo_postal (o cp) y empleados (o trabajadores, plantilla); ver ALIAS.
   El resto de columnas se guarda tal cual.
 - Mismo dominio dos veces en el archivo = una empresa. Dominio ya conocido de otro lote = se reutiliza.
 - Filas sin web, con web inválida o con una red social como web: estado `sin_web`.
@@ -19,7 +20,16 @@ from radar.dominios import normalizar_dominio, plataforma_de
 from radar.errores import ErrorRadar
 from radar.exclusion import contar_excluidas
 
-COLUMNAS_RECONOCIDAS = ("nombre", "municipio", "sector", "telefono", "fuente")
+COLUMNAS_RECONOCIDAS = ("nombre", "municipio", "sector", "telefono", "fuente", "provincia", "codigo_postal",
+                        "empleados")
+# Otros nombres de columna (ya pasados por clave_columna: minúsculas, sin tildes, "_" por espacios).
+ALIAS = {
+    "codigo_postal": ("cp", "c.p.", "c_p", "cod_postal", "postal"),
+    "empleados": ("n_empleados", "no_empleados", "num_empleados", "numero_de_empleados", "n.o_empleados",
+                  "trabajadores", "plantilla"),
+    "municipio": ("localidad", "poblacion", "ciudad"),
+    "telefono": ("tel", "tlf", "movil"),
+}
 ALIAS_WEB = ("web", "pagina_web", "sitio_web", "website", "url")
 
 
@@ -73,7 +83,11 @@ def importar_csv(con: sqlite3.Connection, ruta: Path, cliente: str, nombre_lote:
         raise ErrorRadar(
             f"El archivo no tiene columna 'web'. Columnas encontradas: {', '.join(lectura.columnas)}"
         )
-    reconocidas = {clave: claves[clave] for clave in COLUMNAS_RECONOCIDAS if clave in claves}
+    reconocidas = {}
+    for clave in COLUMNAS_RECONOCIDAS:
+        nombre = next((a for a in (clave, *ALIAS.get(clave, ())) if a in claves), None)
+        if nombre is not None:
+            reconocidas[clave] = claves[nombre]
     usadas = {columna_web, *reconocidas.values()}
 
     resumen = ResumenImportacion(nombre_lote, ruta.name, lectura.separador, lectura.codificacion)
@@ -136,8 +150,8 @@ def _guardar_empresa(con, dominio, datos, extra) -> tuple[int, bool]:
     fila = con.execute("SELECT id, extra_json FROM empresas WHERE dominio = ?", (dominio,)).fetchone()
     if fila is None:
         cursor = con.execute(
-            "INSERT INTO empresas (dominio, nombre, municipio, sector, telefono, fuente, extra_json, creado_en)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO empresas (dominio, nombre, municipio, sector, telefono, fuente, provincia, codigo_postal,"
+            " empleados, extra_json, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (dominio, *_campos(datos), _json_o_nulo(extra), ahora()),
         )
         return cursor.lastrowid, True
@@ -146,7 +160,8 @@ def _guardar_empresa(con, dominio, datos, extra) -> tuple[int, bool]:
     con.execute(
         "UPDATE empresas SET nombre = COALESCE(nombre, ?), municipio = COALESCE(municipio, ?),"
         " sector = COALESCE(sector, ?), telefono = COALESCE(telefono, ?), fuente = COALESCE(fuente, ?),"
-        " extra_json = ? WHERE id = ?",
+        " provincia = COALESCE(provincia, ?), codigo_postal = COALESCE(codigo_postal, ?),"
+        " empleados = COALESCE(empleados, ?), extra_json = ? WHERE id = ?",
         (*_campos(datos), _json_o_nulo({**extra, **extra_anterior}), fila["id"]),
     )
     return fila["id"], False
@@ -165,8 +180,8 @@ def _guardar_sin_web(con, lote_id, datos, extra, fila_json) -> bool:
     if ya:
         return False
     cursor = con.execute(
-        "INSERT INTO empresas (dominio, nombre, municipio, sector, telefono, fuente, extra_json,"
-        " estado_perfil, creado_en) VALUES (NULL, ?, ?, ?, ?, ?, ?, 'sin_web', ?)",
+        "INSERT INTO empresas (dominio, nombre, municipio, sector, telefono, fuente, provincia, codigo_postal,"
+        " empleados, extra_json, estado_perfil, creado_en) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sin_web', ?)",
         (*_campos(datos), _json_o_nulo(extra), ahora()),
     )
     con.execute(
