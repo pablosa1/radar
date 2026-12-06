@@ -74,6 +74,8 @@ def test_catalogo_tiene_todas_las_senales_de_la_fase_3():
 def test_sin_web_analizable_todo_es_desconocido_salvo_no_website(estado):
     ctx = contexto(COMPLETA, estado=estado)
     for id_senal, definicion in catalogo().items():
+        if definicion.fase == "estudio":
+            continue  # las del estudio de redes no leen la web (tests/test_estudio_redes.py)
         obs = definicion.funcion(ctx)
         if id_senal == "NO_WEBSITE" and estado is not None:
             assert obs.valor is not None

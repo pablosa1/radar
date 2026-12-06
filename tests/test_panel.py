@@ -58,6 +58,17 @@ def test_otro_host_u_otro_origen_no_entran(cliente):
                      headers={"origin": "http://evil.example"})
     assert r.status_code == 403
     assert cliente.get("/").headers["x-frame-options"] == "DENY"
+    # "Origin: null" (iframe aislado de otra web en 127.0.0.1) tampoco entra.
+    assert cliente.post("/exclusiones", data={"tipo": "dominio", "valor": "x.es"},
+                        headers={"origin": "null"}).status_code == 403
+
+
+def test_los_formularios_del_panel_llevan_su_origen(cliente):
+    # Con "no-referrer" el navegador manda "Origin: null" en los formularios del propio panel y se rechazan
+    # (lo vio la prueba en el navegador). Con "same-origin" llevan su origen y a otras webs no va nada.
+    assert cliente.get("/").headers["referrer-policy"] == "same-origin"
+    r = cliente.post("/exclusiones", data={"tipo": "dominio", "valor": "x.es"}, headers={"origin": BASE})
+    assert r.status_code == 200 and "Exclusión añadida" in r.text
 
 
 # --- 1 y 2. Lotes y empresas -------------------------------------------------------------------------

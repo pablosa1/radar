@@ -84,6 +84,8 @@
 </div>
 </div>
 
+{% if f.lote %}<p><a href="/lotes/{{ f.lote.id }}/redes/{{ e.id }}">Estudio de redes de esta empresa →</a></p>{% endif %}
+
 <h2>Revisión manual</h2>
 <form method="post" action="/empresas/{{ e.id }}/revision" class="fila-formulario">
   {% if f.lote %}<input type="hidden" name="lote" value="{{ f.lote.id }}">{% endif %}

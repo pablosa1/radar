@@ -722,6 +722,39 @@ def exportar(
 
 
 @app.command()
+def redes(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    limite: int = typer.Option(20, "--limite", min=1, help="Empresas por revisar que se listan."),
+) -> None:
+    """Cola del estudio de redes: qué empresas revisar a mano y dónde está su perfil (se rellena en el panel)."""
+    from radar.estudio_redes import cola
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id, cliente, ficha = _lote_y_ficha(con, lote)
+        elementos = cola(con, lote_id, ficha)
+    except ErrorRadar as error:
+        _fallar(error)
+    cuenta = {estado: sum(x.estado == estado for x in elementos) for estado in ("pendiente", "caducada", "revisada")}
+    typer.echo(f"Lote {lote} · ficha {cliente}: {len(elementos)} empresas pueden salir en una campaña →"
+               f" {cuenta['pendiente']} por revisar, {cuenta['caducada']} con la revisión caducada y"
+               f" {cuenta['revisada']} revisadas.")
+    por_revisar = [x for x in elementos if x.estado != "revisada"]
+    for i, x in enumerate(por_revisar[:limite], start=1):
+        caducada = f" · revisada el {x.revisada_en.isoformat()} (caducada)" if x.estado == "caducada" else ""
+        typer.echo(f"\n{i}. {x.nombre or x.dominio} · {x.dominio}{' · ' + x.municipio if x.municipio else ''}"
+                   f" · grupo {x.grupo} ({x.puntos} puntos){caducada}")
+        for enlace in x.enlaces:
+            origen = {"web": "enlazado en su web", "revisión": "anotado antes", "búsqueda": "buscar"}[enlace.origen]
+            typer.echo(f"   {enlace.nombre} ({origen}): {enlace.url}")
+    if len(por_revisar) > limite:
+        typer.echo(f"\n… y {len(por_revisar) - limite} más (--limite para ver más).")
+    if por_revisar:
+        typer.echo("\nRadar no visita las redes ni busca en Google: abre cada enlace en tu navegador y anota lo que ves"
+                   " en el panel (radar panel → el lote → Estudio de redes). Después, radar puntuar y radar exportar.")
+
+
+@app.command()
 def todo(
     lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
     max_creditos: float = typer.Option(..., "--max-creditos", min=0,

@@ -48,7 +48,8 @@ radar/
 │  │  ├─ publicidad.py
 │  │  ├─ redes.py
 │  │  ├─ empleo.py
-│  │  └─ descarte.py
+│  │  ├─ descarte.py
+│  │  └─ estudio.py        # señales del estudio de redes (las anota una persona)
 │  ├─ decisores.py
 │  ├─ nombres.py           # nombres y apellidos españoles
 │  ├─ emails.py            # extracción, genéricos, formato y candidatos
@@ -65,6 +66,7 @@ radar/
 │  │  ├─ zerobounce.py
 │  │  ├─ hunter.py
 │  │  └─ reacher.py
+│  ├─ estudio_redes.py     # cola, formulario y señales del estudio de redes
 │  ├─ puntuacion.py
 │  ├─ exportar.py
 │  ├─ datos/               # YAML de patrones: tecnologías, cargos, nombres, genéricos, frases de agencia
@@ -134,10 +136,10 @@ puntuaciones(lote_id, empresa_id, cliente, grupo, motivo, puntuada_en,
 
 revisiones_manuales(id, empresa_id, campo, valor, nota, autor, revisada_en)
 
-redes_revisadas(id, empresa_id, red,                -- instagram | facebook | tiktok   (pendiente)
+redes_revisadas(id, empresa_id, red,                -- instagram | facebook | tiktok
                 perfil_url, tiene_perfil, ultima_publicacion, publicaciones_90d,
                 videos_90d, seguidores, calidad,    -- buena | mejorable | pobre
-                nota, autor, revisada_en)           -- estudio de redes a mano (docs/02); vale 60 días
+                nota, autor, revisada_en)           -- estudio de redes a mano (docs/02); cuenta la última de cada red
 
 exportaciones(id, lote_id, archivo, email_id, exportada_en,
               persona_id)                            -- a quién iba (también con el genérico del plan B)
@@ -163,12 +165,12 @@ servicios:                       # lo que vende, cada uno con su zona y su ofert
     oferta_entrada: "Calculadora de resultados en 20 minutos"
   - nombre: Sistema de contenido
     provincias: [Murcia, Alicante, Almería, Valencia, Albacete]   # grabación presencial
-    senales: [SIN_VIDEO, SIN_INSTAGRAM]
+    senales: [REDES_ABANDONADAS, SIN_REELS, SIN_VIDEO, SIN_INSTAGRAM]
     oferta_entrada: "Auditoría gratis de redes con el planning del próximo mes"
-senales_clave: [RUNNING_META_ADS, RUNNING_GOOGLE_ADS, HIRING_ROLE, revision_manual:redes_abandonadas]
+senales_clave: [RUNNING_META_ADS, RUNNING_GOOGLE_ADS, HIRING_ROLE, REDES_ABANDONADAS, SIN_REDES, CONTENIDO_POBRE]
 requisitos_a: [SECTOR_OBJETIVO]  # además de una señal clave, para el grupo A
 senales_apoyo: [SIN_VIDEO, BLOG_STALE, SIN_INSTAGRAM]
-pesos: {SECTOR_OBJETIVO: 3, LIKELY_OWNER: 2, SIN_INSTAGRAM: 2, INCUMBENT_AGENCY: -1}
+pesos: {SECTOR_OBJETIVO: 3, LIKELY_OWNER: 2, SIN_INSTAGRAM: 2, SIN_REELS: 2, INCUMBENT_AGENCY: -1}
 umbral_b: 3                      # encaje mínimo para B
 empleados: {min: 5, max: 50}     # si el CSV trae empleados
 descartar_si: [ES_COMPETIDOR, NO_WEBSITE]
@@ -206,7 +208,7 @@ radar borme --probar                                      # credenciales de Libr
 radar borme --lote murcia-clinicas-01 --librebor --max-creditos 20   # vía LibreBOR (de pago)
 radar hunter --lote murcia-clinicas-01 --max-creditos 10  # búsqueda por dominio (de pago, último recurso)
 radar verificar --lote murcia-clinicas-01 --verificador reoon --max-creditos 100
-radar redes --lote murcia-clinicas-01                     # cola del estudio de redes (se rellena en el panel; pendiente)
+radar redes --lote murcia-clinicas-01 [--limite 20]       # cola del estudio de redes (se rellena en el panel)
 radar puntuar --lote murcia-clinicas-01
 radar exportar --lote murcia-clinicas-01
 radar todo --lote murcia-clinicas-01 --max-creditos 100   # todas las fases en orden
@@ -228,8 +230,8 @@ Pantallas:
 
 1. **Lotes**: lista con el avance de cada fase, créditos gastados y número de empresas por grupo.
 2. **Empresas del lote**: tabla con filtros por grupo, señal, estado del email y municipio. Columnas: nombre, dominio, grupo, señales clave (etiquetas), persona, email y estado.
-3. **Ficha de empresa**: todas las señales con su evidencia y un enlace a la URL de origen, personas, emails, historial y formulario de revisión manual (redes abandonadas, anuncios activos, apertura reciente).
-4. **Estudio de redes** *(pendiente)*: la cola del lote, ordenada por encaje, con el enlace a cada perfil que enlaza su web (o una búsqueda ya preparada para abrir con un clic si no enlaza ninguno) y un formulario corto por red (perfil, última publicación, publicaciones y reels en 90 días, seguidores, calidad y nota). Al guardar pasa a la siguiente.
+3. **Ficha de empresa**: todas las señales con su evidencia y un enlace a la URL de origen, personas, emails, historial, formulario de revisión manual (anuncios activos, apertura reciente) y enlace a su estudio de redes.
+4. **Estudio de redes**: la cola de cada lote (primero las pendientes y caducadas, por grupo y encaje), con el enlace a cada perfil (el anotado, el que enlaza su web o una búsqueda ya preparada que abre la persona) y un formulario corto por red (perfil, última publicación, publicaciones y reels en 90 días, seguidores, calidad y nota). Al guardar pasa a la siguiente; si hay un error, vuelve con lo escrito.
 5. **Exclusiones**: buscar, añadir e importar.
 6. **Créditos**: gasto por verificador y por lote.
 7. **Exportar**: botón por lote que genera los CSV (tres, y el del plan B si la ficha lo activa).

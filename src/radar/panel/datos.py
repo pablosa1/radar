@@ -1,4 +1,4 @@
-"""Consultas del panel (docs/04_arquitectura.md, "Panel local"). Solo leen, salvo `revisar`.
+"""Consultas del panel (docs/04_arquitectura.md, "Panel local"). Solo leen, salvo `revisar` y `guardar_redes`.
 
 El grupo de cada empresa se calcula al abrir la página con la ficha del cliente (sin guardarlo), así
 una revisión manual o una exclusión nueva se ven al momento. `radar puntuar` y exportar sí lo guardan.
@@ -7,7 +7,7 @@ una revisión manual o una exclusión nueva se ven al momento. `radar puntuar` y
 import json
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from radar.config import cargar_ficha
@@ -15,15 +15,19 @@ from radar.db import ahora
 from radar.decisores import ETIQUETAS_FUENTE
 from radar.errores import ErrorRadar
 from radar.estado import avance_lote, hora_local
+from radar.estudio_redes import (ElementoCola, cola, enlaces, estudio_de, guardar, leer_formulario,
+                                 sin_instagram_revisado, siguiente)
 from radar.exclusion import email_excluido, empresas_excluidas
 from radar.ficha import PREFIJO_REVISION
 from radar.puntuacion import (ORDEN_GRUPOS, Empresa, EmailEmpresa, Puntuacion, cargar_empresas, presente,
                               puntuar_empresa, senal_presente)
 from radar.senales.catalogo import catalogo
+from radar.senales.estudio import CALIDADES, FASE, NOMBRES_RED, REDES, RevisionRed, umbrales
 from radar.senales.informe import formatear_valor
 
 # Campos de revisión manual de docs/04; la ficha puede añadir otros con `revision_manual:<campo>`.
-CAMPOS_REVISION = ("redes_abandonadas", "anuncios_activos", "apertura_reciente")
+# Las redes ya no van aquí: tienen su propio estudio (estudio de redes).
+CAMPOS_REVISION = ("anuncios_activos", "apertura_reciente")
 VALORES_REVISION = ("sí", "no")
 ESTADOS_EMAIL = ("verificado", "arriesgado", "desconocido", "invalido", "sin_verificar", "sin_email")
 _RANGO_ESTADO = {"verificado": 0, "arriesgado": 1, "desconocido": 2, None: 3, "invalido": 4}
@@ -206,6 +210,17 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
                         "positiva": presente(valor), "evidencia": f["evidencia"] or "",
                         "url": enlace_seguro(f["url_origen"]), "url_texto": f["url_origen"] or "",
                         "confianza": f["confianza"] or "", "fecha": fecha(f["observada_en"])})
+    ig = estudio_de(con, empresa_id).redes.get("instagram")
+    if ig is not None:  # lo que vio la persona manda sobre los enlaces de la web (como al puntuar)
+        obs = sin_instagram_revisado(ig)
+        senales = [s for s in senales if s["id"] != "SIN_INSTAGRAM"]
+        senales.append({"id": "SIN_INSTAGRAM", "nombre": definiciones["SIN_INSTAGRAM"].nombre, "familia": "redes",
+                        "valor": formatear_valor(obs.valor), "positiva": presente(obs.valor),
+                        "evidencia": obs.evidencia or "", "url": enlace_seguro(obs.url_origen),
+                        "url_texto": obs.url_origen or "", "confianza": obs.confianza or "",
+                        "fecha": fecha(con.execute(
+                            "SELECT MAX(revisada_en) FROM redes_revisadas WHERE empresa_id = ? AND red = 'instagram'",
+                            (empresa_id,)).fetchone()[0])})
     orden = list(definiciones)
     senales.sort(key=lambda s: (orden.index(s["id"]) if s["id"] in orden else len(orden), s["id"]))
 
@@ -246,6 +261,87 @@ def revisar(con: sqlite3.Connection, empresa_id: int, campo: str, valor: str, no
     with con:
         con.execute("INSERT INTO revisiones_manuales (empresa_id, campo, valor, nota, autor, revisada_en)"
                     " VALUES (?, ?, ?, ?, 'panel', ?)", (empresa_id, campo, valor, nota.strip()[:500] or None, ahora()))
+
+
+# --- Estudio de redes ------------------------------------------------------------------------------
+
+CAMPOS_RED = ("perfil", "url", "ultima", "publicaciones", "videos", "seguidores", "calidad", "nota")
+
+
+def _ficha_del_lote(lote: sqlite3.Row) -> dict:
+    ficha = cargar_ficha(lote["cliente"])
+    if ficha is None:
+        raise ErrorRadar(f"El cliente {lote['cliente']} no tiene ficha en clientes/: sin ella no se sabe qué empresas"
+                         " pueden salir en una campaña.")
+    return ficha
+
+
+def cola_redes(con: sqlite3.Connection, lote_id: int) -> dict:
+    lote = lote_por_id(con, lote_id)
+    elementos = cola(con, lote_id, _ficha_del_lote(lote))
+    cuenta = {estado: sum(x.estado == estado for x in elementos) for estado in ("pendiente", "caducada", "revisada")}
+    return {"lote": dict(lote), "elementos": elementos, "cuenta": cuenta, "primera": siguiente(elementos, 0),
+            "validez": int(umbrales()["validez_dias"])}
+
+
+def _numero(n: int | None) -> str:
+    return "" if n is None else str(n)
+
+
+def _valores_guardados(revisiones: dict[str, RevisionRed], links) -> dict[str, dict[str, str]]:
+    """El formulario relleno con la última revisión; si no la hay, con el enlace de su web."""
+    web = {l.red: l.url for l in links if l.origen == "web"}
+    salida = {}
+    for red in REDES:
+        r = revisiones.get(red)
+        if r is None:
+            salida[red] = {c: "" for c in CAMPOS_RED} | {"url": web.get(red, "")}
+            continue
+        salida[red] = {"perfil": "si" if r.tiene_perfil else "no", "url": r.perfil_url or web.get(red, ""),
+                       "ultima": r.ultima_publicacion.isoformat() if r.ultima_publicacion else "",
+                       "publicaciones": _numero(r.publicaciones_90d), "videos": _numero(r.videos_90d),
+                       "seguidores": _numero(r.seguidores), "calidad": r.calidad or "", "nota": r.nota or ""}
+    return salida
+
+
+def formulario_redes(con: sqlite3.Connection, lote_id: int, empresa_id: int,
+                     campos: dict[str, str] | None = None) -> dict:
+    """Lo que necesita la página de una empresa del estudio (con lo enviado, si hubo un error)."""
+    lote = lote_por_id(con, lote_id)
+    ficha = _ficha_del_lote(lote)
+    e = next(iter(cargar_empresas(con, lote_id, [empresa_id])), None)
+    if e is None:
+        raise ErrorRadar("No existe esa empresa en el lote")
+    elementos = cola(con, lote_id, ficha)
+    por_revisar = [x for x in elementos if x.estado != "revisada"]
+    links = enlaces(e)
+    if campos is not None:
+        valores = {red: {c: campos.get(f"{red}_{c}", "") for c in CAMPOS_RED} for red in REDES}
+    else:
+        valores = _valores_guardados(e.redes, links)
+    definiciones = catalogo()
+    senales = [{"nombre": d.nombre, "valor": formatear_valor(e.senales[k].valor), "evidencia": e.senales[k].evidencia or "",
+                "positiva": presente(e.senales[k].valor)}
+               for k, d in definiciones.items() if d.fase == FASE and k in e.senales]
+    return {
+        "lote": dict(lote),
+        "empresa": e.fila | {"id": e.id, "web": enlace_seguro(f"https://{e.fila['dominio']}") if e.fila["dominio"] else None},
+        "enlaces": links, "valores": valores, "senales": senales, "nombres_red": NOMBRES_RED, "calidades": CALIDADES,
+        "posicion": next((i for i, x in enumerate(por_revisar, 1) if x.empresa_id == empresa_id), None),
+        "por_revisar": len(por_revisar), "en_cola": any(x.empresa_id == empresa_id for x in elementos),
+        "siguiente": siguiente(elementos, empresa_id), "hoy": date.today().isoformat(),
+    }
+
+
+def guardar_redes(con: sqlite3.Connection, lote_id: int, empresa_id: int, campos: dict[str, str]) -> ElementoCola | None:
+    """Guarda el estudio de una empresa del lote y devuelve la siguiente por revisar."""
+    lote = lote_por_id(con, lote_id)
+    ficha = _ficha_del_lote(lote)
+    if con.execute("SELECT 1 FROM lote_empresas WHERE lote_id = ? AND empresa_id = ?",
+                   (lote_id, empresa_id)).fetchone() is None:
+        raise ErrorRadar("No existe esa empresa en el lote")
+    guardar(con, empresa_id, leer_formulario(campos), autor="panel")
+    return siguiente(cola(con, lote_id, ficha), empresa_id)
 
 
 # --- Exclusiones y créditos ------------------------------------------------------------------------

@@ -7,7 +7,7 @@ Seguridad, porque el panel enseña datos personales:
   HttpOnly y SameSite=Strict y quita el token de la barra de direcciones.
 - Los formularios (POST) se rechazan si vienen de otro origen; la cookie Strict tampoco viaja desde
   otra web.
-- Solo lectura, salvo exclusiones, revisiones manuales y exportar (docs/04).
+- Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes y exportar (docs/04).
 
 Los formularios se leen a mano (application/x-www-form-urlencoded), sin python-multipart: importar
 exclusiones es pegar el CSV en un cuadro de texto.
@@ -125,7 +125,9 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         respuesta = await call_next(request)
         respuesta.headers.setdefault("Cache-Control", "no-store")
         respuesta.headers.setdefault("X-Frame-Options", "DENY")
-        respuesta.headers.setdefault("Referrer-Policy", "no-referrer")
+        # same-origin y no no-referrer: con no-referrer el navegador manda "Origin: null" en los formularios
+        # del propio panel y la comprobación de origen los rechazaría. A otras webs no se manda nada.
+        respuesta.headers.setdefault("Referrer-Policy", "same-origin")
         respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
         return respuesta
 
@@ -179,7 +181,50 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
                 return avisar(volver, str(error), "error")
         return avisar(volver, "Revisión guardada. El grupo ya la tiene en cuenta.")
 
-    # 4. Exclusiones ------------------------------------------------------------------------------
+    # 4. Estudio de redes ------------------------------------------------------------------------
+    @app.get("/redes", response_class=HTMLResponse)
+    def ver_redes(request: Request):
+        with _bd() as con:
+            return pagina(request, "redes_lotes.html", lotes=datos.lotes(con), seccion="redes")
+
+    @app.get("/lotes/{lote_id}/redes", response_class=HTMLResponse)
+    def ver_cola_redes(request: Request, lote_id: int):
+        with _bd() as con:
+            return pagina(request, "redes.html", c=datos.cola_redes(con, lote_id), seccion="redes")
+
+    @app.get("/lotes/{lote_id}/redes/{empresa_id}", response_class=HTMLResponse)
+    def ver_redes_empresa(request: Request, lote_id: int, empresa_id: int):
+        with _bd() as con:
+            return pagina(request, "redes_empresa.html", f=datos.formulario_redes(con, lote_id, empresa_id),
+                          seccion="redes")
+
+    @app.post("/lotes/{lote_id}/redes/{empresa_id}")
+    async def guardar_redes(request: Request, lote_id: int, empresa_id: int):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_guardar_redes, request, lote_id, empresa_id, campos)
+
+    def _guardar_redes(request: Request, lote_id: int, empresa_id: int, campos: dict[str, str]):
+        with _bd() as con:
+            try:
+                nombre = con.execute("SELECT COALESCE(nombre, dominio) FROM empresas WHERE id = ?",
+                                     (empresa_id,)).fetchone()
+                siguiente = datos.guardar_redes(con, lote_id, empresa_id, campos)
+            except ErrorRadar as error:
+                if "No existe" in str(error):
+                    raise
+                # Se vuelve a enseñar el formulario con lo escrito, para no tener que repetirlo.
+                respuesta = pagina(request, "redes_empresa.html", aviso=("error", str(error)), seccion="redes",
+                                   f=datos.formulario_redes(con, lote_id, empresa_id, campos))
+                respuesta.status_code = 400
+                return respuesta
+        hecho = f"Guardado el estudio de {nombre[0] if nombre else 'la empresa'}."
+        if siguiente is None:
+            return avisar(f"/lotes/{lote_id}/redes", hecho + " No quedan empresas por revisar en este lote: ya se"
+                          " puede puntuar y exportar.")
+        return avisar(f"/lotes/{lote_id}/redes/{siguiente.empresa_id}", hecho + " Siguiente:"
+                      f" {siguiente.nombre or siguiente.dominio}.")
+
+    # 5. Exclusiones ------------------------------------------------------------------------------
     @app.get("/exclusiones", response_class=HTMLResponse)
     def ver_exclusiones(request: Request, buscar: str = ""):
         with _bd() as con:
@@ -226,13 +271,13 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
             texto += "…" if len(r.invalidas) > 5 else ""
         return avisar("/exclusiones", texto, "error" if r.invalidas else "ok")
 
-    # 5. Créditos ---------------------------------------------------------------------------------
+    # 6. Créditos ---------------------------------------------------------------------------------
     @app.get("/creditos", response_class=HTMLResponse)
     def ver_creditos(request: Request):
         with _bd() as con:
             return pagina(request, "creditos.html", c=datos.creditos(con), seccion="creditos")
 
-    # 6. Exportar ---------------------------------------------------------------------------------
+    # 7. Exportar ---------------------------------------------------------------------------------
     @app.get("/exportar", response_class=HTMLResponse)
     def ver_exportar(request: Request):
         from radar.exportar import _nombre_carpeta, carpeta_exportaciones

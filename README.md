@@ -43,6 +43,8 @@ Se ejecuta siempre con `.\.venv\Scripts\python.exe -m radar <comando>`. El lanza
 
 Panel: `.\.venv\Scripts\python.exe -m radar panel` abre el navegador en 127.0.0.1 con un token nuevo (Ctrl+C para cerrarlo).
 
+Estudio de redes (docs/02): `.\.venv\Scripts\python.exe -m radar redes --lote <lote>` lista las empresas por revisar con el enlace a sus perfiles (o una búsqueda que abres tú); se rellena en el panel, en "Estudio de redes". Radar no visita las redes ni busca en Google.
+
 Las claves de los verificadores, de LibreBOR (`LIBREBOR_ACCESS_ID` y `LIBREBOR_ACCESS_KEY`) y de Hunter van en `.env` (copia `.env.example`). `.env`, `datos/` y `exportaciones/` no se suben a git.
 
 Buscar a quien decide fuera de la web (docs/03, apartado 1b):
@@ -77,7 +79,8 @@ Plan B (`alternativa_generico: true` en la ficha): `radar verificar` comprueba t
 - [ ] Con el abogado: el plan B (escribir al genérico a la atención de una persona con nombre).
 - [ ] Plan B en Smartlead: crear la campaña aparte para `smartlead_generico.csv`, con un texto para un buzón compartido ("¿podéis hacérselo llegar a…?").
 - [ ] URL de contacto de Crece para el identificador de RadarBot (ahora es un email; docs/05 pide una URL).
-- [ ] Implementar el estudio de redes (docs/02, decidido el 2026-12-06): tabla `redes_revisadas`, cola y formulario en el panel, `radar redes`, señales nuevas y cambio de la ficha de Mafix.
+- [x] Estudio de redes (docs/02, hecho el 2026-12-06): `radar redes` y el panel ("Estudio de redes"), señales nuevas y ficha de Mafix cambiada.
+- [ ] Primer estudio de redes real sobre un lote: revisar unas 20 empresas, comprobar que los umbrales (90 días, 6 publicaciones) separan bien y que la columna `redes` sirve para el primer email.
 - [ ] Decidir qué ampliaciones de [docs/06](docs/06_ampliaciones.md) se hacen. La primera propuesta es aprender los formatos de email de nuestras verificaciones y mirar el MX del dominio (necesita `dnspython`: aprobar la dependencia).
 - [x] Señales clave de Mafix: confirmadas con la entrevista (diciembre de 2026); ver `clientes/mafix.yaml`.
 - [ ] Exclusividad del Departamento de marketing (un negocio por sector y zona): cuando Mafix tenga clientes con exclusividad, añadir sus competidores directos a la lista de exclusión o a la ficha.

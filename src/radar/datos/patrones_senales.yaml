@@ -59,6 +59,12 @@ redes:
 no_son_cuentas: [sharer, sharer.php, share, share.php, intent, dialog, p, reel, reels, watch, embed, plugins,
                  hashtag, sharearticle, tr, explore, home, home.php, search, results, playlist, shorts]
 
+# Estudio de redes (lo anota una persona en el panel; docs/02, apartado "Estudio de redes").
+estudio_redes:
+  dias_abandonadas: 90          # REDES_ABANDONADAS: más días que estos desde la última publicación
+  minimo_publicaciones_90d: 6   # POCA_ACTIVIDAD_REDES: menos de estas en 90 días (una cada dos semanas)
+  validez_dias: 60              # pasado este tiempo, la empresa vuelve a la cola del estudio
+
 # SIN_VIDEO: un <video> o un reproductor incrustado de uno de estos (un enlace al canal no cuenta).
 video: [youtube.com/embed, youtube-nocookie.com/embed, player.vimeo.com, fast.wistia.]
 

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% set e = f.empresa %}
+{% block titulo %}Redes · {{ e.nombre or e.dominio }}{% endblock %}
+{% block contenido %}
+<p class="pequeno"><a href="/lotes/{{ f.lote.id }}/redes">← Estudio de redes · {{ f.lote.nombre }}</a>
+{% if f.posicion %} · empresa {{ f.posicion }} de {{ f.por_revisar }} por revisar{% elif not f.en_cola %} · no está en la cola (descartada o sin quien decide){% endif %}</p>
+<h1>{{ e.nombre or e.dominio }}</h1>
+<p class="sub">{% if e.web %}<a href="{{ e.web }}" target="_blank" rel="noopener noreferrer">{{ e.dominio }}</a>{% endif %}{% if e.municipio %} · {{ e.municipio }}{% endif %}
+ · <a href="/empresas/{{ e.id }}?lote={{ f.lote.id }}">ficha de la empresa</a></p>
+
+<p class="enlaces-red"><strong>Abrir:</strong>
+{% for l in f.enlaces %}<a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.nombre }}{% if l.origen == 'web' %} (enlazado en su web){% elif l.origen == 'búsqueda' %} (buscar){% endif %}</a>{% endfor %}</p>
+<p class="pequeno">Anota solo cifras y fechas de la cuenta del negocio: nada de sus seguidores, comentarios ni cuentas personales.
+Cuenta lo de los últimos 90 días. Si no lo encuentras, deja la red en «sin revisar» (Instagram se revisa siempre).</p>
+
+<form method="post" action="/lotes/{{ f.lote.id }}/redes/{{ e.id }}">
+{% for red, nombre in f.nombres_red.items() %}{% set v = f.valores[red] %}
+<fieldset class="red">
+  <legend>{{ nombre }}</legend>
+  <div class="fila-formulario">
+    <div><label for="{{ red }}_perfil">Perfil</label>
+      <select id="{{ red }}_perfil" name="{{ red }}_perfil">
+        <option value="" {{ 'selected' if not v.perfil }}>{{ 'Elige…' if red == 'instagram' else 'Sin revisar' }}</option>
+        <option value="si" {{ 'selected' if v.perfil == 'si' }}>Tiene perfil</option>
+        <option value="no" {{ 'selected' if v.perfil == 'no' }}>No tiene</option>
+      </select></div>
+    <div><label for="{{ red }}_url">Enlace al perfil{% if red != 'facebook' %} o @usuario{% endif %}</label>
+      <input type="text" class="largo" id="{{ red }}_url" name="{{ red }}_url" value="{{ v.url }}" maxlength="300"></div>
+    <div><label for="{{ red }}_ultima">Última publicación</label>
+      <input type="date" id="{{ red }}_ultima" name="{{ red }}_ultima" value="{{ v.ultima }}" max="{{ f.hoy }}"></div>
+    <div><label for="{{ red }}_publicaciones">Publicaciones (90 días)</label>
+      <input type="text" class="corto" id="{{ red }}_publicaciones" name="{{ red }}_publicaciones" value="{{ v.publicaciones }}" inputmode="numeric"></div>
+    <div><label for="{{ red }}_videos">Reels o vídeos (90 días)</label>
+      <input type="text" class="corto" id="{{ red }}_videos" name="{{ red }}_videos" value="{{ v.videos }}" inputmode="numeric"></div>
+    <div><label for="{{ red }}_seguidores">Seguidores</label>
+      <input type="text" class="corto" id="{{ red }}_seguidores" name="{{ red }}_seguidores" value="{{ v.seguidores }}" placeholder="1.240"></div>
+    <div><label for="{{ red }}_calidad">Calidad del contenido</label>
+      <select id="{{ red }}_calidad" name="{{ red }}_calidad">
+        <option value="" {{ 'selected' if not v.calidad }}>—</option>
+        {% for cal in f.calidades %}<option value="{{ cal }}" {{ 'selected' if v.calidad == cal }}>{{ cal }}</option>{% endfor %}
+      </select></div>
+    <div style="flex:1"><label for="{{ red }}_nota">Nota sobre su contenido</label>
+      <input type="text" id="{{ red }}_nota" name="{{ red }}_nota" value="{{ v.nota }}" maxlength="300" style="width:100%" placeholder="por ejemplo: solo publica promociones"></div>
+  </div>
+</fieldset>
+{% endfor %}
+<p class="pequeno">Calidad pobre: fotos de banco o de móvil sin cuidar, sin caras del equipo, sin texto que venda.
+Mejorable: cuidada pero sin vídeo o sin constancia. Buena: no necesita ayuda con el contenido.</p>
+<p><button type="submit">Guardar{% if f.siguiente %} y pasar a la siguiente{% endif %}</button>
+{% if f.siguiente %} <a href="/lotes/{{ f.lote.id }}/redes/{{ f.siguiente.empresa_id }}">Saltar esta</a>{% endif %}</p>
+</form>
+
+{% if f.senales %}
+<h2>Señales del estudio</h2>
+<table>
+<thead><tr><th>Señal</th><th>Valor</th><th>Evidencia</th></tr></thead>
+<tbody>{% for s in f.senales %}
+<tr class="{{ '' if s.positiva else 'apagado' }}"><td>{% if s.positiva %}<strong>{{ s.nombre }}</strong>{% else %}{{ s.nombre }}{% endif %}</td><td>{{ s.valor }}</td><td class="evidencia">{{ s.evidencia }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% endif %}
+{% endblock %}

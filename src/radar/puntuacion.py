@@ -19,6 +19,8 @@ valor es sí. Los puntos ordenan dentro de cada grupo (cada señal clave suma 10
 
 Una señal de confianza baja (p. ej. "sin Instagram" en una web pintada con JavaScript) no cuenta
 ni como clave ni para el encaje; el motivo lo dice.
+Estudio de redes (src/radar/estudio_redes.py): si una persona revisó su Instagram, SIN_INSTAGRAM sale de
+lo que vio y no de los enlaces de la web (una web puede no enlazar un Instagram que sí existe).
 Una web caída, no encontrada o aparcada solo descarta si no hay email utilizable: un contacto ya
 verificado sigue valiendo aunque la web falle hoy.
 Un email excluido nunca cuenta como utilizable, aunque esté verificado.
@@ -34,6 +36,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from radar.db import ahora
+from radar.estudio_redes import cargar_revisiones, sin_instagram_revisado
 from radar.exclusion import email_excluido, empresas_excluidas
 from radar.ficha import PREFIJO_REVISION
 from radar.nombres import sin_tildes
@@ -77,6 +80,7 @@ class Empresa:
     revisiones: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)  # campo → (valor, nota)
     personas: dict[int, dict] = field(default_factory=dict)
     emails: list[EmailEmpresa] = field(default_factory=list)
+    redes: dict = field(default_factory=dict)  # estudio de redes: red → última RevisionRed
 
 
 @dataclass
@@ -141,6 +145,13 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
         empresas[f["empresa_id"]].emails.append(EmailEmpresa(
             f["id"], f["email"], f["tipo"], f["origen"], f["estado_verificacion"], f["persona_id"],
             email_excluido(con, f["email"]), f["fuente"]))
+    for empresa_id, redes in cargar_revisiones(con, ids).items():
+        e = empresas[empresa_id]
+        e.redes = redes
+        if "instagram" in redes:
+            obs = sin_instagram_revisado(redes["instagram"])
+            e.senales["SIN_INSTAGRAM"] = Senal("SIN_INSTAGRAM", nombres.get("SIN_INSTAGRAM", "SIN_INSTAGRAM"),
+                                               obs.valor, obs.evidencia, obs.url_origen, obs.confianza)
     return list(empresas.values())
 
 

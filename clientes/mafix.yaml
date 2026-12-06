@@ -14,11 +14,16 @@
 # - No quieren negocios con agencia y contentos; pero su mejor cliente venía de una agencia con la que
 #   no estaba conforme → agencia actual resta poco (-1) y no descarta.
 # - Decide el dueño, fundador o gerente; rara vez el de comunicación → `cargos_preferidos`.
+# - Lo que más dice si necesitan el Sistema de contenido es cómo tienen las redes. Radar no las visita: una
+#   persona las revisa a mano en el panel (estudio de redes, docs/02) → REDES_ABANDONADAS, SIN_REDES y
+#   CONTENIDO_POBRE son señales clave; SIN_REELS y POCA_ACTIVIDAD_REDES suman al encaje. Sin revisar no
+#   cuentan: se puede volver a puntuar después de revisar.
 # - Oferta de entrada: auditoría de redes con el planning del mes (contenido) o calculadora de
 #   resultados en 20 minutos (captación) → `oferta_entrada`, que sale en smartlead.csv.
 #
 # Grupos (src/radar/puntuacion.py):
-#   A: email de persona verificado + sector objetivo + una señal clave (ya invierte o busca ayuda ahora).
+#   A: email de persona verificado + sector objetivo + una señal clave (ya invierte, busca ayuda ahora o
+#      sus redes están paradas, no existen o tienen contenido pobre).
 #   B: email de persona verificado y encaje >= 3 (un sector objetivo ya suma 3).
 #   C: email arriesgado, solo email genérico o encaje bajo.
 #   Descartada: excluida, competidor, sin web, hostelería, tamaño fuera de 5-50, ningún servicio posible
@@ -36,15 +41,18 @@ servicios:                # a igualdad de señales se propone el primero
   - nombre: Sistema de contenido
     provincias: [Murcia, Alicante, Almería, Valencia, Albacete]   # grabación presencial: ida y vuelta en el día
     solo_sectores_objetivo: false
-    senales: [SIN_VIDEO, SIN_INSTAGRAM, BLOG_STALE, HIRING_ROLE, 'revision_manual:redes_abandonadas']
+    senales: [REDES_ABANDONADAS, SIN_REDES, CONTENIDO_POBRE, SIN_REELS, POCA_ACTIVIDAD_REDES, SIN_VIDEO,
+              SIN_INSTAGRAM, BLOG_STALE, HIRING_ROLE]
     oferta_entrada: "Auditoría gratis de sus redes con el planning del próximo mes: guiones y referencias de fotos para su negocio"
 
-# Intención: ya gasta en publicidad digital o busca a alguien para hacerlo.
+# Intención: ya gasta en publicidad digital, busca a alguien para hacerlo o sus redes piden ayuda.
 senales_clave:            # cualquiera de estas (con sector objetivo) → grupo A
   - RUNNING_META_ADS      # ya paga Meta Ads: Mafix lo gestiona con previsión y garantía
   - RUNNING_GOOGLE_ADS    # invierte en anuncios: abierto a probar Meta
   - HIRING_ROLE           # busca community manager o marketing: Mafix es la alternativa por cuota
-  - revision_manual:redes_abandonadas
+  - REDES_ABANDONADAS     # estudio de redes: más de 90 días sin publicar
+  - SIN_REDES             # estudio de redes: no tiene perfil
+  - CONTENIDO_POBRE       # estudio de redes: contenido de baja calidad
 requisitos_a: [SECTOR_OBJETIVO]
 
 senales_apoyo:            # se muestran y se exportan
@@ -61,6 +69,8 @@ pesos:
   LIKELY_OWNER: 2         # lo lleva el dueño, que es quien decide
   SIN_INSTAGRAM: 2        # no está en la red principal del servicio
   SIN_VIDEO: 2            # sin vídeo: reels y contenido
+  SIN_REELS: 2            # estudio de redes: ningún reel ni vídeo en 90 días
+  POCA_ACTIVIDAD_REDES: 1 # estudio de redes: menos de 6 publicaciones en 90 días
   BLOG_STALE: 1           # contenido abandonado
   COPYRIGHT_ANTIGUO: 1    # web descuidada
   OPEN_ROLES: 1           # está contratando: crece

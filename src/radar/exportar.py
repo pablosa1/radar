@@ -1,7 +1,8 @@
 """Fase 6: exportar (docs/01_especificacion.md, apartado 9). Tres archivos en exportaciones/<lote>/, cuatro
 con el plan B:
 
-1. smartlead.csv: grupos de `exportar_grupos` (por defecto A y B), una fila por persona. Solo emails
+1. smartlead.csv: grupos de `exportar_grupos` (por defecto A y B), una fila por persona. La columna `redes`
+   lleva lo que anotó el estudio de redes (vacía si no se revisó), para que el email hable de ellas. Solo emails
    `verificado` (o `arriesgado` si la ficha lo acepta), nunca uno excluido, inválido, desconocido o sin
    verificar; y no se repite un email ya exportado en otra ocasión (salvo con `repetir`). Para Smartlead:
    separado por comas, UTF-8 sin BOM.
@@ -30,10 +31,11 @@ from pathlib import Path
 from radar.db import ahora
 from radar.decisores import ETIQUETAS_FUENTE
 from radar.errores import ErrorRadar
+from radar.estudio_redes import resumen_redes
 from radar.puntuacion import EmailEmpresa, Puntuacion, puntuar, utilizables
 
 COLUMNAS_SMARTLEAD = ["email", "first_name", "last_name", "company_name", "website", "cargo", "grupo",
-                      "senal_principal", "evidencia", "municipio", "servicio", "oferta_entrada", "sector",
+                      "senal_principal", "evidencia", "redes", "municipio", "servicio", "oferta_entrada", "sector",
                       "origen_contacto"]
 PERSONAS_EN_COMPLETO = 2
 ARCHIVO_ALTERNATIVA = "smartlead_generico.csv"
@@ -157,6 +159,7 @@ def _filas_smartlead(resultados: list[Puntuacion], ficha: dict, ya: set[int], pe
                 "grupo": r.grupo,
                 "senal_principal": principal.nombre if principal else "",
                 "evidencia": _texto_seguro(principal.evidencia) if principal else "",
+                "redes": _texto_seguro(resumen_redes(e.redes)),
                 "municipio": _texto_seguro(e.fila.get("municipio")),
                 "servicio": r.servicio,
                 "oferta_entrada": r.oferta_entrada,
@@ -194,6 +197,7 @@ def _filas_alternativa(resultados: list[Puntuacion], ficha: dict, ya: set[int], 
             "grupo": r.alternativa,
             "senal_principal": principal.nombre if principal else "",
             "evidencia": _texto_seguro(principal.evidencia) if principal else "",
+            "redes": _texto_seguro(resumen_redes(e.redes)),
             "municipio": _texto_seguro(e.fila.get("municipio")),
             "servicio": r.servicio,
             "oferta_entrada": r.oferta_entrada,

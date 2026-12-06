@@ -33,7 +33,7 @@ td.col-grupo { min-width: 260px; max-width: 420px; }
 .pequeno { font-size: 12px; color: var(--gris); }
 form.filtros { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin: 16px 0; padding: 12px; background: var(--fondo); }
 label { display: block; font-size: 12px; color: var(--gris-oscuro); }
-select, input[type=text], textarea { font: inherit; padding: 5px 8px; border: 1px solid var(--gris); background: #fff; color: var(--negro); }
+select, input[type=text], input[type=date], textarea { font: inherit; padding: 5px 8px; border: 1px solid var(--gris); background: #fff; color: var(--negro); }
 textarea { width: 100%; min-height: 120px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 button { font: inherit; padding: 6px 16px; background: var(--negro); color: #fff; border: 1px solid var(--negro); cursor: pointer; }
 button:hover { background: var(--gris-oscuro); }
@@ -46,4 +46,9 @@ dl.datos { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px;
 dl.datos dt { color: var(--gris); }
 dl.datos dd { margin: 0; }
 details summary { cursor: pointer; color: var(--gris-oscuro); margin: 8px 0; }
+fieldset.red { border: 1px solid var(--gris-claro); padding: 10px 14px 14px; margin: 0 0 14px; }
+fieldset.red legend { font-weight: 700; padding: 0 6px; }
+fieldset.red input.corto { width: 110px; }
+fieldset.red input.largo { width: 340px; max-width: 100%; }
+.enlaces-red a { margin-right: 14px; white-space: nowrap; }
 @media (max-width: 900px) { .dos-columnas { grid-template-columns: 1fr; } main, header { padding-left: 16px; padding-right: 16px; } }

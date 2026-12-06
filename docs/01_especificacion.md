@@ -106,7 +106,7 @@ Ver [03_decisores_y_emails.md](03_decisores_y_emails.md). Las otras fuentes (CSV
 
 ### 7b. Estudio de redes
 
-Radar no visita redes sociales: prepara una cola con las empresas que pueden salir en una campaña y una persona revisa su perfil en el navegador y rellena unos datos en el panel. De ahí salen las señales de redes (`REDES_ABANDONADAS`, `SIN_REELS`, `CONTENIDO_POBRE`…). Qué se anota, las reglas y por qué es manual, en [02_senales.md](02_senales.md), apartado "Estudio de redes". Es opcional: sin revisar, esas señales no cuentan, y se puede volver a puntuar después. **Pendiente de implementar.**
+Radar no visita redes sociales: prepara una cola con las empresas que pueden salir en una campaña y una persona revisa su perfil en el navegador y rellena unos datos en el panel. De ahí salen las señales de redes (`REDES_ABANDONADAS`, `SIN_REELS`, `CONTENIDO_POBRE`…). Qué se anota, las reglas y por qué es manual, en [02_senales.md](02_senales.md), apartado "Estudio de redes". Es opcional: sin revisar, esas señales no cuentan, y se puede volver a puntuar después. `radar redes --lote <lote>` lista la cola; se rellena en el panel, en "Estudio de redes", que al guardar pasa a la siguiente.
 
 ### 8. Puntuar
 
@@ -127,7 +127,7 @@ Cada empresa guarda el motivo de su grupo, en texto legible: "A: píxel de Meta 
 
 Tres archivos por lote (cuatro con el plan B), en `exportaciones/<lote>/`:
 
-1. **`smartlead.csv`**: solo grupos elegidos (por defecto A y B), una fila por persona. Columnas: `email`, `first_name`, `last_name`, `company_name`, `website`, `cargo`, `grupo`, `senal_principal`, `evidencia`, `municipio`, `servicio`, `oferta_entrada`, `sector` (servicio de la ficha que proponer y su oferta de entrada, para personalizar el primer email) y `origen_contacto` (de dónde salió la persona: web de la empresa, CSV de entrada, BORME o Hunter, para poder decírselo; artículo 14 del RGPD). Los nombres de las columnas propias se mapean en Smartlead al importar.
+1. **`smartlead.csv`**: solo grupos elegidos (por defecto A y B), una fila por persona. Columnas: `email`, `first_name`, `last_name`, `company_name`, `website`, `cargo`, `grupo`, `senal_principal`, `evidencia`, `redes` (resumen del estudio de redes, vacío si no se revisó), `municipio`, `servicio`, `oferta_entrada`, `sector` (servicio de la ficha que proponer y su oferta de entrada, para personalizar el primer email) y `origen_contacto` (de dónde salió la persona: web de la empresa, CSV de entrada, BORME o Hunter, para poder decírselo; artículo 14 del RGPD). Los nombres de las columnas propias se mapean en Smartlead al importar.
 2. **`completo.csv`**: todas las empresas con todas las señales en columnas, personas (con su fuente), emails, estados, motivos y la alternativa del plan B.
 3. **`descartes.csv`**: empresas descartadas y por qué.
 4. **`smartlead_generico.csv`** (plan B): empresas con alternativa A o B, una fila con el genérico verificado y el nombre y cargo de quien decide. Mismas columnas que `smartlead.csv`, para una campaña aparte.

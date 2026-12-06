@@ -84,15 +84,19 @@ Se calculan en la fase de decisores. Detalle en [03_decisores_y_emails.md](03_de
 | `YC_BACKED`, `ACCELERATOR`, `FUNDING_ROUND` | Pensadas para startups de EE. UU. |
 | `REGISTRY_VERIFIED` | No está claro qué registro consulta Sellbird. En España se podría usar el CIF del aviso legal más adelante |
 
-## Estudio de redes *(revisión manual guiada; decidido el 2026-12-06, pendiente de implementar)*
+## Estudio de redes *(revisión manual guiada; decidido y hecho el 2026-12-06)*
 
 Para Mafix, el estado de las redes de un negocio es la señal que más dice: si no publica, no hace vídeo o su contenido es pobre, necesita el Sistema de contenido. Por eso el estudio de redes entra en el pipeline como un paso propio.
 
 **Por qué es manual.** Radar no visita redes sociales. Leer las páginas de Instagram, TikTok o Facebook con un programa lo prohíben sus condiciones y su robots.txt. La API oficial de Instagram solo da datos de cuentas de empresa o de creador, y en las clínicas dentales revisadas la mayoría no lo son, así que dejaría fuera a casi todas (posible ampliación en [06_ampliaciones.md](06_ampliaciones.md)). Radar prepara el trabajo y una persona mira el perfil en su navegador.
 
-**Quién entra en la cola.** Las empresas del lote no descartadas y con persona (o con alternativa del plan B): las que pueden salir en una campaña. Van ordenadas por encaje. **Cómo se encuentra el perfil.** Radar pone en la cola el enlace a cada red que enlaza la web (`REDES_ENLAZADAS`). Si la web no enlaza ninguna, la cola muestra una búsqueda ya preparada (el nombre del negocio y su municipio, limitada a instagram.com) que la persona abre con un clic. Radar no hace esa búsqueda: las condiciones de Google y su robots.txt no permiten buscar con un programa. Hacerla automática con una API oficial de búsqueda es una ampliación (docs/06). Con el perfil delante, son unos 2 minutos por empresa. Una revisión vale 60 días; pasado ese tiempo, la empresa vuelve a la cola si se va a exportar otra vez.
+**Quién entra en la cola.** Las empresas del lote no descartadas y con quien decide (también las del plan B): las que pueden salir en una campaña, incluidas las de C, que pueden subir a B con lo que se anote. Primero las pendientes y las caducadas, por grupo y encaje; al final las revisadas. `radar redes --lote <lote>` la lista en la terminal y el panel la recorre ("Estudio de redes").
 
-**Qué se anota**, por red (Instagram siempre; Facebook y TikTok si los tiene), en un formulario del panel:
+**Cómo se encuentra el perfil.** Para cada red (Instagram, Facebook y TikTok) la cola enlaza el perfil que ya se anotó, el que enlaza la web (`REDES_ENLAZADAS`) o, si no hay ninguno, una búsqueda ya preparada (`site:instagram.com "nombre del negocio" municipio`) que la persona abre con un clic. Radar no hace esa búsqueda: las condiciones de Google y su robots.txt no permiten buscar con un programa. Hacerla automática con una API oficial de búsqueda es una ampliación (docs/06). Con el perfil delante, son unos 2 minutos por empresa. Al guardar, el panel pasa a la siguiente.
+
+**Cuánto vale una revisión.** 60 días (`estudio_redes.validez_dias` en `patrones_senales.yaml`). Después la empresa vuelve a la cola como caducada; sus señales siguen contando hasta que se revise otra vez. Cuenta la última revisión de cada red y se guarda el historial (`redes_revisadas`).
+
+**Qué se anota**, por red (Instagram siempre; Facebook y TikTok si se revisan), en un formulario del panel. Lo que se escribe se comprueba: el enlace tiene que ser de esa red (o `@usuario` en Instagram y TikTok), la fecha no puede ser futura, las cifras admiten "1.240" o "12,5 mil", no puede haber más reels que publicaciones, y si la última publicación tiene más de 90 días no puede haber publicaciones en esos 90 días.
 
 | Campo | Ejemplo |
 | --- | --- |
@@ -101,24 +105,27 @@ Para Mafix, el estado de las redes de un negocio es la señal que más dice: si 
 | Publicaciones en los últimos 90 días | 2 |
 | Reels o vídeos en los últimos 90 días | 0 |
 | Seguidores | 1.240 |
-| Calidad del contenido | buena / mejorable / pobre (fotos de banco o de móvil sin cuidar, sin caras del equipo, sin texto que venda) |
+| Calidad del contenido | pobre: fotos de banco o de móvil sin cuidar, sin caras del equipo, sin texto que venda; mejorable: cuidada, pero sin vídeo o sin constancia; buena: no necesita ayuda con el contenido |
 | Nota | texto corto, por ejemplo "solo publica promociones" |
 
 **Señales que salen** (confianza alta, porque las anota una persona; `url_origen` es el perfil):
 
 | id | Qué indica | Regla | Valor |
 | --- | --- | --- | --- |
-| `SIN_REDES` | No tiene perfil en ninguna red revisada | Revisado y sin perfil | sí/no |
-| `REDES_ABANDONADAS` | Redes paradas | Última publicación hace más de 90 días (configurable) | sí/no + fecha |
-| `POCA_ACTIVIDAD_REDES` | Publica poco | Menos de 6 publicaciones en 90 días (menos de una cada dos semanas) | sí/no + número |
-| `SIN_REELS` | No hace vídeo en redes | Ningún reel o vídeo en 90 días | sí/no |
-| `CONTENIDO_POBRE` | Contenido de baja calidad | Calidad marcada como "pobre" | sí/no + nota |
-| `SEGUIDORES_INSTAGRAM` | Tamaño de su audiencia | El número anotado | número |
+| `SIN_REDES` | No tiene perfil en ninguna red revisada | Ninguna de las redes revisadas tiene perfil | sí/no |
+| `REDES_ABANDONADAS` | Redes paradas | Su publicación más reciente, de todas sus redes, tiene más de 90 días el día de la revisión (configurable). Sin fecha: sí si no hay ninguna publicación en 90 días | sí/no + fecha |
+| `POCA_ACTIVIDAD_REDES` | Publica poco | Menos de 6 publicaciones en 90 días en su red más activa (menos de una cada dos semanas; configurable) | sí/no + número |
+| `SIN_REELS` | No hace vídeo en redes | Ningún reel ni vídeo en 90 días en ninguna red | sí/no |
+| `CONTENIDO_POBRE` | Contenido de baja calidad | Todas sus redes con calidad anotada están marcadas como "pobre" | sí/no + nota |
+| `SEGUIDORES_INSTAGRAM` | Tamaño de su audiencia | El número anotado (0 si no tiene Instagram) | número |
 
-- La evidencia es una frase lista para el email: "Instagram @clinicaejemplo: última publicación el 12 de junio de 2026 y ningún reel en 90 días (revisado a mano el 2026-12-06)". Va a `smartlead.csv` como cualquier otra señal, para que el primer email hable de sus redes.
-- Sin revisar, estas señales quedan `desconocido`: no suman ni restan. `radar puntuar` y `radar exportar` se pueden repetir después de revisar.
+- La evidencia es una frase lista para el email: "Instagram @clinicaejemplo: última publicación el 12 de junio de 2026 (revisado a mano el 2026-12-06)". Si una de estas es la señal principal, va a la columna `evidencia` de `smartlead.csv`, como cualquier otra. Además, la columna `redes` lleva siempre el resumen del estudio ("Instagram @clinicaejemplo: última publicación el 12 de junio de 2026 · ninguna publicación y ningún reel en 90 días · 1.240 seguidores · contenido pobre"), para que el primer email hable de sus redes.
+- Sin revisar no hay observación: no suman ni restan. Si no tiene perfil en ninguna red, `SIN_REDES` es sí y las de actividad son no (no se cuenta dos veces). Un dato que no se anotó deja su señal `desconocido`.
+- Se calculan al guardar la revisión, no con `radar senales`. El grupo del panel las tiene en cuenta al momento; para los archivos, se vuelve a exportar (puntúa antes).
+- Si se revisó su Instagram, `SIN_INSTAGRAM` sale de lo que vio la persona y no de los enlaces de la web: muchas webs no enlazan un Instagram que sí existe.
+- Los umbrales (90 días, 6 publicaciones, 60 días de validez) están en `src/radar/datos/patrones_senales.yaml`, apartado `estudio_redes`.
 - Solo se anotan datos agregados de la cuenta del negocio. Nada de sus seguidores, comentarios, fotos ni cuentas personales (docs/05).
-- En la ficha de Mafix, `REDES_ABANDONADAS`, `SIN_REDES` y `CONTENIDO_POBRE` sustituirán a `revision_manual:redes_abandonadas` como señales clave del Sistema de contenido, y `SIN_REELS` y `POCA_ACTIVIDAD_REDES` sumarán al encaje. Se cambia al implementarlo: hoy la ficha no admite señales que no existen.
+- En la ficha de Mafix, `REDES_ABANDONADAS`, `SIN_REDES` y `CONTENIDO_POBRE` sustituyen a `revision_manual:redes_abandonadas` como señales clave, y `SIN_REELS` (2) y `POCA_ACTIVIDAD_REDES` (1) suman al encaje. Todas cuentan para el Sistema de contenido.
 
 ## Otras señales de Mafix que quedan como revisión manual
 
@@ -126,4 +133,4 @@ El [plan piloto](../../Plan_Piloto_Murcia.md) pide comprobar a mano:
 - Anuncios activos con poca calidad visual.
 - Apertura reciente o cambio de local.
 
-El panel tiene un campo por empresa para anotar estas revisiones (`revisiones_manuales`: sí/no, nota, fecha y quién), y la ficha del cliente puede usarlas como señal clave (`revision_manual:anuncios_activos`…). El campo `redes_abandonadas` se mantiene hasta que el estudio de redes esté hecho.
+El panel tiene un campo por empresa para anotar estas revisiones (`revisiones_manuales`: sí/no, nota, fecha y quién), y la ficha del cliente puede usarlas como señal clave (`revision_manual:anuncios_activos`…). El campo `redes_abandonadas` ya no está en el formulario: lo sustituye el estudio de redes. Las revisiones antiguas se conservan, y una ficha aún puede usar `revision_manual:redes_abandonadas`.

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %}Estudio de redes{% endblock %}
+{% block contenido %}
+<h1>Estudio de redes</h1>
+<p class="sub">Radar no visita las redes sociales ni busca en Google. Para cada empresa que puede salir en una campaña,
+prepara el enlace a sus perfiles (o una búsqueda que abres tú) y un formulario corto. Tú miras el perfil en tu
+navegador y anotas lo que ves: unos 2 minutos por empresa. Elige el lote.</p>
+{% if not lotes %}
+<p>No hay lotes. Crea uno con <code>radar importar &lt;archivo.csv&gt; --cliente &lt;cliente&gt; --lote &lt;nombre&gt;</code>.</p>
+{% else %}
+<table>
+<thead><tr><th>Lote</th><th>Cliente</th><th class="num">Empresas</th><th></th></tr></thead>
+<tbody>
+{% for l in lotes %}
+<tr>
+  <td><strong>{{ l.nombre }}</strong><div class="pequeno">creado {{ l.creado }}</div></td>
+  <td>{{ l.cliente }}</td>
+  <td class="num">{{ l.avance.total }}</td>
+  <td><a href="/lotes/{{ l.id }}/redes">Abrir la cola del estudio</a></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% endblock %}
