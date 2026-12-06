@@ -18,6 +18,7 @@ Ideas para después de la versión 1. **Ninguna está hecha**: cada una se decid
 | 10 | Subir a Smartlead por API | Quitar la importación a mano | 0 € | Clave de Smartlead | Pequeño |
 | 11 | Instagram por API oficial | Estudio de redes automático en cuentas profesionales | 0 € | App de desarrollador de Meta y cuenta profesional de Instagram | Medio |
 | 12 | Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | Elegir servicio, clave en `.env` y aprobarlo | Pequeño |
+| 13 | Calendario de llamadas | Ver y gestionar en el panel las llamadas con los interesados, cada una con su ficha | 0 € (o el del calendario que se conecte) | Decidir qué calendario usa el cliente y si se conecta por API | Medio |
 
 ## Detalle
 
@@ -54,6 +55,12 @@ Python no trae consulta de MX, así que haría falta `dnspython` (licencia ISC).
 **11. Instagram por API oficial.** La API de Instagram da seguidores, publicaciones y fechas de otras cuentas, pero solo si son de empresa o de creador. En las clínicas dentales revisadas el 2026-12-06 la mayoría son cuentas personales, así que el estudio de redes se hace a mano (docs/02). Si con más lotes se ve que muchas cuentas sí son profesionales, se puede rellenar automáticamente esa parte y dejar a mano solo el resto.
 
 **12. Encontrar perfiles con una API de búsqueda.** Cuando la web no enlaza sus redes, hoy la persona abre una búsqueda preparada. Una API oficial de búsqueda (la de Google u otra) haría esa búsqueda sola y dejaría el enlace al perfil en la cola. Buscar en Google con un programa sin su API no se puede: sus condiciones y su robots.txt lo prohíben. Antes de elegir servicio, comprobar disponibilidad, condiciones y precio en su documentación oficial.
+
+**13. Calendario de llamadas.** Una pantalla "Llamadas" en el panel con las reuniones agendadas con los interesados, en vista de semana y de lista. Cada llamada lleva la empresa (enlace a su ficha, con las señales y el estudio de redes), quién decide, el servicio y la oferta de entrada que se propuso, y lo que respondió. Después de la llamada, un clic para decir cómo fue (hecha y válida, no válida, no se presentó, reprogramada) y una nota: con eso se mide el coste por reunión válida y se afina a quién escribir. Dos maneras de llenarlo:
+- **A mano**, desde la ficha de la empresa ("agendar llamada"): sin dependencias ni servicios externos.
+- **Conectado al calendario donde reservan los interesados** (el que elija el cliente): Radar leería las reservas por su API oficial y las cruzaría con la empresa por el email. Es una fuente externa con datos de personas (nombre, email, hora): clave en `.env`, solo lectura y visto bueno antes. Antes de elegir, comprobar la API y sus condiciones en su documentación oficial.
+
+Tablas nuevas: `llamadas(id, empresa_id, persona_id, empieza, termina, estado, resultado, nota, origen, creada_en)`. La exportación diaria a un `.ics` permitiría verlas en cualquier calendario sin conectar nada. Una llamada no cuenta como envío: Radar sigue sin enviar emails.
 
 ## Orden propuesto
 

@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Propuesta para Mafix Studios</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE propuesta seria y sobria de una agencia: pocas palabras, mucho aire, nada que no sea cierto
+   IDEA el símbolo de Quórum: una curva que sube y acaba en un punto, que aquí es la primera reunión
+   PICTURE la curva del plan, del alta a las primeras reuniones, con sus cinco hitos debajo
+   COLOUR blanco, negro y grises cálidos (#8E8A83 en la curva), bandas en gris piedra; de noche, casi negro
+   TYPE Newsreader 400 para titulares y cifras, Inter para el texto
+   LAYOUT título arriba y curva a todo el ancho debajo; a 720 px dos columnas; en móvil todo apilado */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121211);--ink:light-dark(#111111,#f1efeb);--soft:light-dark(#5c5c5c,#b3afa8);--faint:light-dark(#77746f,#8f8b84);--line:light-dark(#e4e2de,#2f2e2b);--band:light-dark(#f4f3f0,#1a1918);--card:light-dark(#ffffff,#201f1d);--curve:#8e8a83}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;font-weight:400}
+h1,h2{font-family:Newsreader,Georgia,serif;letter-spacing:-.02em;line-height:1.06;text-wrap:balance}
+h1{font-size:clamp(36px,5.2vw,60px);max-width:20ch}
+h2{font-size:clamp(30px,3.6vw,44px);max-width:22ch}
+h3{font:600 16px/1.4 Inter,system-ui,sans-serif}
+p{margin:0}
+a{color:inherit}
+.band{padding-block:clamp(40px,6vw,88px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+.gris{background:var(--band)}
+.intro{margin-top:18px;max-width:62ch;color:var(--soft);font-size:17px}
+.nota{margin-top:16px;color:var(--faint);font-size:13px}
+.top{background:var(--bg);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:20px;padding:12px max(5vw,16px);max-width:none}
+.logo{display:inline-flex;align-items:center;gap:8px;font:400 22px/1 Newsreader,Georgia,serif;text-decoration:none;flex:none}
+.logo svg{width:24px;height:24px}
+.para{color:var(--soft);font-size:14px;flex:none;padding-left:20px;border-left:1px solid var(--line)}
+.top nav{display:flex;gap:4px;margin-left:auto;overflow-x:auto;scrollbar-width:none}
+.top nav a{flex:none;padding:10px 10px;font-size:14px;color:var(--soft);text-decoration:none;border-radius:6px}
+.top nav a:hover{color:var(--ink);background:var(--band)}
+@media(min-width:900px){.top{position:sticky;top:0;z-index:5}}
+@media(max-width:900px){.top .wrap{flex-wrap:wrap;gap:8px 16px}.top nav{margin-left:0;width:100%}}
+.portada{display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:clamp(8px,3vw,40px)}
+.marcas{max-width:none;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px clamp(16px,3vw,36px);font-size:clamp(40px,6.4vw,76px);line-height:1}
+.m-quorum{display:inline-flex;align-items:center;gap:.16em}
+.m-quorum svg{width:.78em;height:.78em;flex:none}
+.mas{font:300 .5em/1 Inter,system-ui,sans-serif;color:var(--faint)}
+.m-mafix{font:600 .8em/1 Inter,system-ui,sans-serif;letter-spacing:-.045em}
+.raya{width:52px;border:0;border-top:1px solid var(--line);margin:clamp(24px,3vw,36px) auto}
+.datos{width:100%;max-width:820px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.datos>div{padding:18px 16px 20px}
+.datos>div+div{border-left:1px solid var(--line)}
+.datos strong{display:block;font:400 clamp(32px,3.6vw,44px)/1 Newsreader,Georgia,serif;letter-spacing:-.02em}
+.datos span{display:block;margin-top:8px;color:var(--soft);font-size:14px;line-height:1.4}
+.fig{position:relative;min-height:340px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.curva{margin-top:clamp(24px,4vw,48px);min-height:0;height:clamp(200px,28vw,330px)}
+.curva>svg{animation:trazo 2.2s cubic-bezier(.4,0,.2,1) both}
+@keyframes trazo{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.hitos{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));text-align:center}
+.hitos li{padding:0 6px;font-size:14px;line-height:1.4}
+.hitos b{display:block;font-weight:600}
+.hitos span{color:var(--soft)}
+.hitos li:last-child b{font-family:Newsreader,Georgia,serif;font-weight:500;font-size:18px}
+.rejilla{margin-top:36px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 40px}
+.rejilla>div{border-top:1px solid var(--line);padding-top:16px}
+.rejilla p{margin-top:6px;color:var(--soft)}
+.cinco>div:last-child{grid-column:span 2}
+.redes{margin-top:clamp(56px,7vw,88px)}
+.redes h3.titulo{font:400 clamp(24px,2.6vw,32px)/1.15 Newsreader,Georgia,serif;letter-spacing:-.01em;max-width:24ch}
+.redes .intro{margin-top:12px;font-size:16px}
+.redes .rejilla{margin-top:28px}
+.mercado{margin-top:clamp(48px,6vw,72px);display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px;align-items:start}
+.mercado h3{font:400 clamp(24px,2.6vw,32px)/1.15 Newsreader,Georgia,serif;letter-spacing:-.01em}
+.mercado .intro{font-size:16px}
+.barras{display:grid;gap:14px}
+.barra{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 5.5em;gap:14px;align-items:center;font-size:15px}
+.barra .pista{height:14px;background:var(--line);border-radius:2px}
+.barra .pista i{display:block;height:100%;background:var(--ink);border-radius:2px}
+.barra b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.barra small{display:block;color:var(--faint);font-size:13px}
+.ruta{list-style:none;margin:40px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 28px}
+.ruta li{position:relative;border-top:1.5px solid var(--curve);padding-top:26px}
+.ruta li::before{content:"";position:absolute;top:-7px;left:0;width:12px;height:12px;border-radius:50%;background:var(--bg);border:1.6px solid var(--ink)}
+.ruta li:last-child::before{width:16px;height:16px;top:-9px;background:var(--ink)}
+.ruta p{margin-top:8px;color:var(--soft)}
+.ejemplo{margin-top:36px;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:28px;align-items:stretch}
+.tarjeta{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:clamp(18px,2.4vw,28px)}
+.cab{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 16px;border-bottom:1px solid var(--line);padding-bottom:16px}
+.cab strong{display:block;font:400 26px/1.15 Newsreader,Georgia,serif}
+.cab span{color:var(--soft);font-size:14px}
+.sello{align-self:start;border:1px solid var(--ink);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:500;white-space:nowrap}
+.ficha{margin:0;display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:12px 18px;padding-top:16px;font-size:15px}
+.ficha dt{color:var(--faint)}
+.ficha dd{margin:0}
+.ficha dd small{display:block;color:var(--soft);font-size:13px}
+.correo{display:flex;flex-direction:column;font-size:15px}
+.correo .cab{display:grid;gap:4px;font-size:14px}
+.correo .cab span b{color:var(--ink);font-weight:500}
+.correo .cuerpo{padding-top:16px;display:grid;gap:12px}
+.donde{margin-top:36px;display:grid;gap:36px}
+.grupo{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr);gap:12px 32px;border-top:1px solid var(--ink);padding-top:18px}
+.grupo h3{font:400 24px/1.2 Newsreader,Georgia,serif}
+.fila{display:grid;grid-template-columns:minmax(0,1fr) 2em minmax(0,1fr);gap:16px;align-items:start;padding:14px 0;border-bottom:1px solid var(--line)}
+.fila:first-child{padding-top:2px}
+.fila:last-child{border-bottom:0}
+.fila>span{position:relative;padding-left:1.7em}
+.fila>span::before{position:absolute;left:0;top:0}
+.antes{color:var(--soft)}
+.antes::before{content:"✕";color:var(--faint)}
+.despues{font-weight:500}
+.despues::before{content:"✓"}
+.despues small{display:block;margin-top:2px;font-weight:400;font-size:14px;color:var(--soft)}
+.fila i{font-style:normal;color:var(--faint);text-align:center}
+.calc{margin-top:36px;display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:clamp(24px,4vw,56px);align-items:center}
+.ctrl{display:grid;gap:26px}
+.ctrl label,.ctrl legend{display:flex;justify-content:space-between;gap:12px;font-weight:500;padding:0;margin-bottom:10px}
+.ctrl output{font-weight:400;color:var(--soft);white-space:nowrap}
+fieldset{border:0;margin:0;padding:0}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--ink);border-radius:6px;overflow:hidden}
+.seg label{position:relative;margin:0;display:block;cursor:pointer}
+.seg input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.seg span{display:grid;place-items:center;min-height:52px;padding:6px 4px;text-align:center;line-height:1.25;font-weight:500}
+.seg span small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+.seg label+label span{border-left:1px solid var(--ink)}
+.seg input:checked+span{background:var(--ink);color:var(--bg)}
+.seg input:checked+span small{color:inherit}
+.seg input:focus-visible+span{outline:2px solid var(--curve);outline-offset:-4px}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor:pointer}
+.resultado{border-left:1px solid var(--ink);padding-left:clamp(20px,3vw,40px)}
+.resultado strong{display:block;font:400 clamp(48px,6.4vw,84px)/1 Newsreader,Georgia,serif;letter-spacing:-.03em;white-space:nowrap}
+.resultado p{margin-top:10px;color:var(--soft);max-width:30ch}
+.plan{list-style:none;margin:36px 0 0;padding:0}
+.plan li{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:8px 32px;padding:18px 0;border-top:1px solid var(--line)}
+.plan li:last-child{border-bottom:1px solid var(--line)}
+.plan time{font:400 24px/1.2 Newsreader,Georgia,serif}
+.plan p{margin-top:4px;color:var(--soft)}
+.final{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(28px,5vw,72px);align-items:start}
+.lista{margin:0;padding:0;list-style:none;counter-reset:n}
+.lista li{counter-increment:n;display:grid;grid-template-columns:2.2em minmax(0,1fr);padding:14px 0;border-top:1px solid var(--line)}
+.lista li::before{content:counter(n);font:400 20px/1.3 Newsreader,Georgia,serif;color:var(--faint)}
+.pie{border-top:1px solid var(--line);color:var(--soft);font-size:14px}
+.pie .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center}
+@media(max-width:960px){.rejilla{grid-template-columns:repeat(2,minmax(0,1fr))}.ruta{grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 28px}.mercado,.ejemplo,.final{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:960px){.rejilla.tres{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){.rejilla.tres,.grupo{grid-template-columns:minmax(0,1fr)}.calc{grid-template-columns:minmax(0,1fr)}.resultado{border-left:0;border-top:1px solid var(--ink);padding:24px 0 0}}
+@media(max-width:600px){.marcas{flex-direction:column;gap:6px}.datos{grid-template-columns:minmax(0,1fr)}.datos>div+div{border-left:0;border-top:1px solid var(--line)}.rejilla,.ruta{grid-template-columns:minmax(0,1fr)}.barra{grid-template-columns:minmax(0,1fr) 5.5em;gap:6px 12px}.barra .pista{grid-column:1/-1;grid-row:2}.ficha{grid-template-columns:minmax(0,1fr);gap:2px}.ficha dd{margin-bottom:10px}.plan li{grid-template-columns:minmax(0,1fr)}.cinco>div:last-child{grid-column:auto}.fila{grid-template-columns:minmax(0,1fr);gap:6px}.fila i{display:none}}
+@media(max-width:520px){.hitos{grid-template-columns:minmax(0,1fr);text-align:left;gap:8px}.hitos li{display:flex;gap:10px;padding:0}.hitos b{min-width:7.5em}}
+@media(prefers-reduced-motion:reduce){.curva>svg{animation:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="#inicio" aria-label="Quórum, inicio"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M4 40 C 18 39, 26 34, 32 22 S 38 9, 40 8"/><circle cx="40" cy="8" r="5" fill="currentColor" stroke="none"/></svg>Quórum</a>
+    <span class="para">Para Mafix Studios</span>
+    <nav aria-label="Secciones">
+      <a href="#situacion">Cliente ideal</a><a href="#sistema">El sistema</a><a href="#redes">Sus redes</a><a href="#ejemplo">Ejemplo</a><a href="#donde">Dónde vais a estar</a><a href="#valor">Lo que vale</a><a href="#plan">Plan</a><a href="#siguiente">Siguiente paso</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="band" id="inicio">
+  <div class="wrap">
+    <div class="portada">
+      <h1 class="marcas" aria-label="Quórum y Mafix Studios"><span class="m-quorum"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M4 40 C 18 39, 26 34, 32 22 S 38 9, 40 8"/><circle cx="40" cy="8" r="5" fill="currentColor" stroke="none"/></svg>Quórum</span><span class="mas" aria-hidden="true">+</span><span class="m-mafix">Mafix Studios</span></h1>
+      <hr class="raya">
+      <div class="datos">
+        <div><strong>15</strong><span>sectores de alto ticket</span></div>
+        <div><strong>5</strong><span>provincias donde grabar en el día</span></div>
+        <div><strong>2</strong><span>servicios que ofrecer: captación y contenido</span></div>
+      </div>
+    </div>
+    <div class="fig curva" id="curva" role="img" aria-label="Curva del plan: alta y preparación en la semana 0, calentamiento desde la segunda semana hasta el día 14, primeros envíos desde el día 14 y primeras reuniones entre las semanas 3 y 5"><svg id="curvaSvg" aria-hidden="true"></svg></div>
+    <ol class="hitos">
+      <li><b>Semana 0</b><span>Alta y preparación</span></li>
+      <li><b>Desde la segunda semana</b><span>Calentamiento</span></li>
+      <li><b>Desde el día 14</b><span>Primeros envíos</span></li>
+      <li><b>Semanas 3 a 5</b><span>Primeras reuniones</span></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band gris" id="situacion">
+  <div class="wrap">
+    <h2>Vuestro cliente ideal</h2>
+    <div class="rejilla cinco">
+      <div><h3>Perfil</h3><p>Alto ticket, de 5 a 50 empleados, lo lleva el dueño y puede invertir entre 500 y 1.800 € al mes.</p></div>
+      <div><h3>El que ya no</h3><p>Hostelería: nicho quemado, pagan a duras penas y exigen mucho. Sí entran hoteles, fincas de bodas, bodegas y grupos de restauración.</p></div>
+      <div><h3>Dónde</h3><p>Contenido, donde se graba en un día de ida y vuelta: Región de Murcia, Alicante, Almería, Valencia y Albacete. Meta Ads, en toda España.</p></div>
+      <div><h3>Si ya tienen agencia</h3><p>No se descartan: vuestro mejor cliente venía de una agencia con la que no estaba contento.</p></div>
+      <div><h3>Con qué abrir la puerta</h3><p>Una auditoría gratis de sus redes con el planning del mes, o una calculadora de resultados en 20 minutos.</p></div>
+    </div>
+    <div class="mercado">
+      <div>
+        <h3>Solo en la Región de Murcia, las actividades de vuestros sectores suman unas 16.000 empresas</h3>
+      </div>
+      <div>
+        <div class="barras" id="barras"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="sistema">
+  <div class="wrap">
+    <h2>Un sistema que encuentra, filtra y contacta por vosotros</h2>
+    <p class="intro">Cada mes repasa los negocios de vuestros sectores y zonas, se queda con los que encajan y os trae la conversación con quien decide. Vosotros solo vais a las reuniones.</p>
+    <ol class="ruta">
+      <li><h3>Encuentra</h3><p>Analiza cada negocio de vuestros sectores y zonas, y descarta lo que no encaja: hostelería, competidores, tamaño fuera de rango o vuestros propios clientes.</p></li>
+      <li><h3>Detecta el momento</h3><p>Busca señales de que os necesitan ahora: ya pagan anuncios en Meta o Google, buscan un community manager o no tienen vídeo en su web. Y estudiamos sus redes una a una: si tienen perfil, cuándo publicaron por última vez, si hacen reels y cómo es su contenido.</p></li>
+      <li><h3>Llega al dueño</h3><p>Sabemos quién decide (el dueño, el fundador o el gerente) y le escribimos a él, por su nombre.</p></li>
+      <li><h3>Escribe y agenda</h3><p>Le escribimos de forma personalizada: partimos de lo que le duele, le ofrecemos una solución y la respaldamos con la garantía de Mafix. Respondemos a los interesados en menos de 4 horas laborables y la reunión cae en vuestra agenda, en un calendario de llamadas donde cada una lleva la ficha de la empresa.</p></li>
+    </ol>
+    <div class="redes" id="redes">
+      <h3 class="titulo">Antes de escribirle, miramos sus redes</h3>
+      <p class="intro">La falta de presencia en redes es lo que más dice de si un negocio necesita vuestro Sistema de contenido. Por eso revisamos sus perfiles uno a uno, a mano, antes de escribir a nadie.</p>
+      <div class="rejilla">
+        <div><h3>Qué miramos</h3><p>En Instagram, Facebook y TikTok: si tiene perfil, cuándo publicó por última vez, cuánto publica, si hace reels, cuántos seguidores tiene y cómo es su contenido.</p></div>
+        <div><h3>Primero, los que os necesitan</h3><p>Sin redes, más de tres meses sin publicar o un contenido pobre: esas empresas pasan delante. Las que no hacen reels o publican poco también suben.</p></div>
+        <div><h3>Sin perder el tiempo</h3><p>Si un negocio ya publica bien, no le hablamos de contenido: baja en la lista o le ofrecemos captación. Si hace más de dos meses que lo miramos, lo revisamos otra vez.</p></div>
+        <div><h3>Un email sobre sus propias redes</h3><p>El primer mensaje no es genérico: le decimos desde cuándo no publica o que no tiene ni un reel. Es difícil no contestar a eso.</p></div>
+        <div><h3>La auditoría, ya empezada</h3><p>Cuando llegáis a la reunión ya sabéis cómo están sus redes. Vuestra auditoría gratis parte de datos reales, no de una impresión.</p></div>
+        <div><h3>Sin datos personales</h3><p>Solo cifras y fechas de la cuenta del negocio. Nada de sus seguidores, sus comentarios ni sus cuentas personales.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band gris" id="ejemplo">
+  <div class="wrap">
+    <h2>Cada reunión llega con su ficha: por qué encaja y qué ofrecerle</h2>
+    <div class="ejemplo">
+      <article class="tarjeta" aria-label="Ficha de ejemplo">
+        <div class="cab">
+          <div><strong>Clínica Dental Ejemplo</strong><span>Clínica dental · Molina de Segura · 12 empleados</span></div>
+          <span class="sello">Prioridad alta: ya invierte</span>
+        </div>
+        <dl class="ficha">
+          <dt>Por qué ahora</dt><dd>Anuncios en Meta<small>El píxel de Meta está en su portada</small></dd>
+          <dt>Sus redes</dt><dd>Instagram parado desde junio<small>Última publicación el 12 de junio · ningún reel en 90 días · 1.240 seguidores</small></dd>
+          <dt>Qué le falta</dt><dd>Vídeo y contenido propio<small>Ningún vídeo en la web; última entrada del blog, marzo de 2024</small></dd>
+          <dt>Quién decide</dt><dd>Laura Martínez, directora médica y dueña<small>De la página de equipo de su web</small></dd>
+          <dt>Email</dt><dd>laura@clinicadentalejemplo.es</dd>
+          <dt>Qué ofrecerle</dt><dd>Auditoría gratis de sus redes<small>Con el planning del próximo mes (Sistema de contenido)</small></dd>
+        </dl>
+      </article>
+      <article class="tarjeta correo" aria-label="Primer email de ejemplo">
+        <div class="cab">
+          <span><b>Para:</b> laura@clinicadentalejemplo.es</span>
+          <span><b>Asunto:</b> El Instagram de la clínica</span>
+        </div>
+        <div class="cuerpo">
+          <p>Hola, Laura:</p>
+          <p>He visto que en la web de la clínica tenéis el píxel de Meta, así que imagino que ya estáis probando anuncios.</p>
+          <p>Me he fijado en que vuestro Instagram lleva desde junio sin publicar y en que no tenéis ni un reel. Con el día a día de la clínica es normal no tener tiempo para grabar, pero cada semana sin publicar es una semana en la que vuestros pacientes ven a otras clínicas y no a vosotros.</p>
+          <p>Tengo experiencia ayudando a clínicas como la vuestra a conseguir más pacientes a través de sus redes.</p>
+          <p>Si te parece, te preparo gratis una auditoría de vuestras redes con el planning del próximo mes. ¿Te viene bien una llamada de 20 minutos esta semana?</p>
+          <p>Un saludo,<br>Fran<br>Mafix Studios</p>
+        </div>
+      </article>
+    </div>
+    <p class="nota">Ejemplo ilustrativo: la empresa, la persona y el email son inventados. Los mensajes los aprobáis vosotros antes del primer envío.</p>
+  </div>
+</section>
+
+<section class="band" id="donde">
+  <div class="wrap">
+    <h2>Dónde vais a estar</h2>
+    <p class="intro">De esperar a que lleguen clientes a elegir con quién trabajar.</p>
+    <div class="donde" id="grupos"></div>
+  </div>
+</section>
+
+<section class="band gris" id="valor">
+  <div class="wrap">
+    <h2>Con vuestras tarifas, un cliente nuevo vale entre 6.000 y 21.600 € al año</h2>
+    <div class="calc">
+      <div class="ctrl">
+        <fieldset>
+          <legend>Tarifa del cliente</legend>
+          <div class="seg">
+            <label><input type="radio" name="tarifa" id="t500" value="500" data-n="Básico"><span>Básico<small>500 €/mes</small></span></label>
+            <label><input type="radio" name="tarifa" id="t1100" value="1100" data-n="Avanzado" checked><span>Avanzado<small>1.100 €/mes</small></span></label>
+            <label><input type="radio" name="tarifa" id="t1800" value="1800" data-n="Premium"><span>Premium<small>1.800 €/mes</small></span></label>
+          </div>
+        </fieldset>
+        <div><label for="meses">Meses que se queda <output id="oMeses" for="meses">12 meses</output></label><input type="range" id="meses" min="1" max="24" value="12"></div>
+      </div>
+      <div class="resultado" aria-live="polite">
+        <strong id="vCliente">13.200 €</strong>
+        <p id="tCliente">por cada cliente Avanzado que se quede 12 meses</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="plan">
+  <div class="wrap">
+    <h2>Primeras reuniones entre las semanas 3 y 5</h2>
+    <p class="intro">Las primeras semanas son para preparar los buzones para que los emails lleguen a la bandeja de entrada. Desde fuera no se ve, así que os contamos cada semana en qué punto estamos.</p>
+    <ol class="plan">
+      <li><time>Semana 0</time><div><h3>Alta y preparación</h3><p>La ficha ya está hecha con vuestra entrevista. Recogemos vuestra lista de clientes y qué cuenta como reunión válida, preparamos los dominios y buzones de la campaña, analizamos la primera lista de empresas y revisamos sus redes.</p></div></li>
+      <li><time>Desde la segunda semana</time><div><h3>Calentamiento</h3><p>Los buzones ganan reputación poco a poco, hasta el día 14. Todavía no se escribe a nadie. En este tiempo aprobáis los mensajes.</p></div></li>
+      <li><time>Desde el día 14</time><div><h3>Primeros envíos</h3><p>El volumen sube de forma gradual, vigilando rebotes y quejas.</p></div></li>
+      <li><time>Semanas 3 a 5</time><div><h3>Primeras reuniones</h3><p>En un calendario de llamadas: cada una con la ficha de la empresa, cómo están sus redes y lo que respondió. Después de cada llamada, un clic para decir cómo fue.</p></div></li>
+      <li><time>Cada semana</time><div><h3>Una nota y una decisión</h3><p>Qué ha pasado, qué cambiamos y por qué. Cada mes, un informe con respuestas, reuniones válidas y coste por reunión.</p></div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band gris" id="cuidado">
+  <div class="wrap">
+    <h2>Vuestro nombre va en cada email, así que se cuida como si fuera el nuestro</h2>
+    <div class="rejilla tres">
+      <div><h3>Solo datos públicos</h3><p>De la propia empresa: lo que publica en su web y en sus redes.</p></div>
+      <div><h3>Paramos antes de que haya problema</h3><p>Si los rebotes llegan al 2 % o las quejas por spam al 0,1 %, se para el envío y se revisa.</p></div>
+      <div><h3>Vuestro correo no se toca</h3><p>Los envíos salen de buzones preparados solo para la campaña, nunca de vuestro correo de siempre.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="siguiente">
+  <div class="wrap final">
+    <div>
+      <h2>Siguiente paso: una llamada de 20 minutos</h2>
+      <p class="intro">Para cerrar qué cuenta como reunión válida, recoger lo que necesitamos de vosotros y poner fecha al arranque. Desde ese día, las primeras reuniones llegan entre las semanas 3 y 5.</p>
+    </div>
+    <div>
+      <h3>Lo que necesitamos de vosotros</h3>
+      <ol class="lista" style="margin-top:14px">
+        <li><span>Vuestra lista de clientes actuales y de empresas que ya han rechazado vuestros servicios, para no escribirles.</span></li>
+        <li><span>Qué cuenta como reunión válida: con quién, de qué tamaño de negocio y en qué zona.</span></li>
+        <li><span>Un calendario donde los interesados reserven la reunión.</span></li>
+        <li><span>Vuestro visto bueno a los mensajes antes del primer envío.</span></li>
+        <li><span>Un clic después de cada reunión para decirnos cómo fue. Con eso afinamos a quién escribir.</span></li>
+      </ol>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="band pie">
+  <div class="wrap">
+    <a class="logo" href="#inicio" aria-label="Volver al principio"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M4 40 C 18 39, 26 34, 32 22 S 38 9, 40 8"/><circle cx="40" cy="8" r="5" fill="currentColor" stroke="none"/></svg>Quórum</a>
+    <span>Propuesta preparada para Mafix Studios · diciembre de 2026</span>
+  </div>
+</footer>
+
+<script>
+{
+  const mercado = [
+    ['Peluquería, estética y otros servicios personales', 5068],
+    ['Inmobiliarias', 4887],
+    ['Actividades sanitarias', 4319, 'clínicas dentales, estéticas y capilares'],
+    ['Deporte y ocio', 1445, 'gimnasios, pilates y clubes'],
+    ['Alojamiento', 330, 'hoteles y casas rurales']
+  ];
+  const max = Math.max(...mercado.map(m => m[1]));
+  const miles = n => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  document.getElementById('barras').innerHTML = mercado.map(([t, n, d]) =>
+    `<div class="barra"><span>${t}${d ? `<small>${d}</small>` : ''}</span><div class="pista"><i style="width:${(n / max * 100).toFixed(1)}%"></i></div><b>${miles(n)}</b></div>`).join('');
+
+  const grupos = [
+    ['Vuestra cartera', [
+      ['Clientes de hostelería: pagan a duras penas y exigen mucho', 'Negocios de alto ticket que pagan la cuota sin pensárselo', 'Clínicas, inmobiliarias, reformas, hoteles, fincas de bodas…'],
+      ['Un portfolio casi todo de bares y restaurantes', 'Casos en los sectores que mejor pagan', 'Cada cliente nuevo de alto ticket atrae a otros como él']
+    ]],
+    ['Vuestro tiempo', [
+      ['Cada hora buscando clientes es una hora sin grabar ni llevar campañas', 'Solo vais a las reuniones', 'La búsqueda y el primer contacto los hacemos nosotros'],
+      ['Conversaciones con quien no decide', 'Cada reunión, con el dueño, el fundador o el gerente', 'Quien firma está en la llamada'],
+      ['Llamadas con negocios que ya tienen las redes al día', 'Reuniones con quien de verdad necesita contenido', 'Antes de escribirle, revisamos sus redes una a una']
+    ]],
+    ['Vuestro crecimiento', [
+      ['Los clientes nuevos llegan cuando llegan', 'Reuniones cada mes, al ritmo que podéis atender', ''],
+      ['Elegir a ciegas en qué sector crecer', 'Datos de cada campaña', 'Qué sector y qué oferta responden mejor'],
+      ['Emails que podrían ser para cualquiera', 'Un primer mensaje sobre sus propias redes', 'Desde cuándo no publica, si hace reels, cómo es su contenido']
+    ]]
+  ];
+  document.getElementById('grupos').innerHTML = grupos.map(([g, fs]) =>
+    `<div class="grupo"><h3>${g}</h3><div>${fs.map(([a, b, c]) =>
+      `<div class="fila"><span class="antes">${a}</span><i aria-hidden="true">→</i><span class="despues">${b}${c ? `<small>${c}</small>` : ''}</span></div>`).join('')}</div></div>`).join('');
+
+  const box = document.getElementById('curva');
+  const svg = document.getElementById('curvaSvg');
+  const dibujar = () => {
+    const W = box.clientWidth, H = box.clientHeight;
+    if (!W || !H) return;
+    const arriba = 16, abajo = H - 2, fin = W * 0.875, pasos = 72;
+    const punto = x => [x, abajo - (abajo - arriba) * Math.pow(Math.min(1, x / fin), 1.8)];
+    let d = '';
+    for (let i = 0; i <= pasos; i++) {
+      const [x, y] = punto(fin * i / pasos);
+      d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+    }
+    const hitos = [0.125, 0.375, 0.625, 0.875].map(f => punto(W * f));
+    const ultimo = hitos[3];
+    svg.innerHTML =
+      `<defs><linearGradient id="relleno" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8e8a83" stop-opacity=".3"/><stop offset="1" stop-color="#8e8a83" stop-opacity=".03"/></linearGradient></defs>` +
+      `<path d="${d}L${fin.toFixed(1)} ${abajo}L0 ${abajo}Z" fill="url(#relleno)"/>` +
+      hitos.map(([x, y]) => `<line x1="${x.toFixed(1)}" y1="${(y + 8).toFixed(1)}" x2="${x.toFixed(1)}" y2="${abajo}" stroke="var(--line)" stroke-dasharray="3 4"/>`).join('') +
+      `<line x1="0" y1="${abajo}" x2="${W}" y2="${abajo}" stroke="var(--line)"/>` +
+      `<path d="${d}" fill="none" stroke="var(--curve)" stroke-width="2.5" stroke-linecap="round"/>` +
+      hitos.slice(0, 3).map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.6"/>`).join('') +
+      `<circle cx="${ultimo[0].toFixed(1)}" cy="${ultimo[1].toFixed(1)}" r="11" fill="var(--ink)"/>`;
+  };
+  const observador = new ResizeObserver(dibujar);
+  observador.observe(box);
+
+  const euros = n => miles(Math.round(n)) + ' €';
+  const meses = document.getElementById('meses');
+  const calcular = () => {
+    const tarifa = document.querySelector('input[name=tarifa]:checked');
+    const t = +tarifa.value, m = +meses.value;
+    const porCliente = t * m;
+    document.getElementById('oMeses').textContent = m + (m === 1 ? ' mes' : ' meses');
+    document.getElementById('vCliente').textContent = euros(porCliente);
+    document.getElementById('tCliente').textContent = `por cada cliente ${tarifa.dataset.n} que se quede ${m} ${m === 1 ? 'mes' : 'meses'}`;
+  };
+  document.querySelectorAll('.ctrl input').forEach(el => el.addEventListener('input', calcular));
+  calcular();
+}
+</script>
+</body>
+</html>
