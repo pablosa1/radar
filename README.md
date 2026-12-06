@@ -80,6 +80,7 @@ Plan B (`alternativa_generico: true` en la ficha): `radar verificar` comprueba t
 - [ ] Plan B en Smartlead: crear la campaña aparte para `smartlead_generico.csv`, con un texto para un buzón compartido ("¿podéis hacérselo llegar a…?").
 - [ ] URL de contacto de Crece para el identificador de RadarBot (ahora es un email; docs/05 pide una URL).
 - [x] Estudio de redes (docs/02, hecho el 2026-12-06): `radar redes` y el panel ("Estudio de redes"), señales nuevas y ficha de Mafix cambiada.
+- [ ] Respuesta al instante a los interesados (idea, docs/06 punto 14): decidir si Radar puede provocar envíos (hoy no envía nada), qué se contesta solo y revisarlo con el abogado.
 - [ ] Calendario de llamadas compartido con el cliente (idea, docs/06 punto 13): elegir cómo compartirlo (calendario por API, suscripción `.ics` o página propia).
 - [ ] Primer estudio de redes real sobre un lote: revisar unas 20 empresas, comprobar que los umbrales (90 días, 6 publicaciones) separan bien y que la columna `redes` sirve para el primer email.
 - [ ] Decidir qué ampliaciones de [docs/06](docs/06_ampliaciones.md) se hacen. La primera propuesta es aprender los formatos de email de nuestras verificaciones y mirar el MX del dominio (necesita `dnspython`: aprobar la dependencia).

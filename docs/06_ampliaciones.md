@@ -18,6 +18,7 @@ Ideas para después de la versión 1. **Ninguna está hecha**: cada una se decid
 | 10 | Subir a Smartlead por API | Quitar la importación a mano | 0 € | Clave de Smartlead | Pequeño |
 | 11 | Instagram por API oficial | Estudio de redes automático en cuentas profesionales | 0 € | App de desarrollador de Meta y cuenta profesional de Instagram | Medio |
 | 12 | Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | Elegir servicio, clave en `.env` y aprobarlo | Pequeño |
+| 14 | Respuesta al instante a los interesados | Contestar en segundos y no en horas a quien responde con interés, con el enlace para reservar la llamada | Por uso (IA) y lo que cobre el servicio de envío | Webhook o API de Smartlead, decidir qué se contesta solo y visto bueno del abogado | Medio |
 | 13 | Calendario de llamadas compartido | Crece y el cliente ven las mismas llamadas, cada una con su ficha, y el cliente marca cómo fue | 0 € o el del calendario/hosting | Elegir cómo compartirlo (calendario por API, `.ics` o página propia) y aprobarlo | Medio |
 
 ## Detalle
@@ -64,6 +65,19 @@ El panel de Radar solo se abre en el equipo de Crece (127.0.0.1, con token: docs
 - **Página propia para el cliente**: una vista de solo sus llamadas, con acceso propio y fuera del equipo. Es la más completa (marcar resultados incluido), pero significa publicar datos personales en internet: hosting, accesos y revisión del abogado.
 
 En Radar, en cualquier caso: tabla `llamadas(id, empresa_id, persona_id, empieza, termina, estado, resultado, nota, origen, creada_en)`, pantalla "Llamadas" en el panel (semana y lista) y "agendar llamada" desde la ficha de la empresa. El cliente solo ve sus propias llamadas, nunca las de otro cliente. Una llamada no cuenta como envío: Radar sigue sin enviar emails.
+
+**14. Respuesta al instante a los interesados.** Hoy el compromiso es contestar en menos de 4 horas laborables, y a mano. Cuanto antes se contesta, más reuniones salen: quien acaba de responder todavía tiene el tema en la cabeza. La idea es un paso nuevo del pipeline, después del envío:
+1. **Llega la respuesta.** Smartlead avisa a Radar de cada respuesta (webhook, o consulta periódica a su API). Radar la une a su empresa por el email y la guarda con la conversación.
+2. **Se clasifica:** interesado, pide más información, no ahora, no le interesa, baja, respuesta automática (vacaciones, fuera de la oficina). Primero con reglas simples (palabras de baja, respuestas automáticas); para el resto, IA (ver punto 9).
+3. **Se actúa según el tipo:**
+   - **Interesado:** respuesta al instante en nombre del cliente (con el texto que ha aprobado), personalizada con la ficha (su nombre, lo que vimos en sus redes, la oferta de entrada) y con el enlace para reservar en el calendario compartido (punto 13). Aviso a Crece y al cliente.
+   - **Pide información:** borrador listo para que lo revise una persona; no sale solo.
+   - **Baja o "no me escribáis más":** a la lista de exclusión al momento (docs/05 pide menos de 24 horas) y se para su secuencia. Nunca se le contesta para intentar convencerle.
+   - **No ahora / no le interesa:** se para la secuencia y queda anotado; nada automático.
+   - **Respuesta automática:** se ignora y la secuencia sigue.
+4. **Seguimiento:** si el interesado no reserva en 24-48 horas, un único recordatorio, también con texto aprobado.
+
+Reglas: solo se contesta solo a "interesado" y con plantillas aprobadas por el cliente; ante cualquier duda de la clasificación, a revisión humana. Todo queda registrado (qué llegó, cómo se clasificó, qué se contestó y cuándo) y se puede apagar con un interruptor. El envío lo hace Smartlead desde los buzones de la campaña, nunca Radar ni el correo del cliente: es la primera vez que Radar provocaría un email, así que cambia la regla de que Radar no envía nada y hay que decidirlo antes. La IA recibe el texto de las respuestas (datos personales): proveedor como encargado del tratamiento, como en el punto 9, y visto bueno del abogado. Antes de elegir, comprobar en la documentación oficial de Smartlead qué webhooks y qué API de respuesta tiene y en qué plan.
 
 ## Orden propuesto
 
