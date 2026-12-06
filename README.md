@@ -24,6 +24,7 @@ Toma como referencia funcional cuatro piezas del proyecto open source [Sellbird]
 | [docs/03_decisores_y_emails.md](docs/03_decisores_y_emails.md) | Cómo se encuentra a quien decide, su email y cómo se verifica |
 | [docs/04_arquitectura.md](docs/04_arquitectura.md) | Stack, módulos, base de datos, ficha de cliente, comandos y panel |
 | [docs/05_cumplimiento.md](docs/05_cumplimiento.md) | robots.txt, ritmo de peticiones, datos personales, licencias y costes |
+| [docs/06_ampliaciones.md](docs/06_ampliaciones.md) | Ampliaciones posibles, con lo que ganan, lo que cuestan y lo que necesitan |
 | [PROMPT_INICIO.md](PROMPT_INICIO.md) | Prompt para arrancar el proyecto en una sesión nueva de Claude Code |
 | [CAMBIOS.md](CAMBIOS.md) | Qué se ha añadido o modificado en cada fase |
 
@@ -69,8 +70,14 @@ Plan B (`alternativa_generico: true` en la ficha): `radar verificar` comprueba t
 - [x] Añadir `uvicorn` como dependencia para servir el panel: aprobado y anotado en docs/04.
 - [x] Revisión del abogado: confirmó (diciembre de 2026) que se pueden obtener los emails profesionales de los dueños.
 - [ ] Con el abogado: plazo de conservación, evaluación del interés legítimo documentada y uso en email comercial (LSSI) antes del primer envío.
-- [ ] Primera indexación real del BORME (`radar indexar-borme`, la lanza el usuario) y revisar los primeros administradores que salen. LibreBOR y Hunter, solo si hacen falta: antes, `radar borme --probar` y elegir plan de LibreBOR (docs/05).
+- [ ] Primera indexación real del BORME (`radar indexar-borme`, la lanza el usuario; aún no se ha hecho ninguna petición real al BOE). Empezar corto (`--provincias Murcia --desde 2024-01-01`), revisar los primeros administradores que salen (nombre bien partido, cargo vigente) y luego completar desde 2009 las provincias de los servicios.
+- [ ] Mantener el índice del BORME al día: repetir `radar indexar-borme` cada semana (solo descarga los días nuevos), a mano o con una tarea programada (docs/06).
+- [ ] Comprobar las condiciones de reutilización de los datos abiertos del BOE (cita de la fuente) antes de usarlos en campañas.
+- [ ] LibreBOR y Hunter, solo si el índice propio no basta: antes, `radar borme --probar` y elegir plan de LibreBOR (docs/05).
 - [ ] Con el abogado: el plan B (escribir al genérico a la atención de una persona con nombre).
+- [ ] Plan B en Smartlead: crear la campaña aparte para `smartlead_generico.csv`, con un texto para un buzón compartido ("¿podéis hacérselo llegar a…?").
+- [ ] URL de contacto de Crece para el identificador de RadarBot (ahora es un email; docs/05 pide una URL).
+- [ ] Decidir qué ampliaciones de [docs/06](docs/06_ampliaciones.md) se hacen. La primera propuesta es aprender los formatos de email de nuestras verificaciones y mirar el MX del dominio (necesita `dnspython`: aprobar la dependencia).
 - [x] Señales clave de Mafix: confirmadas con la entrevista (diciembre de 2026); ver `clientes/mafix.yaml`.
 - [ ] Exclusividad del Departamento de marketing (un negocio por sector y zona): cuando Mafix tenga clientes con exclusividad, añadir sus competidores directos a la lista de exclusión o a la ficha.
 - [ ] Importar en la lista de exclusión los clientes actuales de Mafix (dominios), para no contactarlos.

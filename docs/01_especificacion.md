@@ -132,7 +132,7 @@ Para unas 660 empresas al mes (volumen del README): con un máximo de 1 petició
 
 ## IA (fuera de la primera versión)
 
-Todo se hace con reglas. Más adelante se puede añadir un paso opcional con IA para casos que las reglas no resuelven, como sacar nombre y cargo de un párrafo libre. Debe ir detrás de un interruptor y registrar qué dato vino de la IA.
+Todo se hace con reglas. Más adelante se puede añadir un paso opcional con IA para casos que las reglas no resuelven, como sacar nombre y cargo de un párrafo libre. Debe ir detrás de un interruptor y registrar qué dato vino de la IA. Esta y otras ampliaciones posibles están en [06_ampliaciones.md](06_ampliaciones.md).
 
 ## Criterios de aceptación de la versión 1
 

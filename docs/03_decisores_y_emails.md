@@ -122,6 +122,7 @@ Límites: los sumarios abiertos empiezan en **2009** (un administrador nombrado 
 - Si no se conoce → el formato más frecuente en pymes españolas, por orden configurable (por defecto `nombre`, luego `nombre.apellido1`). Se verifica **solo el primero** (opción `--max-candidatos`, por defecto 1, como Sellbird). Así no se gastan créditos probando combinaciones.
 - Si el email de la persona ya aparece publicado tal cual en la web → se usa ese, con confianza alta.
 - Dominio del email: el de la web. Si todos los emails publicados usan otro dominio (por ejemplo `@gmail.com` o un dominio de grupo), se guarda como aviso y **no se inventa** un email en ese otro dominio, salvo que esté publicado.
+- Posibles mejoras del acierto (formatos aprendidos de nuestras verificaciones, proveedor de correo por MX): ver [06_ampliaciones.md](06_ampliaciones.md).
 
 ### Email genérico como alternativa
 
@@ -168,7 +169,7 @@ Los puntos de acceso, la autenticación y el significado de cada respuesta se to
 - Cruce con la lista de exclusión antes de cada llamada.
 - Límite de créditos por ejecución y registro de cada crédito gastado (proveedor, fecha, lote).
 - Se respetan los límites de velocidad del proveedor. Ante un error temporal, 3 reintentos con espera creciente. Ante falta de créditos, se para la fase y se informa.
-- **Nunca** se exporta a `smartlead.csv` un email `invalido`, `desconocido` o sin verificar. `arriesgado` solo entra si la ficha lo permite (por defecto, no).
+- **Nunca** se exporta a `smartlead.csv` un email `invalido`, `desconocido` o sin verificar. `arriesgado` solo entra si la ficha lo permite (por defecto, no). Lo mismo con el genérico de `smartlead_generico.csv` (plan B).
 
 ## 4. Datos que se guardan de cada persona
 

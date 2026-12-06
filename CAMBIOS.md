@@ -7,7 +7,7 @@
 - **Ficha de Mafix con la entrevista** (2026-12-05): servicios con zona, sectores objetivo y descartados, empleados y oferta de entrada.
 - **Otras fuentes de quien decide** (2026-12-06): columna de decisor del CSV, administradores del BORME vía LibreBOR (`radar borme`) y búsqueda por dominio de Hunter (`radar hunter`). Probado solo con respuestas simuladas: la primera consulta real con créditos la lanza el usuario.
 - **Índice propio del BORME y plan B** (2026-12-06): administradores del BORME gratis con los datos abiertos del BOE (`radar indexar-borme`, `radar borme`; LibreBOR pasa a `--librebor`) y escribir al genérico a la atención de quien decide cuando su email no se puede usar (`smartlead_generico.csv`). Probado solo con respuestas simuladas.
-- **Siguiente:** la primera indexación real (`radar indexar-borme`, la lanza el usuario) y `radar borme` sobre un lote, repetir `radar senales` en los lotes (para las señales de sector), la primera verificación real y revisar los resultados en el panel.
+- **Siguiente:** la primera indexación real (`radar indexar-borme`, la lanza el usuario; el 2026-12-06 pidió esperar) y `radar borme` sobre un lote, repetir `radar senales` en los lotes (para las señales de sector), la primera verificación real y revisar los resultados en el panel. Pendientes completos en el README; ampliaciones posibles en docs/06.
 
 ## Decisiones tomadas
 
