@@ -18,7 +18,7 @@ Ideas para después de la versión 1. **Ninguna está hecha**: cada una se decid
 | 10 | Subir a Smartlead por API | Quitar la importación a mano | 0 € | Clave de Smartlead | Pequeño |
 | 11 | Instagram por API oficial | Estudio de redes automático en cuentas profesionales | 0 € | App de desarrollador de Meta y cuenta profesional de Instagram | Medio |
 | 12 | Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | Elegir servicio, clave en `.env` y aprobarlo | Pequeño |
-| 13 | Calendario de llamadas | Ver y gestionar en el panel las llamadas con los interesados, cada una con su ficha | 0 € (o el del calendario que se conecte) | Decidir qué calendario usa el cliente y si se conecta por API | Medio |
+| 13 | Calendario de llamadas compartido | Crece y el cliente ven las mismas llamadas, cada una con su ficha, y el cliente marca cómo fue | 0 € o el del calendario/hosting | Elegir cómo compartirlo (calendario por API, `.ics` o página propia) y aprobarlo | Medio |
 
 ## Detalle
 
@@ -56,11 +56,14 @@ Python no trae consulta de MX, así que haría falta `dnspython` (licencia ISC).
 
 **12. Encontrar perfiles con una API de búsqueda.** Cuando la web no enlaza sus redes, hoy la persona abre una búsqueda preparada. Una API oficial de búsqueda (la de Google u otra) haría esa búsqueda sola y dejaría el enlace al perfil en la cola. Buscar en Google con un programa sin su API no se puede: sus condiciones y su robots.txt lo prohíben. Antes de elegir servicio, comprobar disponibilidad, condiciones y precio en su documentación oficial.
 
-**13. Calendario de llamadas.** Una pantalla "Llamadas" en el panel con las reuniones agendadas con los interesados, en vista de semana y de lista. Cada llamada lleva la empresa (enlace a su ficha, con las señales y el estudio de redes), quién decide, el servicio y la oferta de entrada que se propuso, y lo que respondió. Después de la llamada, un clic para decir cómo fue (hecha y válida, no válida, no se presentó, reprogramada) y una nota: con eso se mide el coste por reunión válida y se afina a quién escribir. Dos maneras de llenarlo:
-- **A mano**, desde la ficha de la empresa ("agendar llamada"): sin dependencias ni servicios externos.
-- **Conectado al calendario donde reservan los interesados** (el que elija el cliente): Radar leería las reservas por su API oficial y las cruzaría con la empresa por el email. Es una fuente externa con datos de personas (nombre, email, hora): clave en `.env`, solo lectura y visto bueno antes. Antes de elegir, comprobar la API y sus condiciones en su documentación oficial.
+**13. Calendario de llamadas compartido con el cliente.** Un calendario que Crece y el cliente (Mafix) ven a la vez, con las llamadas agendadas con los interesados. El cliente ve cada llamada sin pedir nada: la empresa, quién decide, por qué encaja (señales y estudio de redes), el servicio y la oferta de entrada que se propuso, y lo que respondió. Después de la llamada, el cliente marca cómo fue (válida, no válida, no se presentó, reprogramada) con una nota: con eso se mide el coste por reunión válida y se afina a quién escribir.
 
-Tablas nuevas: `llamadas(id, empresa_id, persona_id, empieza, termina, estado, resultado, nota, origen, creada_en)`. La exportación diaria a un `.ics` permitiría verlas en cualquier calendario sin conectar nada. Una llamada no cuenta como envío: Radar sigue sin enviar emails.
+El panel de Radar solo se abre en el equipo de Crece (127.0.0.1, con token: docs/04), así que no se puede compartir tal cual. Maneras de hacerlo, de menos a más trabajo:
+- **Calendario compartido del cliente o de Crece** (el que ya usen): Radar crea o lee los eventos por su API oficial, y la descripción de cada evento lleva un resumen de la ficha. El cliente lo ve en su propio calendario. Clave en `.env` y visto bueno antes: Radar escribiría en un servicio externo, con nombres y emails de personas.
+- **Suscripción `.ics`**: Radar genera un archivo de calendario con las llamadas y su resumen, y se publica en una dirección privada a la que el cliente se suscribe. Sin API, pero hay que alojar el archivo fuera del equipo y el cliente no puede marcar resultados desde ahí.
+- **Página propia para el cliente**: una vista de solo sus llamadas, con acceso propio y fuera del equipo. Es la más completa (marcar resultados incluido), pero significa publicar datos personales en internet: hosting, accesos y revisión del abogado.
+
+En Radar, en cualquier caso: tabla `llamadas(id, empresa_id, persona_id, empieza, termina, estado, resultado, nota, origen, creada_en)`, pantalla "Llamadas" en el panel (semana y lista) y "agendar llamada" desde la ficha de la empresa. El cliente solo ve sus propias llamadas, nunca las de otro cliente. Una llamada no cuenta como envío: Radar sigue sin enviar emails.
 
 ## Orden propuesto
 

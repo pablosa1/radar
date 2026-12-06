@@ -8,7 +8,7 @@
 - **Otras fuentes de quien decide** (2026-12-06): columna de decisor del CSV, administradores del BORME vía LibreBOR (`radar borme`) y búsqueda por dominio de Hunter (`radar hunter`). Probado solo con respuestas simuladas: la primera consulta real con créditos la lanza el usuario.
 - **Índice propio del BORME y plan B** (2026-12-06): administradores del BORME gratis con los datos abiertos del BOE (`radar indexar-borme`, `radar borme`; LibreBOR pasa a `--librebor`) y escribir al genérico a la atención de quien decide cuando su email no se puede usar (`smartlead_generico.csv`). Probado solo con respuestas simuladas.
 - **Estudio de redes** (2026-12-06): paso nuevo del pipeline, manual y guiado por el panel (`radar redes` y "Estudio de redes"), con seis señales para la puntuación y la columna `redes` en `smartlead.csv` (docs/02). Probado solo con datos de prueba.
-- **Calendario de llamadas** (2026-12-06, solo idea): pantalla del panel con las reuniones agendadas y su resultado, a mano o conectada al calendario donde reservan los interesados (docs/06, punto 13). Sin decidir ni hacer.
+- **Calendario de llamadas compartido con el cliente** (2026-12-06, solo idea): Crece y el cliente ven las mismas llamadas con su ficha y el cliente marca cómo fue (docs/06, punto 13). Falta elegir cómo compartirlo; sin hacer.
 - **Siguiente:** el primer estudio de redes real sobre un lote, la primera indexación real (`radar indexar-borme`, la lanza el usuario; el 2026-12-06 pidió esperar) y `radar borme` sobre un lote, repetir `radar senales` en los lotes (para las señales de sector), la primera verificación real y revisar los resultados en el panel. Pendientes completos en el README; ampliaciones posibles en docs/06.
 
 ## Decisiones tomadas
