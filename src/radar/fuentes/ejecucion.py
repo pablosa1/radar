@@ -1,16 +1,18 @@
-"""Plan y ejecución de `radar borme` y `radar hunter` (docs/03_decisores_y_emails.md, apartado 1b).
+"""Plan y ejecución de `radar borme` (índice propio o LibreBOR) y `radar hunter` (docs/03, apartado 1b).
 
 Plan: empresas del lote con perfil ok, ya pasadas por `radar decisores`, sin persona (o, con
 `--todas`, sin ningún email de persona verificado), que la ficha no descarta por otra razón
 (sector, zona, tamaño, competidor...) y que no se consultaron antes en ese servicio (`--forzar`
 para repetir). Para el BORME hace falta además el CIF o la razón social de una sociedad mercantil
-(señal RAZON_SOCIAL, del aviso legal).
+(señal RAZON_SOCIAL, del aviso legal, o el nombre del CSV si es el de una sociedad); con el índice
+propio, la razón social (el BORME no publica el CIF) y que la provincia de la empresa esté indexada.
 
 Ejecución: como mucho 1 crédito por empresa; se para antes de pasar de `max_creditos`. Cada
 resultado se guarda en cuanto llega (consultas, créditos y candidatos), y al final se rehacen las
 personas y los emails de las empresas consultadas con `decisores.reprocesar`, sin descargar nada.
 """
 
+import asyncio
 import json
 import re
 import sqlite3
@@ -23,7 +25,9 @@ from radar.config import DIAS_CACHE
 from radar.db import ahora
 from radar.decisores import prioridad_de, reprocesar
 from radar.descarga.cache import Cache
+from radar.descarga.cliente import Aplazado, ClienteDescarga, ErrorDescarga
 from radar.exclusion import dominio_excluido, email_excluido
+from radar.fuentes.boe import MAX_ERRORES_SEGUIDOS, ErrorBoe, LectorBorme, provincias_indexadas
 from radar.fuentes.borme import candidatos_borme, elegir_empresa, es_mercantil
 from radar.fuentes.cliente import ErrorFuente, SinCreditos, TiempoAgotado
 from radar.fuentes.hunter import HunterDominio, ResultadoDominio
@@ -32,7 +36,7 @@ from radar.nombres import nombre_de_partes
 from radar.puntuacion import cargar_empresas, provincia_empresa, puntuar_empresa, utilizables
 from radar.zonas import codigo_provincia
 
-SERVICIOS = {"librebor": "borme", "hunter": "hunter"}  # servicio → fuente de las personas que trae
+SERVICIOS = {"librebor": "borme", "boe": "borme", "hunter": "hunter"}  # servicio → fuente de sus personas
 NOMBRE_CREDITOS = {"librebor": "librebor", "hunter": "hunter-dominio"}  # en la tabla creditos (y el panel)
 MAX_PERSONAS_HUNTER = 2
 _CIF = re.compile(r"\bCIF ([A-Z]\d{7}[0-9A-J])\b")
@@ -63,6 +67,8 @@ class PlanFuente:
     excluidas: int = 0
     sin_perfil_ok: int = 0
     sin_contenido: int = 0  # la portada ya no está en la caché: lo que se pagara no se podría usar
+    sin_indice: int = 0  # índice propio: la provincia de la empresa no está indexada (se busca igual si hay índice)
+    provincias_sin_indice: set = field(default_factory=set)
 
     def estimacion(self) -> float:
         """Créditos como mucho: uno por empresa (una consulta sin resultado no cobra)."""
@@ -109,13 +115,16 @@ def _portada_en_cache(con: sqlite3.Connection, empresa_id: int) -> bool:
 
 
 def _ya_consultada(con: sqlite3.Connection, empresa_id: int, servicio: str) -> bool:
-    return con.execute("SELECT 1 FROM consultas WHERE empresa_id = ? AND servicio = ? AND resultado != 'error'",
+    # En el índice propio, "no encontrada" no cuenta: no cuesta nada y el índice va creciendo.
+    hechas = "'con_personas', 'sin_personas'" + ("" if servicio == "boe" else ", 'no_encontrada'")
+    return con.execute(f"SELECT 1 FROM consultas WHERE empresa_id = ? AND servicio = ? AND resultado IN ({hechas})",
                        (empresa_id, servicio)).fetchone() is not None
 
 
 def preparar(con: sqlite3.Connection, lote_id: int, ficha: dict, servicio: str, *, todas: bool = False,
              forzar: bool = False, limite: int | None = None) -> PlanFuente:
     plan = PlanFuente(servicio)
+    indexadas = provincias_indexadas(con) if servicio == "boe" else set()
     for e in cargar_empresas(con, lote_id):
         f = e.fila
         if not f["dominio"]:
@@ -147,13 +156,21 @@ def preparar(con: sqlite3.Connection, lote_id: int, ficha: dict, servicio: str, 
         else:
             senal = e.senales.get("RAZON_SOCIAL")
             razon, cif = _razon_y_cif(senal.valor if senal else None)
-            if cif and cif[0] in LETRAS_MERCANTILES:
+            if not (razon and es_mercantil(razon)):  # la del aviso legal; si no, el nombre del CSV
+                razon = f.get("nombre") if f.get("nombre") and es_mercantil(f["nombre"]) else None
+            provincia = provincia_empresa(e)
+            if servicio == "librebor" and cif and cif[0] in LETRAS_MERCANTILES:
                 objetivo = Objetivo(e.id, f["dominio"], "nif", cif)
-            elif razon and es_mercantil(razon):
-                objetivo = Objetivo(e.id, f["dominio"], "razon_social", razon, provincia_empresa(e))
+            elif razon:
+                objetivo = Objetivo(e.id, f["dominio"], "razon_social", razon, provincia)
             else:
                 plan.sin_datos += 1
                 continue
+            if servicio == "boe" and (not indexadas or (provincia and provincia not in indexadas)):
+                plan.sin_indice += 1
+                plan.provincias_sin_indice.add(provincia or "provincia desconocida")
+                if not indexadas:
+                    continue  # sin índice no hay dónde buscar; con él, se busca igual (domicilio social en otra)
         plan.objetivos.append(objetivo)
         if limite is not None and len(plan.objetivos) >= limite:
             break
@@ -268,6 +285,35 @@ def _guardar(con: sqlite3.Connection, lote_id: int, servicio: str, obj: Objetivo
                          c.get("email"), c.get("detalle"), c.get("url"), momento))
 
 
+def _anotar(resumen: ResumenFuente, servicio: str, obj: Objetivo, estado: str, detalle: str | None,
+            candidatos: list[dict], creditos: float, tocadas: list[int], avisar: Callable[[str], None]) -> None:
+    resumen.consultadas += 1
+    resumen.creditos += creditos
+    resumen.personas += len(candidatos)
+    resumen.con_personas += bool(candidatos)
+    resumen.sin_resultado += estado in ("no_encontrada", "sin_personas")
+    if estado != "error":
+        tocadas.append(obj.empresa_id)
+    quienes = ", ".join(f"{c['nombre'].completo} ({c['cargo'] or 'sin cargo'})" for c in candidatos)
+    nota = (f"formato de email {detalle}" if servicio == "hunter" else detalle) if detalle else None
+    avisar(f"{obj.dominio}: {quienes or estado.replace('_', ' ')}" + (f" · {nota}" if nota else ""))
+
+
+def _cerrar(con: sqlite3.Connection, lote_id: int, servicio: str, resumen: ResumenFuente, tocadas: list[int],
+            inicio: str, cache_paginas: Cache) -> None:
+    """Rehace personas y emails de las empresas consultadas (sin descargar nada) y anota la ejecución."""
+    if tocadas:
+        antes = _emails_de_persona(con, tocadas)
+        r = reprocesar(con, lote_id, tocadas, cache_paginas)
+        resumen.elegidas = r.de_otras_fuentes
+        resumen.emails_nuevos = len(_emails_de_persona(con, tocadas) - antes)
+    with con:
+        con.execute("INSERT INTO ejecuciones (fase, lote_id, inicio, fin, procesadas, errores, resumen_json)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (SERVICIOS[servicio], lote_id, inicio, ahora(), resumen.consultadas, resumen.errores,
+                     json.dumps({**asdict(resumen), "servicio": servicio}, ensure_ascii=False)))
+
+
 def ejecutar(con: sqlite3.Connection, lote_id: int, plan: PlanFuente, cliente: LibreBOR | HunterDominio,
              cache_paginas: Cache, *, max_creditos: float, ficha: dict | None = None,
              avisar: Callable[[str], None] = lambda _m: None) -> ResumenFuente:
@@ -299,32 +345,64 @@ def ejecutar(con: sqlite3.Connection, lote_id: int, plan: PlanFuente, cliente: L
                 resumen.sin_hacer = len(plan.objetivos) - i
                 break
             _guardar(con, lote_id, servicio, obj, estado, detalle, candidatos, creditos)
-            resumen.consultadas += 1
-            resumen.creditos += creditos
-            resumen.personas += len(candidatos)
-            resumen.con_personas += bool(candidatos)
-            resumen.sin_resultado += estado in ("no_encontrada", "sin_personas")
-            if estado != "error":
-                tocadas.append(obj.empresa_id)
-            quienes = ", ".join(f"{c['nombre'].completo} ({c['cargo'] or 'sin cargo'})" for c in candidatos)
-            nota = (f"formato de email {detalle}" if servicio == "hunter" else detalle) if detalle else None
-            avisar(f"{obj.dominio}: {quienes or estado.replace('_', ' ')}" + (f" · {nota}" if nota else ""))
+            _anotar(resumen, servicio, obj, estado, detalle, candidatos, creditos, tocadas, avisar)
     except BaseException as error:  # Ctrl+C o un fallo inesperado: lo ya pagado se aplica igualmente
         resumen.parada = f"interrumpida ({type(error).__name__})"
         resumen.errores += 1
         raise
     finally:
-        if tocadas:
-            antes = _emails_de_persona(con, tocadas)
-            r = reprocesar(con, lote_id, tocadas, cache_paginas)
-            resumen.elegidas = r.de_otras_fuentes
-            resumen.emails_nuevos = len(_emails_de_persona(con, tocadas) - antes)
-        with con:
-            con.execute("INSERT INTO ejecuciones (fase, lote_id, inicio, fin, procesadas, errores, resumen_json)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (SERVICIOS[servicio], lote_id, inicio, ahora(), resumen.consultadas, resumen.errores,
-                         json.dumps({**asdict(resumen), "servicio": servicio}, ensure_ascii=False)))
+        _cerrar(con, lote_id, servicio, resumen, tocadas, inicio, cache_paginas)
     return resumen
+
+
+async def _ejecutar_boe(con: sqlite3.Connection, lote_id: int, plan: PlanFuente, cliente: ClienteDescarga,
+                        cache_paginas: Cache, avisar: Callable[[str], None]) -> ResumenFuente:
+    inicio = ahora()
+    resumen = ResumenFuente()
+    tocadas: list[int] = []
+    seguidos = 0
+    try:
+        async with cliente:
+            lector = LectorBorme(cliente)
+            await lector.abrir()
+            for i, obj in enumerate(plan.objetivos):
+                if dominio_excluido(con, obj.dominio):
+                    resumen.excluidas_al_momento += 1
+                    continue
+                try:
+                    estado, detalle, candidatos = await lector.personas(con, obj.consulta, obj.provincia)
+                    seguidos = 0
+                except Aplazado as error:
+                    resumen.parada = f"el BOE pidió esperar ({error}); repítelo más tarde"
+                    resumen.sin_hacer = len(plan.objetivos) - i
+                    break
+                except (ErrorDescarga, ErrorBoe) as error:
+                    estado, detalle, candidatos = "error", str(error), []
+                    resumen.errores += 1
+                    seguidos += 1
+                _guardar(con, lote_id, "boe", obj, estado, detalle, candidatos, 0)
+                _anotar(resumen, "boe", obj, estado, detalle, candidatos, 0, tocadas, avisar)
+                if seguidos >= MAX_ERRORES_SEGUIDOS:
+                    resumen.parada = f"{seguidos} errores seguidos al leer el BOE (el último: {detalle})"
+                    resumen.sin_hacer = len(plan.objetivos) - i - 1
+                    break
+    except ErrorBoe as error:  # robots.txt del BOE: no se ha consultado nada
+        resumen.parada = str(error)
+        resumen.sin_hacer = len(plan.objetivos)
+    except BaseException as error:
+        resumen.parada = f"interrumpida ({type(error).__name__})"
+        resumen.errores += 1
+        raise
+    finally:
+        _cerrar(con, lote_id, "boe", resumen, tocadas, inicio, cache_paginas)
+    return resumen
+
+
+def ejecutar_boe(con: sqlite3.Connection, lote_id: int, plan: PlanFuente, cliente: ClienteDescarga,
+                 cache_paginas: Cache, *, avisar: Callable[[str], None] = lambda _m: None) -> ResumenFuente:
+    """`radar borme` con el índice propio: gratis, sin tope de créditos; lee del BOE solo los anuncios con
+    cargos de las sociedades encontradas en el índice."""
+    return asyncio.run(_ejecutar_boe(con, lote_id, plan, cliente, cache_paginas, avisar))
 
 
 def _emails_de_persona(con: sqlite3.Connection, empresas: list[int]) -> set[str]:

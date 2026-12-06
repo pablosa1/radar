@@ -267,6 +267,8 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
                 return avisar("/exportar", str(error), "error")
         texto = (f"{nombre}: smartlead.csv con {r.filas_smartlead} contactos, completo.csv con {r.empresas} empresas"
                  f" y descartes.csv con {r.descartadas}.")
+        if r.filas_alternativa is not None:
+            texto += f" Plan B: smartlead_generico.csv con {r.filas_alternativa} empresas."
         if r.ya_exportados:
             texto += f" {r.ya_exportados} contactos ya exportados antes no se repiten."
         if r.anterior:

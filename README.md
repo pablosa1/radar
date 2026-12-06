@@ -3,9 +3,9 @@
 Herramienta interna. Recibe un CSV con las webs de las empresas que se van a contactar y devuelve, para cada una:
 
 1. **Señales** detectadas en su web (anuncios, tecnología, vacantes, redes, web abandonada…).
-2. **Quién decide** (nombre y cargo), sacado de las páginas públicas de la propia empresa y del CSV si lo trae. Para las que no dan ningún nombre, opcionalmente y con tope de créditos: los administradores del **BORME** (vía LibreBOR) y, como último recurso, la búsqueda por dominio de **Hunter**.
+2. **Quién decide** (nombre y cargo), sacado de las páginas públicas de la propia empresa y del CSV si lo trae. Para las que no dan ningún nombre: los administradores del **BORME**, gratis con un índice propio de los datos abiertos del BOE (o, de pago, vía LibreBOR), y como último recurso y con tope de créditos la búsqueda por dominio de **Hunter**.
 3. **Su email**, deducido del formato de la empresa y **verificado** antes de exportarlo.
-4. Un **grupo A, B o C** según la ficha del cliente, y un CSV listo para importar en Smartlead.
+4. Un **grupo A, B o C** según la ficha del cliente, y un CSV listo para importar en Smartlead. Con el plan B de la ficha, otro CSV para escribir al genérico (info@) a la atención de quien decide cuando su email no se puede usar.
 
 Todo se guarda en una base SQLite local y se consulta en un **panel local** en el navegador.
 
@@ -47,12 +47,16 @@ Las claves de los verificadores, de LibreBOR (`LIBREBOR_ACCESS_ID` y `LIBREBOR_A
 Buscar a quien decide fuera de la web (docs/03, apartado 1b):
 
 ```powershell
+.\.venv\Scripts\python.exe -m radar indexar-borme --lote <lote>
+.\.venv\Scripts\python.exe -m radar borme --lote <lote>
 .\.venv\Scripts\python.exe -m radar borme --probar
-.\.venv\Scripts\python.exe -m radar borme --lote <lote> --max-creditos 20
+.\.venv\Scripts\python.exe -m radar borme --lote <lote> --librebor --max-creditos 20
 .\.venv\Scripts\python.exe -m radar hunter --lote <lote> --max-creditos 10
 ```
 
-`--probar` comprueba las credenciales en el sandbox de LibreBOR, gratis. Los otros dos enseñan el plan, la estimación y el saldo, y piden confirmación antes de gastar.
+`indexar-borme` descarga del BOE el BORME de las provincias del lote (gratis; la primera vez, unas 2–3 horas por provincia desde 2009; se puede cortar con Ctrl+C y seguir otro día) y `borme` busca ahí a los administradores. `--probar` comprueba las credenciales en el sandbox de LibreBOR, gratis. Los dos de pago enseñan el plan, la estimación y el saldo, y piden confirmación antes de gastar.
+
+Plan B (`alternativa_generico: true` en la ficha): `radar verificar` comprueba también el genérico de las empresas cuyo decisor no tiene un email utilizable, y `radar exportar` las saca en `smartlead_generico.csv`, para una campaña aparte "a la atención de".
 
 ## Pendiente de decidir
 
@@ -65,7 +69,8 @@ Buscar a quien decide fuera de la web (docs/03, apartado 1b):
 - [x] Añadir `uvicorn` como dependencia para servir el panel: aprobado y anotado en docs/04.
 - [x] Revisión del abogado: confirmó (diciembre de 2026) que se pueden obtener los emails profesionales de los dueños.
 - [ ] Con el abogado: plazo de conservación, evaluación del interés legítimo documentada y uso en email comercial (LSSI) antes del primer envío.
-- [ ] Primera consulta real a LibreBOR y a Hunter (la lanza el usuario). Antes, `radar borme --probar` para ver que los nombres salen bien partidos, y elegir plan de LibreBOR (docs/05).
+- [ ] Primera indexación real del BORME (`radar indexar-borme`, la lanza el usuario) y revisar los primeros administradores que salen. LibreBOR y Hunter, solo si hacen falta: antes, `radar borme --probar` y elegir plan de LibreBOR (docs/05).
+- [ ] Con el abogado: el plan B (escribir al genérico a la atención de una persona con nombre).
 - [x] Señales clave de Mafix: confirmadas con la entrevista (diciembre de 2026); ver `clientes/mafix.yaml`.
 - [ ] Exclusividad del Departamento de marketing (un negocio por sector y zona): cuando Mafix tenga clientes con exclusividad, añadir sus competidores directos a la lista de exclusión o a la ficha.
 - [ ] Importar en la lista de exclusión los clientes actuales de Mafix (dominios), para no contactarlos.

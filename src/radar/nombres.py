@@ -206,11 +206,73 @@ def nombre_borme(texto: str, slug: str | None) -> Nombre | None:
         for k in range(1, len(palabras)):
             if normalizadas[:k] == trozos[-k:] and normalizadas[k:] == trozos[:-k]:
                 return _construir(_unidades(palabras[k:]), _unidades(palabras[:k]), False)
-    # Sin slug que lo aclare: como en el registro, salvo que así el nombre de pila no lo sea y al revés sí.
+    # Sin slug que lo aclare: si el propio nombre no deja duda ("CARLOS MARIA LOPEZ CASAS" empieza por un
+    # nombre de pila y acaba en un apellido), en ese orden; si no, como en el registro, salvo que así el
+    # nombre de pila no lo sea y al revés sí.
     registro = nombre_desde_registro(limpio)
+    orden = orden_natural(limpio)
+    if orden is True:
+        return _natural(limpio) or registro
+    if orden is False:
+        return registro or analizar_nombre(limpio)
     if registro is not None and es_nombre_de_pila(registro.nombre.split()[0]):
         return registro
     return analizar_nombre(limpio) or registro
+
+
+def orden_natural(texto: str) -> bool | None:
+    """True si el nombre va claramente en orden normal ("JOSE MELLADO GONZALEZ": empieza por un nombre de
+    pila y no acaba en otro), False si va claramente como en el registro ("IZQUIERDO SANCHEZ JOSE JUAN"),
+    None si no se sabe ("MARTIN GARCIA JOSE", "JOSE MARTIN")."""
+    limpio = _limpiar(texto)
+    unidades = _unidades(limpio.split()) if limpio and "," not in limpio else None
+    if not unidades or len(unidades) < 2:
+        return None
+    primero = es_nombre_de_pila(unidades[0].split()[-1])
+    ultimo = es_nombre_de_pila(unidades[-1].split()[-1])
+    if primero != ultimo:
+        return primero
+    return None
+
+
+def orden_de_nombres(textos) -> str | None:
+    """"natural" o "registro": cómo escribe los nombres un documento del BORME, por mayoría de los que no
+    dejan duda (cada Registro Mercantil lo hace a su manera). None si empatan o no hay ninguno claro."""
+    votos = [orden_natural(t) for t in textos]
+    naturales, registro = votos.count(True), votos.count(False)
+    if naturales != registro:
+        return "natural" if naturales > registro else "registro"
+    return None
+
+
+def nombre_borme_en_orden(texto: str, orden: str | None) -> Nombre | None:
+    """Nombre de un cargo leído en un documento del BORME. Si el propio nombre deja claro su orden, ese;
+    si no, el del documento (`orden_de_nombres`)."""
+    propio = orden_natural(texto)
+    if propio is not None:
+        orden = "natural" if propio else "registro"
+    if orden == "registro":
+        return nombre_desde_registro(texto)
+    if orden == "natural":
+        limpio = _limpiar(texto)
+        if limpio is None or "," in limpio:
+            return nombre_desde_registro(texto)
+        return _natural(limpio, exigir_nombre_de_pila=False)
+    return nombre_borme(texto, None)
+
+
+def _natural(limpio: str, *, exigir_nombre_de_pila: bool = True) -> Nombre | None:
+    """Nombre en orden normal tal como lo escribe un registro: con 4 partes, dos nombres y dos apellidos
+    ("ENCARNACION CRUZ GRIMA AZORIN", "MARIA DE LOS ANGELES GARCIA LOPEZ"); si no, como cualquier nombre.
+    Sin `exigir_nombre_de_pila`, un nombre de pila que no está en la lista también vale: el primero es el
+    nombre y el resto, los apellidos."""
+    unidades = _unidades(limpio.split())
+    if unidades and len(unidades) == 4 and (not exigir_nombre_de_pila or es_nombre_de_pila(unidades[0])):
+        return _construir(unidades[2:], unidades[:2], False)
+    nombre = analizar_nombre(limpio)
+    if nombre is None and not exigir_nombre_de_pila and unidades and 2 <= len(unidades) <= 3:
+        nombre = _construir(unidades[1:], unidades[:1], False)
+    return nombre
 
 
 def nombre_de_partes(nombre_pila: str | None, apellidos: str | None) -> Nombre | None:

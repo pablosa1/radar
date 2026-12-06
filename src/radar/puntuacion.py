@@ -22,6 +22,10 @@ ni como clave ni para el encaje; el motivo lo dice.
 Una web caída, no encontrada o aparcada solo descarta si no hay email utilizable: un contacto ya
 verificado sigue valiendo aunque la web falle hoy.
 Un email excluido nunca cuenta como utilizable, aunque esté verificado.
+
+Plan B (`alternativa_generico` en la ficha): una empresa sin email de persona utilizable, pero con
+persona y con un genérico verificado, sigue en C; su `alternativa` es el grupo que tendría con un email
+de persona (A o B), y con él sale en smartlead_generico.csv, a la atención de esa persona.
 """
 
 import json
@@ -88,6 +92,9 @@ class Puntuacion:
     oferta_entrada: str = ""
     provincia: str | None = None
     sector: str = ""  # sector objetivo, si lo es
+    alternativa: str | None = None  # plan B: grupo escribiendo al genérico a la atención de quien decide
+    alternativa_persona: dict | None = None
+    alternativa_email: EmailEmpresa | None = None
 
 
 def presente(valor) -> bool:
@@ -183,6 +190,31 @@ def utilizables(empresa: Empresa, ficha: dict) -> tuple[list[EmailEmpresa], list
     arriesgados = [m for m in personales if m.estado == "arriesgado" and m not in buenos]
     genericos = [m for m in empresa.emails if m.tipo == "generico" and not m.excluido and m.estado != "invalido"]
     return buenos, arriesgados, genericos
+
+
+def persona_principal(empresa: Empresa) -> dict | None:
+    """Quien más decide de la empresa: probable dueño, luego el cargo más alto. Nunca alguien con un
+    email excluido (pidió no ser tratado)."""
+    con_baja = {m.persona_id for m in empresa.emails if m.excluido and m.persona_id is not None}
+    personas = sorted((p for p in empresa.personas.values() if p["id"] not in con_baja),
+                      key=lambda p: (not p.get("es_probable_dueno"), p.get("prioridad_cargo") or 99, p["id"]))
+    return personas[0] if personas else None
+
+
+def plan_b(empresa: Empresa, ficha: dict) -> tuple[dict, EmailEmpresa] | None:
+    """(persona, genérico) para escribir al genérico a la atención de quien decide: si la ficha lo pide, la
+    empresa no tiene email de persona utilizable, tiene persona y su genérico está verificado (o
+    arriesgado, si la ficha acepta arriesgados)."""
+    if not ficha.get("alternativa_generico"):
+        return None
+    buenos, _arriesgados, genericos = utilizables(empresa, ficha)
+    persona = persona_principal(empresa)
+    validos = ("verificado", "arriesgado") if ficha.get("aceptar_arriesgados") else ("verificado",)
+    verificados = sorted((m for m in genericos if m.estado in validos),
+                         key=lambda m: (m.estado != "verificado", m.origen != "publicado", m.id))
+    if buenos or persona is None or not verificados:
+        return None
+    return persona, verificados[0]
 
 
 def _sector_csv(empresa: Empresa, sectores: dict[str, list[str]]) -> tuple[str, str] | None:
@@ -355,6 +387,12 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
         if not empresa.emails:
             return descartada("sin email utilizable: no se encontró ninguno (radar decisores)")
         return descartada("sin email utilizable: inválidos, desconocidos o excluidos")
+    if resultado.grupo == "C" and not buenos and (alternativa := plan_b(empresa, ficha)):
+        grupo = ("A" if claves and not faltan else "B" if puntos_encaje >= int(ficha.get("umbral_b", 1)) else None)
+        if grupo:
+            resultado.alternativa = grupo
+            resultado.alternativa_persona, resultado.alternativa_email = alternativa
+            resultado.motivo += f" · plan B: {grupo} con el genérico, a la atención de quien decide"
     resultado.motivo += detalle_servicio
     return resultado
 

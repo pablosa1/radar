@@ -9,6 +9,9 @@
   antes de cada llamada.
 - Límite de créditos por ejecución (`--max-creditos`, obligatorio) y registro de cada crédito gastado.
 - Cada resultado se guarda en cuanto llega: si la fase se para, lo ya pagado no se pierde.
+- Plan B (`alternativa_generico` en la ficha): de las empresas con persona se añade al final un
+  genérico, que solo se comprueba si al llegar su turno ningún email de persona de esa empresa ha
+  salido verificado o arriesgado, ni queda ninguno por comprobar.
 """
 
 import json
@@ -36,6 +39,7 @@ class Pendiente:
     persona_id: int | None
     tipo: str
     dominio_empresa: str | None = None
+    alternativa: bool = False  # genérico del plan B: solo si la empresa se queda sin email de persona
 
 
 @dataclass
@@ -45,6 +49,7 @@ class Plan:
     en_cache: int = 0  # comprobados hace poco
     genericos_omitidos: int = 0
     persona_ya_verificada: int = 0  # otros candidatos de una persona con email verificado o arriesgado
+    alternativas: int = 0  # genéricos del plan B (al final; solo si la persona no sale)
 
     def estimacion(self, verificador: Verificador) -> float:
         """Créditos como mucho (si una persona sale verificada a la primera, sus otros candidatos no se gastan)."""
@@ -76,7 +81,7 @@ def _vigente(estado: str | None, verificado_en: str | None, ahora_dt: datetime) 
 
 
 def preparar(con: sqlite3.Connection, lote_id: int, *, genericos: bool = False, forzar: bool = False,
-             limite: int | None = None, ahora_dt: datetime | None = None) -> Plan:
+             limite: int | None = None, ahora_dt: datetime | None = None, alternativa: bool = False) -> Plan:
     ahora_dt = ahora_dt or datetime.now(timezone.utc)
     excluidas = set(empresas_excluidas(con, lote_id))
     filas = con.execute(
@@ -90,12 +95,33 @@ def preparar(con: sqlite3.Connection, lote_id: int, *, genericos: bool = False, 
         if f["persona_id"] and f["estado_verificacion"] in RESUELVEN_PERSONA and not forzar \
                 and _vigente(f["estado_verificacion"], f["verificado_en"], ahora_dt):
             verificadas.add(f["persona_id"])
+    # Plan B: empresas con persona (aunque no tenga ningún email deducido; nunca una que pidió no ser
+    # tratada) y ninguna resuelta todavía con un email utilizable.
+    con_baja = {f["persona_id"] for f in filas if f["persona_id"] and email_excluido(con, f["email"])}
+    con_persona = {f["empresa_id"] for f in con.execute(
+        "SELECT p.id, p.empresa_id FROM personas p JOIN lote_empresas le ON le.empresa_id = p.empresa_id"
+        " WHERE le.lote_id = ?", (lote_id,)) if f["id"] not in con_baja} if alternativa else set()
+    resueltas = {f["empresa_id"] for f in filas if f["persona_id"] in verificadas}
+    # ...ni las que ya tienen un genérico comprobado y utilizable: no se paga otro.
+    resueltas |= {f["empresa_id"] for f in filas if f["tipo"] == "generico" and not forzar
+                  and f["estado_verificacion"] in RESUELVEN_PERSONA
+                  and _vigente(f["estado_verificacion"], f["verificado_en"], ahora_dt)}
     empresas: list[int] = []
+    al_final: list = []
+    con_alternativa: set[int] = set()
     for f in filas:
         if f["empresa_id"] in excluidas or email_excluido(con, f["email"]):
             plan.excluidos += 1
             continue
         if f["tipo"] == "generico" and not genericos:
+            if (alternativa and f["empresa_id"] in con_persona and f["empresa_id"] not in resueltas
+                    and f["empresa_id"] not in con_alternativa):
+                if not forzar and _vigente(f["estado_verificacion"], f["verificado_en"], ahora_dt):
+                    plan.en_cache += 1  # comprobado hace poco y no utilizable: se prueba el siguiente genérico
+                else:
+                    al_final.append(f)
+                    con_alternativa.add(f["empresa_id"])
+                continue
             plan.genericos_omitidos += 1
             continue
         if not forzar and _vigente(f["estado_verificacion"], f["verificado_en"], ahora_dt):
@@ -110,7 +136,25 @@ def preparar(con: sqlite3.Connection, lote_id: int, *, genericos: bool = False, 
             empresas.append(f["empresa_id"])
         plan.pendientes.append(Pendiente(f["id"], f["email"], f["empresa_id"], f["persona_id"], f["tipo"],
                                          f["dominio"]))
+    for f in al_final:  # uno por empresa, después de todos los de persona
+        if f["empresa_id"] not in empresas:
+            if limite is not None and len(empresas) >= limite:
+                continue
+            empresas.append(f["empresa_id"])
+        plan.pendientes.append(Pendiente(f["id"], f["email"], f["empresa_id"], None, f["tipo"], f["dominio"],
+                                         alternativa=True))
+        plan.alternativas += 1
     return plan
+
+
+def _sigue_con_persona(con: sqlite3.Connection, empresa_id: int) -> bool:
+    """La empresa tiene un email de persona verificado o arriesgado, o alguno aún sin comprobar."""
+    for f in con.execute("SELECT email, estado_verificacion FROM emails WHERE empresa_id = ? AND tipo = 'personal'",
+                         (empresa_id,)):
+        pendiente_o_buena = f["estado_verificacion"] is None or f["estado_verificacion"] in RESUELVEN_PERSONA
+        if pendiente_o_buena and not email_excluido(con, f["email"]):
+            return True
+    return False
 
 
 def _quedan(plan: Plan, desde: int, hechas: set[int]) -> int:
@@ -139,7 +183,8 @@ def ejecutar_verificacion(con: sqlite3.Connection, lote_id: int, verificador: Ve
     hechas: set[int] = set()  # personas que ya salieron verificadas o arriesgadas en esta ejecución
     tocadas: set[int] = set()
     for i, p in enumerate(plan.pendientes):
-        if p.persona_id is not None and p.persona_id in hechas:
+        if (p.persona_id is not None and p.persona_id in hechas) or (
+                p.alternativa and _sigue_con_persona(con, p.empresa_id)):
             resumen.saltados += 1
             continue
         if resumen.creditos + verificador.creditos_por_email > max_creditos:

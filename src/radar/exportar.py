@@ -1,4 +1,5 @@
-"""Fase 6: exportar (docs/01_especificacion.md, apartado 9). Tres archivos en exportaciones/<lote>/:
+"""Fase 6: exportar (docs/01_especificacion.md, apartado 9). Tres archivos en exportaciones/<lote>/, cuatro
+con el plan B:
 
 1. smartlead.csv: grupos de `exportar_grupos` (por defecto A y B), una fila por persona. Solo emails
    `verificado` (o `arriesgado` si la ficha lo acepta), nunca uno excluido, inválido, desconocido o sin
@@ -6,6 +7,10 @@
    separado por comas, UTF-8 sin BOM.
 2. completo.csv: todas las empresas, con todas las señales, personas, emails, estados y motivos.
 3. descartes.csv: las descartadas y por qué.
+4. smartlead_generico.csv, solo si la ficha tiene `alternativa_generico` (plan B): una fila por empresa
+   sin email de persona utilizable, con su genérico verificado y el nombre de quien decide, para una
+   campaña aparte ("¿Podéis hacérselo llegar a Juan?"). Mismas columnas y reglas que smartlead.csv.
+   Una persona a la que ya se escribió por un camino no sale por el otro.
 completo y descartes son para Excel en español: separados por punto y coma, UTF-8 con BOM, y una
 celda que empiece por = + - @ lleva un apóstrofo delante (no se ejecuta como fórmula).
 
@@ -31,6 +36,7 @@ COLUMNAS_SMARTLEAD = ["email", "first_name", "last_name", "company_name", "websi
                       "senal_principal", "evidencia", "municipio", "servicio", "oferta_entrada", "sector",
                       "origen_contacto"]
 PERSONAS_EN_COMPLETO = 2
+ARCHIVO_ALTERNATIVA = "smartlead_generico.csv"
 
 
 def carpeta_exportaciones() -> Path:
@@ -46,6 +52,7 @@ class ResumenExportacion:
     empresas: int = 0
     descartadas: int = 0
     anterior: str | None = None  # nombre con el que se guardó el smartlead.csv anterior
+    filas_alternativa: int | None = None  # plan B: filas de smartlead_generico.csv (None si la ficha no lo usa)
 
 
 def _celda_excel(valor) -> str:
@@ -102,10 +109,11 @@ def _guardar_anterior(con: sqlite3.Connection, ruta: Path) -> str | None:
 
 
 def _ya_exportados(con: sqlite3.Connection) -> tuple[set[int], set[int]]:
-    """(emails, personas) que ya salieron en algún smartlead.csv: un contacto no se carga dos veces."""
-    filas = con.execute("SELECT DISTINCT m.id, m.persona_id FROM exportaciones x JOIN emails m ON m.id = x.email_id"
-                        ).fetchall()
-    return {f[0] for f in filas}, {f[1] for f in filas if f[1] is not None}
+    """(emails, personas) que ya salieron en algún smartlead.csv o smartlead_generico.csv: un contacto no se
+    carga dos veces, ni una persona a la que ya se escribió al genérico (o al revés)."""
+    filas = con.execute("SELECT DISTINCT x.email_id, coalesce(x.persona_id, m.persona_id) FROM exportaciones x"
+                        " LEFT JOIN emails m ON m.id = x.email_id").fetchall()
+    return {f[0] for f in filas if f[0] is not None}, {f[1] for f in filas if f[1] is not None}
 
 
 def _texto_seguro(valor) -> str:
@@ -113,10 +121,9 @@ def _texto_seguro(valor) -> str:
     return ("" if valor is None else str(valor)).lstrip("=+-@ \t")
 
 
-def _filas_smartlead(con, resultados: list[Puntuacion], ficha: dict, repetir: bool,
-                     resumen: ResumenExportacion) -> list[tuple[dict, int]]:
+def _filas_smartlead(resultados: list[Puntuacion], ficha: dict, ya: set[int], personas_ya: set[int],
+                     resumen: ResumenExportacion) -> list[tuple[dict, int, int | None]]:
     grupos = set(ficha.get("exportar_grupos") or ["A", "B"])
-    ya, personas_ya = (set(), set()) if repetir else _ya_exportados(con)
     filas = []
     for r in resultados:
         if r.grupo not in grupos:
@@ -156,7 +163,43 @@ def _filas_smartlead(con, resultados: list[Puntuacion], ficha: dict, repetir: bo
                 "sector": r.sector,
                 # De dónde salió el dato, para poder decírselo a la persona (artículo 14 del RGPD, docs/05).
                 "origen_contacto": _origen(persona, m),
-            }, m.id))
+            }, m.id, m.persona_id))
+    return filas
+
+
+def _filas_alternativa(resultados: list[Puntuacion], ficha: dict, ya: set[int], personas_ya: set[int],
+                       resumen: ResumenExportacion) -> list[tuple[dict, int, int]]:
+    """Plan B: el genérico verificado, a la atención de quien decide, con el grupo que tendría con su email."""
+    grupos = set(ficha.get("exportar_grupos") or ["A", "B"])
+    validos = ("verificado", "arriesgado") if ficha.get("aceptar_arriesgados") else ("verificado",)
+    filas = []
+    for r in resultados:
+        if r.alternativa not in grupos or r.alternativa_email is None or r.alternativa_persona is None:
+            continue
+        e, m, persona = r.empresa, r.alternativa_email, r.alternativa_persona
+        if m.id in ya or persona["id"] in personas_ya:
+            resumen.ya_exportados += 1
+            continue
+        if m.excluido or m.estado not in validos or m.tipo != "generico":  # nunca debería pasar
+            raise ErrorRadar(f"Radar iba a exportar un genérico no utilizable ({m.estado}); se para la exportación")
+        apellidos = " ".join(x for x in (persona.get("apellido1"), persona.get("apellido2")) if x)
+        principal = r.senal_principal
+        filas.append(({
+            "email": m.email,
+            "first_name": _texto_seguro(persona.get("nombre")),
+            "last_name": _texto_seguro(apellidos),
+            "company_name": _texto_seguro(e.fila.get("nombre") or e.fila["dominio"]),
+            "website": e.fila["dominio"],
+            "cargo": _texto_seguro(persona.get("cargo")),
+            "grupo": r.alternativa,
+            "senal_principal": principal.nombre if principal else "",
+            "evidencia": _texto_seguro(principal.evidencia) if principal else "",
+            "municipio": _texto_seguro(e.fila.get("municipio")),
+            "servicio": r.servicio,
+            "oferta_entrada": r.oferta_entrada,
+            "sector": r.sector,
+            "origen_contacto": _origen(persona, m) + "; email: genérico de la empresa",
+        }, m.id, persona["id"]))
     return filas
 
 
@@ -194,7 +237,7 @@ def _filas_completo(resultados: list[Puntuacion], extra: list[str]) -> tuple[lis
 
     senales = catalogo()
     columnas = ["dominio", "nombre", "municipio", "provincia", "codigo_postal", "sector", "empleados", "telefono",
-                "fuente", "estado_web", "grupo", "motivo", "puntos", "servicio", "oferta_entrada"]
+                "fuente", "estado_web", "grupo", "motivo", "puntos", "servicio", "oferta_entrada", "alternativa"]
     for i in range(1, PERSONAS_EN_COMPLETO + 1):
         columnas += [f"persona{i}", f"cargo{i}", f"fuente{i}", f"email{i}", f"estado_email{i}"]
     columnas += ["email_generico", "estado_email_generico"]
@@ -203,7 +246,7 @@ def _filas_completo(resultados: list[Puntuacion], extra: list[str]) -> tuple[lis
     for r in resultados:
         e = r.empresa
         fila = _base(r, extra) | {"puntos": r.puntos if r.grupo != "descartada" else "", "servicio": r.servicio,
-                                  "oferta_entrada": r.oferta_entrada}
+                                  "oferta_entrada": r.oferta_entrada, "alternativa": r.alternativa or ""}
         # Nada de una empresa o un email excluidos: ni nombres ni direcciones.
         if not e.excluida:
             # Quien tiene un email excluido (pidió la baja) no sale, ni su nombre.
@@ -237,7 +280,10 @@ def exportar(con: sqlite3.Connection, lote_id: int, lote: str, ficha: dict, clie
         resumen.grupos[r.grupo] = resumen.grupos.get(r.grupo, 0) + 1
     resumen.descartadas = resumen.grupos.get("descartada", 0)
 
-    smartlead = _filas_smartlead(con, resultados, ficha, repetir, resumen)
+    ya, personas_ya = (set(), set()) if repetir else _ya_exportados(con)
+    smartlead = _filas_smartlead(resultados, ficha, ya, personas_ya, resumen)
+    alternativa = (_filas_alternativa(resultados, ficha, ya, personas_ya, resumen)
+                   if ficha.get("alternativa_generico") else None)
     extra = _columnas_extra(resultados)
     columnas_completo, completo = _filas_completo(resultados, extra)
     descartadas = [r for r in resultados if r.grupo == "descartada"]
@@ -247,16 +293,23 @@ def exportar(con: sqlite3.Connection, lote_id: int, lote: str, ficha: dict, clie
 
     # Primero se calcula todo; solo entonces se aparta el smartlead.csv anterior y se escriben los nuevos.
     resumen.anterior = _guardar_anterior(con, carpeta / "smartlead.csv")
-    _escribir(carpeta / "smartlead.csv", COLUMNAS_SMARTLEAD, [f for f, _id in smartlead], excel=False)
+    _escribir(carpeta / "smartlead.csv", COLUMNAS_SMARTLEAD, [f for f, _e, _p in smartlead], excel=False)
+    if alternativa is not None:
+        _guardar_anterior(con, carpeta / ARCHIVO_ALTERNATIVA)
+        _escribir(carpeta / ARCHIVO_ALTERNATIVA, COLUMNAS_SMARTLEAD, [f for f, _e, _p in alternativa], excel=False)
+        resumen.filas_alternativa = len(alternativa)
     _escribir(carpeta / "completo.csv", columnas_completo, completo, excel=True)
     _escribir(carpeta / "descartes.csv", columnas_descartes, [_base(r, extra) for r in descartadas], excel=True)
     resumen.filas_smartlead = len(smartlead)
 
     momento = ahora()
-    archivo = (carpeta / "smartlead.csv").as_posix()
+    registro = [((carpeta / "smartlead.csv").as_posix(), smartlead),
+                ((carpeta / ARCHIVO_ALTERNATIVA).as_posix(), alternativa or [])]
     with con:
-        con.executemany("INSERT INTO exportaciones (lote_id, archivo, email_id, exportada_en) VALUES (?, ?, ?, ?)",
-                        [(lote_id, archivo, email_id, momento) for _f, email_id in smartlead])
+        con.executemany(
+            "INSERT INTO exportaciones (lote_id, archivo, email_id, persona_id, exportada_en) VALUES (?, ?, ?, ?, ?)",
+            [(lote_id, archivo, email_id, persona_id, momento) for archivo, filas in registro
+             for _f, email_id, persona_id in filas])
         con.execute(
             "INSERT INTO ejecuciones (fase, lote_id, inicio, fin, procesadas, errores, resumen_json)"
             " VALUES ('exportar', ?, ?, ?, ?, 0, ?)",

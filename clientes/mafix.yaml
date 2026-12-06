@@ -108,4 +108,8 @@ cargos_preferidos:        # orden de prioridad
 max_personas_por_empresa: 2
 exportar_grupos: [A, B]
 aceptar_arriesgados: false
+# Plan B: si sabemos quién decide pero su email no se puede verificar, escribir al genérico (info@...)
+# a la atención de esa persona, en un archivo aparte (smartlead_generico.csv) y con su propio texto en
+# Smartlead ("¿Podéis hacérselo llegar a Juan?"). Solo con el genérico verificado.
+alternativa_generico: true
 municipios: []            # sin filtro: la zona va por servicio (`servicios[].provincias`)

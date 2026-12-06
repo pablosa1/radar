@@ -544,10 +544,10 @@ def test_exportar_dice_de_donde_salio_el_contacto(con, tmp_path, carpeta_datos, 
     with open(tmp_path / "exportaciones" / "l1" / "smartlead.csv", encoding="utf-8") as archivo:
         fila = next(csv_mod.DictReader(archivo))
     assert (fila["email"], fila["cargo"], fila["origen_contacto"]) == (
-        "pedro@clinica-sonrisa.es", "administrador único", "BORME (vía LibreBOR)")
+        "pedro@clinica-sonrisa.es", "administrador único", "BORME (Registro Mercantil)")
     with open(tmp_path / "exportaciones" / "l1" / "completo.csv", encoding="utf-8-sig") as archivo:
         completo = next(csv_mod.DictReader(archivo, delimiter=";"))
-    assert completo["fuente1"] == "BORME (vía LibreBOR)"
+    assert completo["fuente1"] == "BORME (Registro Mercantil)"
 
 
 # --- Comandos ----------------------------------------------------------------------------------
@@ -575,7 +575,7 @@ def test_cli_borme_probar_en_el_sandbox(entorno):
 
 
 def test_cli_borme_sin_claves_o_sin_lote(entorno, monkeypatch):
-    assert "Faltan --lote y --max-creditos" in runner.invoke(app, ["borme"]).output
+    assert "Falta --lote" in runner.invoke(app, ["borme"]).output
     monkeypatch.delenv("LIBREBOR_ACCESS_ID")
     assert "Faltan LIBREBOR_ACCESS_ID" in runner.invoke(app, ["borme", "--probar"]).output
 
@@ -586,7 +586,7 @@ def test_cli_borme_y_estado(con, tmp_path, carpeta_datos, entorno):
     montar(con, tmp_path)
     respx.get(f"{LIBREBOR}/balance/").respond(200, json={"api": {"balance": 3}})
     respx.get(f"{LIBREBOR}/company/by-nif/{NIF}/").respond(200, json=EMPRESA)
-    resultado = runner.invoke(app, ["borme", "--lote", "l1", "--max-creditos", "5", "--si"])
+    resultado = runner.invoke(app, ["borme", "--lote", "l1", "--librebor", "--max-creditos", "5", "--si"])
     assert resultado.exit_code == 0, resultado.output
     assert "Por consultar: 1 empresas (por CIF 1 · por razón social 0)" in resultado.output
     assert "LibreBOR: saldo 3." in resultado.output
@@ -595,7 +595,7 @@ def test_cli_borme_y_estado(con, tmp_path, carpeta_datos, entorno):
     estado = runner.invoke(app, ["estado", "--lote", "l1"]).output
     assert "Decisores:   1 personas  (BORME 1)" in estado and "Créditos:    1  (librebor 1)" in estado
     informe = runner.invoke(app, ["informe", D]).output
-    assert "Pedro Martínez Ruiz · administrador único · probable dueño (BORME (vía LibreBOR), confianza alta)" in informe
+    assert "Pedro Martínez Ruiz · administrador único · probable dueño (BORME (Registro Mercantil), confianza alta)" in informe
 
 
 @respx.mock

@@ -173,15 +173,17 @@ class ClienteDescarga:
     async def existe_dominio(self, host: str) -> bool:
         return await (self.resolver or _resolver_dns)(host)
 
-    async def obtener(self, url: str, *, sitio: str, intervalo: float) -> Respuesta:
-        """Una petición GET (sin seguir redirecciones), con ritmo y reintentos."""
+    async def obtener(self, url: str, *, sitio: str, intervalo: float,
+                      cabeceras: dict[str, str] | None = None) -> Respuesta:
+        """Una petición GET (sin seguir redirecciones), con ritmo y reintentos. `cabeceras`: además de las
+        de siempre (p. ej. Accept: application/json para una API de datos abiertos)."""
         fallo: ErrorDescarga | None = None
         for intento in range(self.reintentos + 1):
             if intento:
                 await asyncio.sleep(self.espera_reintento * 2 ** (intento - 1))
             await self.ritmo.esperar(sitio, intervalo)
             try:
-                respuesta = await self._pedir(url)
+                respuesta = await self._pedir(url, cabeceras)
             except httpx.ConnectError as error:
                 # Conexión rechazada, certificado inválido...: reintentar no suele arreglarlo.
                 raise ErrorDescarga("conexion", f"no se pudo conectar con {url}") from error
@@ -200,9 +202,9 @@ class ClienteDescarga:
             return respuesta
         raise fallo
 
-    async def _pedir(self, url: str) -> Respuesta:
+    async def _pedir(self, url: str, cabeceras: dict[str, str] | None = None) -> Respuesta:
         self.peticiones += 1
-        async with self._http.stream("GET", url) as r:
+        async with self._http.stream("GET", url, headers=cabeceras) as r:
             trozos, total, truncada = [], 0, False
             async for trozo in r.aiter_bytes():
                 total += len(trozo)

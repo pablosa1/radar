@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Convertir una lista de webs de empresas en una lista de contactos verificados, agrupados por prioridad, con la evidencia de cada dato. Debe costar poco: todo es gratis salvo la verificación de email, que gasta créditos y se hace solo al final y sobre lo que ha pasado los filtros, y dos fuentes opcionales de pago para las empresas cuya web no da ningún nombre (BORME vía LibreBOR y Hunter), siempre con tope de créditos.
+Convertir una lista de webs de empresas en una lista de contactos verificados, agrupados por prioridad, con la evidencia de cada dato. Debe costar poco: todo es gratis salvo la verificación de email, que gasta créditos y se hace solo al final y sobre lo que ha pasado los filtros, y dos fuentes opcionales de pago para las empresas cuya web no da ningún nombre (BORME vía LibreBOR y Hunter), siempre con tope de créditos. Para el BORME hay también un índice propio y gratis, sacado de los datos abiertos del BOE.
 
 ## Alcance
 
@@ -17,7 +17,7 @@ Convertir una lista de webs de empresas en una lista de contactos verificados, a
 **No entra:**
 - Buscar empresas nuevas. La lista llega hecha.
 - Escribir o enviar emails, gestionar respuestas. Eso es Smartlead.
-- Leer LinkedIn, Google Maps, Instagram, TikTok o Facebook. Solo se detecta si la web **enlaza** a esas redes, sin visitarlas. Las únicas fuentes fuera de la web de la empresa son el CSV de entrada, el BORME (API de LibreBOR) y la búsqueda por dominio de Hunter.
+- Leer LinkedIn, Google Maps, Instagram, TikTok o Facebook. Solo se detecta si la web **enlaza** a esas redes, sin visitarlas. Las únicas fuentes fuera de la web de la empresa son el CSV de entrada, el BORME (datos abiertos del BOE o API de LibreBOR) y la búsqueda por dominio de Hunter.
 - Comprobación de buzón por SMTP propia.
 - Usar IA. La primera versión funciona solo con reglas; ver la sección "IA" al final.
 
@@ -40,9 +40,11 @@ CSV de empresas
   5. DECISORES     hasta 6 páginas internas (equipo, nosotros, aviso legal…)    (gratis)
   │                hasta 2 personas por empresa, juntando las del CSV de entrada
   │
-  5b. OTRAS FUENTES, opcional, solo empresas sin persona:                       (de pago)
-  │                administradores en el BORME (radar borme), y como último
-  │                recurso la búsqueda por dominio de Hunter (radar hunter)
+  5b. OTRAS FUENTES, opcional, solo empresas sin persona:
+  │                administradores en el BORME con el índice propio             (gratis)
+  │                (radar indexar-borme una vez, luego radar borme), o vía
+  │                LibreBOR (radar borme --librebor), y como último recurso     (de pago)
+  │                la búsqueda por dominio de Hunter (radar hunter)
   │
   6. EMAIL         formato de la empresa → email candidato                      (gratis)
   │
@@ -52,6 +54,7 @@ CSV de empresas
   8. PUNTUAR       grupo A / B / C / descartada según la ficha del cliente
   │
   9. EXPORTAR      CSV para Smartlead + CSV completo + CSV de descartes
+                   (+ CSV del plan B: genérico a la atención de quien decide)
 ```
 
 ### 1. Importar
@@ -87,7 +90,7 @@ Ver [02_senales.md](02_senales.md). Cada señal guarda: valor, evidencia (el fra
 
 ### 5 y 6. Decisores y email
 
-Ver [03_decisores_y_emails.md](03_decisores_y_emails.md). Las otras fuentes (CSV, BORME y Hunter), su coste y sus reglas, en su apartado 1b. `radar borme` y `radar hunter` piden `--max-creditos`, muestran la estimación y el saldo y piden confirmación, como `radar verificar`. En `radar todo` solo se ejecutan si se da `--max-creditos-borme` o `--max-creditos-hunter`.
+Ver [03_decisores_y_emails.md](03_decisores_y_emails.md). Las otras fuentes (CSV, BORME y Hunter), su coste y sus reglas, en su apartado 1b. `radar borme` busca en el índice propio del BORME (gratis; antes hay que indexar las provincias con `radar indexar-borme`). `radar borme --librebor` y `radar hunter` piden `--max-creditos`, muestran la estimación y el saldo y piden confirmación, como `radar verificar`. En `radar todo` solo se ejecutan si se da `--borme` (índice propio), `--max-creditos-borme` (LibreBOR) o `--max-creditos-hunter`.
 
 ### 7. Verificar
 
@@ -95,6 +98,7 @@ Ver [03_decisores_y_emails.md](03_decisores_y_emails.md). Las otras fuentes (CSV
 - Límite de créditos por ejecución (`--max-creditos`), obligatorio.
 - No se reverifica un email comprobado hace menos de 90 días.
 - Nunca se verifica un email de una empresa excluida.
+- Con el plan B de la ficha (`alternativa_generico`), al final se comprueba el genérico de las empresas con persona cuyo email no ha salido verificado (docs/03).
 
 ### 8. Puntuar
 
@@ -109,15 +113,18 @@ Según la ficha del cliente (formato en [04_arquitectura.md](04_arquitectura.md)
 
 Cada empresa guarda el motivo de su grupo, en texto legible: "A: píxel de Meta + vacante de community manager".
 
+**Plan B** (si la ficha lo activa): una empresa del grupo C porque solo tiene el genérico, pero de la que sabemos quién decide, lleva además una **alternativa**: el grupo (A o B) que tendría con el email de la persona. Esa empresa sale en un archivo aparte para escribir al genérico a la atención de esa persona.
+
 ### 9. Exportar
 
-Tres archivos por lote, en `exportaciones/<lote>/`:
+Tres archivos por lote (cuatro con el plan B), en `exportaciones/<lote>/`:
 
 1. **`smartlead.csv`**: solo grupos elegidos (por defecto A y B), una fila por persona. Columnas: `email`, `first_name`, `last_name`, `company_name`, `website`, `cargo`, `grupo`, `senal_principal`, `evidencia`, `municipio`, `servicio`, `oferta_entrada`, `sector` (servicio de la ficha que proponer y su oferta de entrada, para personalizar el primer email) y `origen_contacto` (de dónde salió la persona: web de la empresa, CSV de entrada, BORME o Hunter, para poder decírselo; artículo 14 del RGPD). Los nombres de las columnas propias se mapean en Smartlead al importar.
-2. **`completo.csv`**: todas las empresas con todas las señales en columnas, personas (con su fuente), emails, estados y motivos.
+2. **`completo.csv`**: todas las empresas con todas las señales en columnas, personas (con su fuente), emails, estados, motivos y la alternativa del plan B.
 3. **`descartes.csv`**: empresas descartadas y por qué.
+4. **`smartlead_generico.csv`** (plan B): empresas con alternativa A o B, una fila con el genérico verificado y el nombre y cargo de quien decide. Mismas columnas que `smartlead.csv`, para una campaña aparte.
 
-Al exportar se registra qué emails salieron, en qué lote y cuándo, para no cargar dos veces el mismo contacto.
+Al exportar se registra qué emails salieron, a qué persona, en qué lote y cuándo, para no cargar dos veces el mismo contacto ni escribir a la misma persona por su email y por el genérico.
 
 ## Rendimiento esperado
 

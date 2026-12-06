@@ -14,6 +14,9 @@ Campos propios de Radar, además de los de docs/04 (puntuación, ver src/radar/p
 - `sectores_objetivo` y `sectores_descartados`: nombre del sector → palabras que lo delatan en la
   columna `sector` del CSV o en el título, la descripción y los encabezados de la web.
 - `empleados`: rango (`min`, `max`); fuera de él, descartada (solo si el CSV trae los empleados).
+- `alternativa_generico` (plan B): si una empresa tiene a quien decide pero ningún email suyo utilizable,
+  se verifica su email genérico y, si sale bien, va a smartlead_generico.csv a la atención de esa persona
+  (con el grupo que tendría con su email). Desactivado por defecto.
 """
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -70,6 +73,7 @@ class Ficha(BaseModel):
     max_personas_por_empresa: int = Field(default=2, ge=1, le=5)
     exportar_grupos: list[str] = Field(default_factory=lambda: ["A", "B"])
     aceptar_arriesgados: bool = False
+    alternativa_generico: bool = False
     municipios: list[str] = Field(default_factory=list)  # filtro general; mejor `servicios[].provincias`
 
     @field_validator("exportar_grupos")

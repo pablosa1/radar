@@ -295,17 +295,28 @@ def verificar(
     from radar.verificadores import ErrorVerificador, crear_verificador
 
     con = conectar(ruta_bd())
+    from radar.config import cargar_ficha
+
     try:
         lote_id = id_de_lote(con, lote)
         v = crear_verificador(verificador)
     except ErrorRadar as error:
         _fallar(error)
+    try:  # solo para el plan B: una ficha con un error no debe impedir verificar
+        ficha = cargar_ficha(con.execute("SELECT cliente FROM lotes WHERE id = ?", (lote_id,)).fetchone()["cliente"])
+    except ErrorRadar as error:
+        ficha = None
+        typer.echo(f"Aviso: no se puede leer la ficha del cliente ({error}); se verifica sin el plan B.")
     try:
-        plan = preparar(con, lote_id, genericos=genericos, forzar=forzar, limite=limite)
+        plan = preparar(con, lote_id, genericos=genericos, forzar=forzar, limite=limite,
+                        alternativa=bool(ficha and ficha.get("alternativa_generico")))
         typer.echo(f"Lote {lote} · verificador {v.nombre}.")
         typer.echo(f"Por comprobar: {len(plan.pendientes)} emails · ya comprobados (caché): {plan.en_cache}"
                    f" · excluidos: {plan.excluidos} · genéricos sin verificar: {plan.genericos_omitidos}"
                    f" · candidatos de personas ya verificadas: {plan.persona_ya_verificada}")
+        if plan.alternativas:
+            typer.echo(f"Plan B: {plan.alternativas} genéricos de empresas con persona, al final y solo si su persona"
+                       " se queda sin email verificado.")
         if not plan.pendientes:
             typer.echo("Nada que verificar. No se ha gastado ningún crédito.")
             return
@@ -332,7 +343,8 @@ def verificar(
     typer.echo(f"Comprobados: {r.comprobados}" + (f" ({estados})" if estados else "")
                + f" · créditos gastados: {r.creditos:g}.")
     if r.saltados:
-        typer.echo(f"No hizo falta comprobar {r.saltados} candidatos: su persona ya salió verificada.")
+        typer.echo(f"No hizo falta comprobar {r.saltados} candidatos: su persona ya salió verificada"
+                   " (o su empresa ya tiene email de persona, en los genéricos del plan B).")
     if r.excluidos_al_momento:
         typer.echo(f"{r.excluidos_al_momento} emails entraron en la lista de exclusión durante la verificación.")
     if r.exclusiones_nuevas:
@@ -452,25 +464,175 @@ def _fuente_de_pago(servicio: str, lote: str, max_creditos: float, limite: int |
         raise typer.Exit(code=1)
 
 
+def _fecha(texto: str, opcion: str):
+    from datetime import date
+
+    try:
+        return date.fromisoformat(texto.strip())
+    except ValueError:
+        _fallar(ErrorRadar(f"{opcion} tiene que ser una fecha AAAA-MM-DD (p. ej. 2020-01-01): {texto}"))
+
+
+@app.command("indexar-borme")
+def indexar_borme(
+    provincias: str = typer.Option(None, "--provincias", help="Provincias separadas por comas: Murcia,Alicante."),
+    lote: str = typer.Option(None, "--lote", help="O las provincias de las empresas de este lote."),
+    desde: str = typer.Option("2009-01-01", "--desde", help="Primer día (AAAA-MM-DD). Los datos abiertos empiezan"
+                                                            " en 2009."),
+    hasta: str = typer.Option(None, "--hasta", help="Último día (AAAA-MM-DD). Por defecto, hoy."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación."),
+) -> None:
+    """Llena el índice propio del BORME (gratis, datos abiertos del BOE): qué sociedades salen cada día."""
+    import asyncio
+    from datetime import date
+
+    from radar.descarga.cliente import ClienteDescarga
+    from radar.fuentes.boe import MAX_BYTES, PRIMER_DIA, cobertura, indexar, planear_indice
+    from radar.zonas import mismas_provincias
+
+    con = conectar(ruta_bd())
+    try:
+        if provincias:
+            elegidas = sorted(mismas_provincias([p for p in provincias.split(",") if p.strip()]))
+        elif lote:
+            from radar.importar import id_de_lote
+            from radar.puntuacion import cargar_empresas, provincia_empresa
+
+            lote_id = id_de_lote(con, lote)
+            elegidas = sorted({p for e in cargar_empresas(con, lote_id) if (p := provincia_empresa(e))})
+        else:
+            raise ErrorRadar("Di qué provincias indexar: --provincias Murcia,Alicante (o --lote para las del lote).")
+        cliente = ClienteDescarga(contacto(), max_bytes=MAX_BYTES)
+    except ValueError as error:
+        _fallar(ErrorRadar(f"{error}. Escríbela como en la ficha: Murcia, Alicante, Valencia..."))
+    except ErrorRadar as error:
+        _fallar(error)
+    if not elegidas:
+        _fallar(ErrorRadar("Las empresas del lote no tienen provincia conocida: usa --provincias."))
+    hoy = date.today()
+    inicio = max(_fecha(desde, "--desde"), PRIMER_DIA)
+    fin = min(_fecha(hasta, "--hasta") if hasta else hoy, hoy)
+    if inicio > fin:
+        _fallar(ErrorRadar(f"--desde ({inicio}) es posterior a --hasta ({fin})."))
+    plan = planear_indice(con, elegidas, inicio, fin)
+    typer.echo(f"Índice propio del BORME · {', '.join(elegidas)} · del {inicio} al {fin}.")
+    for p in elegidas:
+        c = cobertura(con, p)
+        typer.echo(f"  {p}: " + (f"{c[2]} días revisados, del {c[0]} al {c[1]}" if c else "sin indexar"))
+    if not plan.pendientes:
+        typer.echo("Nada que indexar: esos días ya están revisados.")
+        return
+    peticiones = plan.peticiones()
+    horas = peticiones / 3600
+    minutos = round(peticiones / 60)
+    duracion = (f"unas {horas:.1f} horas" if horas >= 1 else f"unos {minutos} minutos" if minutos > 1
+                else "un minuto o menos")
+    typer.echo(f"Días laborables por revisar: {len(plan.pendientes)} (del más reciente al más antiguo)."
+               f" Peticiones al BOE: hasta {peticiones} a 1 por segundo, {duracion}. Gratis.")
+    typer.echo("Solo se guarda qué sociedades salen (hoja registral, razón social, anuncios con cargos), ningún"
+               " nombre de persona. Se puede cortar con Ctrl+C y seguir otro día.")
+    typer.echo(f"Identificador: {cliente.user_agent}")
+    if not si and not typer.confirm("¿Empezar?", default=True):
+        typer.echo("Cancelado.")
+        return
+    async def correr():
+        async with cliente:
+            return await indexar(con, plan, cliente, hoy=hoy, avisar=lambda m: typer.echo(f"  {m}"))
+
+    try:
+        r = asyncio.run(correr())
+    except KeyboardInterrupt:
+        typer.echo("\nCortado. Lo indexado queda guardado: vuelve a lanzar el mismo comando para seguir.")
+        raise typer.Exit(code=130)
+    typer.echo(f"Hecho: {r.dias} días ({r.sin_boletin} sin boletín) · {r.documentos} documentos · {r.anuncios}"
+               f" anuncios · {cliente.peticiones} peticiones.")
+    if r.bloqueados:
+        typer.echo(f"{r.bloqueados} documentos no se leen porque robots.txt del BOE no lo permite.")
+    if r.errores:
+        typer.echo(f"Aviso: {r.errores} días con error; se reintentan en la siguiente ejecución.")
+    if r.parada:
+        typer.echo(f"Parada: {r.parada}. Quedan {r.sin_hacer} días.")
+        raise typer.Exit(code=1)
+    typer.echo("Siguiente: radar borme --lote <lote>")
+
+
+def _borme_propio(lote: str, limite: int | None, todas: bool, forzar: bool) -> None:
+    """`radar borme` con el índice propio (gratis)."""
+    from radar.descarga.cache import Cache
+    from radar.descarga.cliente import ClienteDescarga
+    from radar.fuentes.boe import MAX_BYTES
+    from radar.fuentes.ejecucion import ejecutar_boe, preparar
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id, _cliente, ficha = _lote_y_ficha(con, lote)
+        plan = preparar(con, lote_id, ficha, "boe", todas=todas, forzar=forzar, limite=limite)
+        cliente = ClienteDescarga(contacto(), max_bytes=MAX_BYTES)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo(f"Lote {lote} · BORME (índice propio, gratis).")
+    typer.echo(f"Por consultar: {len(plan.objetivos)} empresas (por razón social)")
+    typer.echo(f"No se consultan: ya tienen persona {plan.con_persona} · la ficha las descarta {plan.descartadas}"
+               f" · ya consultadas {plan.ya_consultadas} · falta radar decisores {plan.sin_decisores}"
+               f" · sin perfil ok {plan.sin_perfil_ok} · excluidas {plan.excluidas}"
+               f" · sin razón social de sociedad {plan.sin_datos}")
+    if plan.sin_indice:
+        faltan = ", ".join(sorted(plan.provincias_sin_indice))
+        como = ("se buscan igual, por si su domicilio social está en una indexada" if plan.objetivos
+                else "no hay nada indexado")
+        typer.echo(f"Aviso: {plan.sin_indice} empresas son de provincias sin indexar ({faltan}): {como}. Para"
+                   f" buscarlas bien: radar indexar-borme --lote {lote}")
+    if plan.sin_contenido:
+        typer.echo(f"Aviso: {plan.sin_contenido} empresas tienen la web caducada en la caché y no se consultan. Antes:"
+                   f" radar perfil --lote {lote} --forzar y radar decisores --lote {lote}.")
+    if not plan.objetivos:
+        typer.echo("Nada que consultar.")
+        return
+    r = ejecutar_boe(con, lote_id, plan, cliente, Cache(carpeta_datos()), avisar=lambda m: typer.echo(f"  {m}"))
+    typer.echo(f"Consultadas: {r.consultadas} · con alguien que decide: {r.con_personas} ({r.personas} personas)"
+               f" · sin resultado: {r.sin_resultado} · {cliente.peticiones} peticiones al BOE.")
+    typer.echo(f"Decisores rehechos: {r.elegidas} personas de otras fuentes (CSV, BORME, Hunter) en las empresas"
+               f" consultadas · {r.emails_nuevos} emails de persona nuevos.")
+    if r.excluidas_al_momento:
+        typer.echo(f"{r.excluidas_al_momento} empresas entraron en la lista de exclusión durante la consulta.")
+    if r.parada:
+        typer.echo(f"Parada: {r.parada}. Quedan {r.sin_hacer} sin consultar.")
+    if r.emails_nuevos:
+        typer.echo(f"Siguiente: radar verificar --lote {lote} --max-creditos N")
+    if r.parada:
+        raise typer.Exit(code=1)
+
+
 @app.command()
 def borme(
     lote: str = typer.Option(None, "--lote", help="Nombre del lote."),
+    librebor: bool = typer.Option(False, "--librebor", help="Usar LibreBOR (de pago) en vez del índice propio."),
     max_creditos: float = typer.Option(None, "--max-creditos", min=0,
-                                       help="Créditos de LibreBOR como mucho en esta ejecución (obligatorio)."),
+                                       help="Con --librebor: créditos como mucho en esta ejecución (obligatorio)."),
     limite: int = typer.Option(None, "--limite", min=1, help="Consultar solo N empresas."),
     todas: bool = typer.Option(False, "--todas",
                                help="También las que tienen persona pero ningún email de persona verificado."),
     forzar: bool = typer.Option(False, "--forzar", help="Repetir consultas ya hechas."),
-    probar: bool = typer.Option(False, "--probar", help="Solo probar las credenciales en el sandbox (gratis)."),
-    si: bool = typer.Option(False, "--si", help="No pedir confirmación."),
+    probar: bool = typer.Option(False, "--probar", help="Solo probar las credenciales de LibreBOR en su sandbox"
+                                                        " (gratis)."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación (LibreBOR)."),
 ) -> None:
-    """Busca los administradores de cada sociedad en el BORME, vía LibreBOR (gasta créditos)."""
+    """Busca los administradores de cada sociedad en el BORME: con el índice propio (gratis; antes radar
+    indexar-borme) o, con --librebor, vía LibreBOR (gasta créditos)."""
     if probar:
         _probar_librebor()
         return
-    if not lote or max_creditos is None:
-        _fallar(ErrorRadar("Faltan --lote y --max-creditos (o usa --probar para comprobar las credenciales gratis)."))
-    _fuente_de_pago("librebor", lote, max_creditos, limite, todas, forzar, si)
+    if not lote:
+        _fallar(ErrorRadar("Falta --lote (o usa --probar para comprobar las credenciales de LibreBOR gratis)."))
+    if librebor:
+        if max_creditos is None:
+            _fallar(ErrorRadar("Con --librebor hace falta --max-creditos."))
+        _fuente_de_pago("librebor", lote, max_creditos, limite, todas, forzar, si)
+        return
+    if max_creditos is not None:
+        _fallar(ErrorRadar("--max-creditos es para LibreBOR: añade --librebor. Sin él, radar borme usa el índice"
+                           " propio, que es gratis."))
+    _borme_propio(lote, limite, todas, forzar)
 
 
 @app.command()
@@ -548,6 +710,9 @@ def exportar(
     typer.echo(f"Archivos en {r.carpeta}:")
     grupos = ", ".join(ficha["exportar_grupos"])
     typer.echo(f"  smartlead.csv  {r.filas_smartlead} contactos (grupos {grupos}, solo emails verificados)")
+    if r.filas_alternativa is not None:
+        typer.echo(f"  smartlead_generico.csv  {r.filas_alternativa} empresas (plan B: genérico verificado, a la"
+                   " atención de quien decide; campaña aparte)")
     typer.echo(f"  completo.csv   {r.empresas} empresas")
     typer.echo(f"  descartes.csv  {r.descartadas} empresas")
     if r.ya_exportados:
@@ -564,6 +729,8 @@ def todo(
     verificador: str = typer.Option("reoon", "--verificador", help="reoon, zerobounce, hunter o reacher."),
     limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
     sin_gtm: bool = typer.Option(False, "--sin-gtm", help="No descargar el contenedor de Google Tag Manager."),
+    borme_propio: bool = typer.Option(False, "--borme", help="Buscar administradores en el índice propio del"
+                                                             " BORME (gratis; antes radar indexar-borme)."),
     max_creditos_borme: float = typer.Option(0, "--max-creditos-borme", min=0,
                                              help="Créditos de LibreBOR para buscar administradores (0 = no se busca)."),
     max_creditos_hunter: float = typer.Option(0, "--max-creditos-hunter", min=0,
@@ -571,6 +738,9 @@ def todo(
     si: bool = typer.Option(False, "--si", help="No pedir confirmación antes de gastar créditos."),
 ) -> None:
     """Ejecuta todas las fases en orden: perfil, señales, decisores, [borme], [hunter], verificar y exportar."""
+    if borme_propio and max_creditos_borme:
+        _fallar(ErrorRadar("Elige una forma de buscar en el BORME: --borme (índice propio) o --max-creditos-borme"
+                           " (LibreBOR)."))
     pasos = [
         ("perfil", lambda: perfil(lote=lote, limite=limite, forzar=False, sin_gtm=sin_gtm)),
         ("señales", lambda: senales(lote=lote, limite=limite, forzar=False)),
@@ -578,8 +748,10 @@ def todo(
         # Otra vez: HIRING_ROLE lee la página de empleo que descarga `decisores`.
         ("señales (con la página de empleo)", lambda: senales(lote=lote, limite=limite, forzar=False)),
     ]
+    if borme_propio:
+        pasos.append(("borme (índice propio)", lambda: _borme_propio(lote, limite, False, False)))
     if max_creditos_borme:
-        pasos.append(("borme", lambda: _fuente_de_pago("librebor", lote, max_creditos_borme, limite, False, False, si)))
+        pasos.append(("borme (LibreBOR)", lambda: _fuente_de_pago("librebor", lote, max_creditos_borme, limite, False, False, si)))
     if max_creditos_hunter:
         pasos.append(("hunter", lambda: _fuente_de_pago("hunter", lote, max_creditos_hunter, limite, False, False, si)))
     pasos += [

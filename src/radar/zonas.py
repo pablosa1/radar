@@ -56,6 +56,12 @@ def provincia_de(provincia: str | None, codigo_postal: str | None, municipio: st
     return None
 
 
+def provincia_por_codigo(codigo: str | int | None) -> str | None:
+    """Nombre de la provincia con ese código del INE ("30" o 30 → "Murcia"), o None."""
+    texto = str(codigo or "").strip()
+    return _tablas()[0].get(texto.zfill(2)) if texto.isdigit() else None
+
+
 def codigo_provincia(nombre: str | None) -> int | None:
     """Código del INE de una provincia ("Murcia" → 30), o None."""
     nombre = nombre_provincia(nombre)

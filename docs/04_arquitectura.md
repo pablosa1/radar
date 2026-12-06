@@ -56,6 +56,7 @@ radar/
 │  │  ├─ cliente.py        # HTTP común: reintentos, tiempo agotado, la clave nunca en un mensaje
 │  │  ├─ librebor.py       # API de LibreBOR (BORME): por NIF, por slug, búsqueda y saldo
 │  │  ├─ borme.py          # qué cargos deciden y qué sociedad es la buscada
+│  │  ├─ boe.py            # índice propio del BORME con los datos abiertos del BOE (gratis)
 │  │  ├─ hunter.py         # búsqueda por dominio de Hunter
 │  │  └─ ejecucion.py      # plan, tope de créditos, consultas y reparto con decisores.reprocesar
 │  ├─ verificadores/
@@ -111,9 +112,17 @@ candidatos(id, empresa_id, fuente,                  -- csv | borme | hunter
            nombre_completo, nombre, apellido1, apellido2, cargo,
            email, detalle, url_origen, obtenido_en)  -- lo que trae cada fuente; decisores lo junta
 
-consultas(id, empresa_id, servicio,                 -- librebor | hunter
+consultas(id, empresa_id, servicio,                 -- librebor | hunter | boe
           consulta, resultado, detalle, lote_id, consultada_en)
-          -- consultas de pago ya hechas: no se repiten sin --forzar
+          -- consultas de pago ya hechas: no se repiten sin --forzar (las de boe "no encontrada"
+          -- se repiten siempre: son gratis y el índice crece)
+
+-- Índice propio del BORME: solo sociedades, ningún nombre de persona
+borme_documentos(id, fecha, provincia, url_html, url_pdf, estado, indexado_en)  -- indexado | robots
+borme_revisados(fecha, provincia, revisado_en)              -- días ya mirados (reanudar)
+borme_sociedades(hoja, provincia, nombre, extinguida, ultima_fecha)   -- hoja registral: MU-112795
+borme_nombres(clave, hoja)                                  -- razón social actual y anteriores
+borme_apariciones(documento, numero, hoja, cargos)          -- anuncios; cargos = trae nombramientos o ceses
 
 creditos(id, verificador, email_id, cantidad, lote_id, gastado_en)
           -- verificador: reoon, zerobounce, hunter, reacher, librebor o hunter-dominio
@@ -125,12 +134,13 @@ puntuaciones(lote_id, empresa_id, cliente, grupo, motivo, puntuada_en,
 
 revisiones_manuales(id, empresa_id, campo, valor, nota, autor, revisada_en)
 
-exportaciones(id, lote_id, archivo, email_id, exportada_en)
+exportaciones(id, lote_id, archivo, email_id, exportada_en,
+              persona_id)                            -- a quién iba (también con el genérico del plan B)
 
 ejecuciones(id, fase, lote_id, inicio, fin, procesadas, errores, resumen_json)
 ```
 
-Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`.
+Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`.
 
 ## Ficha del cliente
 
@@ -167,6 +177,7 @@ cargos_preferidos:               # orden de prioridad
 max_personas_por_empresa: 2
 exportar_grupos: [A, B]
 aceptar_arriesgados: false
+alternativa_generico: true       # plan B: genérico a la atención de quien decide (smartlead_generico.csv)
 municipios: []                   # filtro general; mejor la zona de cada servicio
 ```
 
@@ -183,14 +194,18 @@ radar exclusiones anadir dominio ejemplo.es --motivo "pidió baja"
 radar perfil --lote murcia-clinicas-01
 radar senales --lote murcia-clinicas-01
 radar decisores --lote murcia-clinicas-01
+radar indexar-borme --provincias Murcia,Alicante          # índice propio del BORME (gratis; horas la 1.ª vez)
+radar indexar-borme --lote murcia-clinicas-01 [--desde 2015-01-01] [--hasta ...]  # provincias del lote
+radar borme --lote murcia-clinicas-01                     # administradores en el índice propio (gratis)
 radar borme --probar                                      # credenciales de LibreBOR en el sandbox (gratis)
-radar borme --lote murcia-clinicas-01 --max-creditos 20   # administradores en el BORME (de pago)
+radar borme --lote murcia-clinicas-01 --librebor --max-creditos 20   # vía LibreBOR (de pago)
 radar hunter --lote murcia-clinicas-01 --max-creditos 10  # búsqueda por dominio (de pago, último recurso)
 radar verificar --lote murcia-clinicas-01 --verificador reoon --max-creditos 100
 radar puntuar --lote murcia-clinicas-01
 radar exportar --lote murcia-clinicas-01
 radar todo --lote murcia-clinicas-01 --max-creditos 100   # todas las fases en orden
-           [--max-creditos-borme 20] [--max-creditos-hunter 10] # borme y hunter solo si se dan
+           [--borme | --max-creditos-borme 20] [--max-creditos-hunter 10]
+           # borme (índice propio o LibreBOR) y hunter solo si se dan
 radar estado --lote murcia-clinicas-01                   # resumen de cada fase
 radar olvidar --email persona@ejemplo.es                    # borra a una persona (derecho de supresión)
 radar panel                                                 # abre el panel en 127.0.0.1
@@ -210,7 +225,7 @@ Pantallas:
 3. **Ficha de empresa**: todas las señales con su evidencia y un enlace a la URL de origen, personas, emails, historial y formulario de revisión manual (redes abandonadas, anuncios activos, apertura reciente).
 4. **Exclusiones**: buscar, añadir e importar.
 5. **Créditos**: gasto por verificador y por lote.
-6. **Exportar**: botón por lote que genera los tres CSV.
+6. **Exportar**: botón por lote que genera los CSV (tres, y el del plan B si la ficha lo activa).
 
 Diseño: sobrio, en blanco, negro y grises, en la línea de la web de Crece. Tablas legibles, sin adornos.
 
@@ -218,5 +233,5 @@ Diseño: sobrio, en blanco, negro y grises, en la línea de la web de Crece. Tab
 
 - Pruebas unitarias por señal, con HTML real guardado en `tests/fixtures/` (al menos un positivo y un negativo por señal).
 - Pruebas de nombres españoles y formatos de email con casos difíciles: nombres compuestos, partículas, tildes y "ñ".
-- Verificadores, LibreBOR y Hunter probados con respuestas simuladas. **Ninguna prueba gasta créditos ni sale a internet.**
+- Verificadores, LibreBOR, Hunter y el BOE probados con respuestas simuladas. **Ninguna prueba gasta créditos ni sale a internet.**
 - Una prueba de punta a punta con 5 empresas ficticias servidas desde HTML local.

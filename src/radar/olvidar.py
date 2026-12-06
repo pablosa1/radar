@@ -58,6 +58,7 @@ def _limpiar_csv(ruta: Path, emails: set[str], nombres: set[str], dominio: str |
     cabecera, cambiado, nuevas = filas[0], False, [filas[0]]
     columna_email = cabecera.index("email") if "email" in cabecera else None
     columnas_web = [i for i, c in enumerate(cabecera) if c in ("dominio", "website")]
+    partes_nombre = [cabecera.index(c) for c in ("first_name", "last_name") if c in cabecera]
     for fila in filas[1:]:
         if columna_email is not None and columna_email < len(fila) and fila[columna_email].strip().lower() in emails:
             cambiado = True
@@ -65,6 +66,10 @@ def _limpiar_csv(ruta: Path, emails: set[str], nombres: set[str], dominio: str |
         celdas = [_normalizado(c.lstrip("'")) for c in fila]
         de_la_persona = bool(emails & set(celdas)) or (
             dominio is not None and any(i < len(fila) and celdas[i] == dominio for i in columnas_web))
+        nombre_fila = " ".join(celdas[i] for i in partes_nombre if i < len(fila) and celdas[i])
+        if de_la_persona and len(partes_nombre) == 2 and nombre_fila in nombres:
+            cambiado = True  # fila del plan B: el genérico de la empresa a la atención de esa persona
+            continue
         quitar = emails | nombres if de_la_persona else emails
         limpia = ["" if c in quitar else original for c, original in zip(celdas, fila)]
         cambiado |= limpia != fila
@@ -103,20 +108,28 @@ def olvidar(con: sqlite3.Connection, cache: Cache, email: str) -> ResumenOlvido:
             resumen.encontrado = True
             empresa_id = fila["empresa_id"]
             dominio = con.execute("SELECT dominio FROM empresas WHERE id = ?", (empresa_id,)).fetchone()[0]
-            ids_email = [fila["id"]]
-            if fila["persona_id"] is not None:
-                persona = con.execute("SELECT * FROM personas WHERE id = ?", (fila["persona_id"],)).fetchone()
+            persona_id = fila["persona_id"]
+            if persona_id is None:  # un genérico: si se exportó a la atención de alguien (plan B), también esa persona
+                dirigido = con.execute("SELECT persona_id FROM exportaciones WHERE email_id = ? AND persona_id IS NOT"
+                                       " NULL ORDER BY id DESC LIMIT 1", (fila["id"],)).fetchone()
+                persona_id = dirigido[0] if dirigido else None
+            persona = (con.execute("SELECT * FROM personas WHERE id = ?", (persona_id,)).fetchone()
+                       if persona_id is not None else None)
+            ids_email, otros = [fila["id"]], []
+            if persona is not None:
                 nombres.append(persona["nombre_completo"])
-                ids_email = [f[0] for f in con.execute("SELECT id FROM emails WHERE persona_id = ?", (persona["id"],))]
+                ids_email += [f[0] for f in con.execute("SELECT id FROM emails WHERE persona_id = ? AND id != ?",
+                                                        (persona["id"], fila["id"]))]
                 otros = [f[0] for f in con.execute(
                     "SELECT email FROM emails WHERE persona_id = ? AND email != ?", (persona["id"], email))]
-            else:
-                otros = []
             marcas = ",".join("?" * len(ids_email))
             resumen.emails = con.execute(f"DELETE FROM emails WHERE id IN ({marcas})", ids_email).rowcount
-            if fila["persona_id"] is not None:
-                resumen.personas = con.execute("DELETE FROM personas WHERE id = ?", (fila["persona_id"],)).rowcount
+            if persona is not None:
+                resumen.personas = con.execute("DELETE FROM personas WHERE id = ?", (persona["id"],)).rowcount
                 resumen.candidatos += _borrar_candidatos(con, empresa_id, persona, {email, *otros})
+                if fila["persona_id"] is None:  # por el genérico: sus emails también quedan excluidos
+                    for otro in otros:
+                        anadir(con, "email", otro, "derecho de supresión (plan B)", "olvidar")
             marcas = ",".join("?" * len(SENALES_DE_CONTACTO))
             resumen.observaciones = con.execute(
                 f"DELETE FROM observaciones WHERE empresa_id = ? AND senal IN ({marcas})",

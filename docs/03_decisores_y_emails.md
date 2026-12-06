@@ -41,7 +41,7 @@ Se guardan **como máximo 2 personas por empresa**, las de mayor prioridad. Si n
 
 ## 1b. Otras fuentes de quien decide
 
-En muchas pymes la web no da ningún nombre (bares, comercios, sociedades cuyo aviso legal solo trae la razón social). Radar tiene tres fuentes más. Lo que traen se guarda en la tabla `candidatos`, y `radar decisores` lo junta con lo que encuentra en la web cada vez que se ejecuta. `radar borme` y `radar hunter` también lo hacen al terminar, sin descargar nada.
+En muchas pymes la web no da ningún nombre (bares, comercios, sociedades cuyo aviso legal solo trae la razón social). Radar tiene tres fuentes más: el CSV de entrada, el BORME (con un índice propio y gratis, o vía LibreBOR, de pago) y Hunter. Lo que traen se guarda en la tabla `candidatos`, y `radar decisores` lo junta con lo que encuentra en la web cada vez que se ejecuta. `radar borme` y `radar hunter` también lo hacen al terminar, sin descargar nada de la web de la empresa.
 
 ### Columna de decisor del CSV (gratis)
 
@@ -52,9 +52,23 @@ En muchas pymes la web no da ningún nombre (bares, comercios, sociedades cuyo a
 - Sin cargo reconocible cuenta como prioridad 1: quien prepara el CSV pone ahí a quien decide.
 - No se guarda para empresas sin web ni excluidas.
 
-### Administradores en el BORME, vía LibreBOR (`radar borme`, de pago)
+### Administradores en el BORME con el índice propio (`radar indexar-borme` y `radar borme`, gratis)
 
-- El BORME publica los nombramientos de administradores de las sociedades mercantiles. Radar los consulta en la [API de LibreBOR](https://docs.librebor.me/):
+El BORME (sección A, actos inscritos) publica cada día laborable, por provincia, los nombramientos, ceses, cambios de socio único, disoluciones y extinciones de las sociedades mercantiles. El BOE lo ofrece en [datos abiertos](https://www.boe.es/datosabiertos/): un sumario diario en JSON (`/datosabiertos/api/borme/sumario/AAAAMMDD`, desde 2009) y cada documento en HTML (`/diario_borme/txt.php?id=BORME-A-…`), así que no hace falta leer el PDF.
+
+1. **`radar indexar-borme --provincias Murcia,Alicante`** (o `--lote X`, con las provincias de sus empresas; `--desde`/`--hasta` para acotar). Recorre los sumarios del más reciente al más antiguo y, de cada documento de esas provincias, guarda **solo sociedades**: hoja registral (`MU-112795`, que no cambia aunque cambie el nombre), razón social actual y anteriores, y qué anuncios traen cargos. Ningún nombre de persona. Se puede cortar con Ctrl+C y seguir otro día: cada día revisado queda anotado (`borme_revisados`). Un día sin boletín (festivo) también; hoy, no, si aún no ha salido. A 1 petición por segundo, una provincia desde 2009 son unas 4.300 días y otras tantas peticiones de documentos: unas 2–3 horas por provincia (la primera vez).
+2. **`radar borme --lote X`**. Para cada empresa sin persona busca su razón social (del aviso legal o, si no, la columna `nombre` del CSV cuando es la de una sociedad) en el índice: la única sociedad con ese nombre, actual o anterior. La razón social es única en toda España, así que vale una de otra provincia indexada (el domicilio social puede no estar donde está el negocio); si hay varias, las no extinguidas, la de la provincia de la empresa y la que la lleva como nombre actual, y si aún hay varias, ninguna. Después **vuelve a leer del BOE solo los anuncios con cargos** de esa sociedad (como mucho los 40 más recientes) y aplica los actos por orden de fecha:
+   - nombramientos y reelecciones suman; ceses/dimisiones, revocaciones y cancelaciones de oficio restan ese cargo;
+   - declaración de unipersonalidad o cambio de socio único: el nuevo socio único sustituye al anterior; pérdida de la unipersonalidad: deja de haberlo;
+   - disolución o extinción: nadie (los liquidadores no dirigen la empresa).
+3. Quien dirige hoy pasa a `candidatos` con fuente `borme`, la página del documento del BOE como origen y en `detalle` el cargo, la fecha y el documento: «Adm. Unico» en el BORME del 2025-12-01 (BORME-A-2025-229-30), CLINICA SONRISA SL. Cuentan los mismos cargos y con el mismo orden que con LibreBOR (apartado siguiente).
+4. **Orden de los nombres**: cada Registro Mercantil escribe los nombres a su manera (Murcia en orden normal, "JOSE MELLADO GONZALEZ"; otros como en el registro, "IZQUIERDO SANCHEZ JOSE JUAN"). Si el propio nombre no deja duda (empieza por un nombre de pila y acaba en un apellido, o al revés), manda él; si no, la mayoría de los nombres claros de ese documento. En orden normal, con cuatro partes se toman dos nombres y dos apellidos ("ENCARNACION CRUZ GRIMA AZORIN" → Encarnación Cruz / Grima Azorín).
+
+Límites: los sumarios abiertos empiezan en **2009** (un administrador nombrado antes y sin cambios desde entonces no sale; con `--desde` más reciente, menos aún); solo **sociedades mercantiles**; el BORME **no publica el CIF**, así que la sociedad se reconoce por la razón social. Respeta `robots.txt` del BOE para el HTML y para el PDF de cada documento (si prohíbe uno, no se lee nunca), el ritmo de RadarBot y su identificador. Si el BOE pide esperar (429/503) se para y se reanuda en la siguiente ejecución. En `consultas` va con servicio `boe`; una consulta "no encontrada" se vuelve a mirar en la siguiente ejecución (no cuesta nada y el índice crece).
+
+### Administradores en el BORME, vía LibreBOR (`radar borme --librebor`, de pago)
+
+- Alternativa de pago al índice propio, para provincias sin indexar o empresas con CIF pero sin razón social. Radar consulta los cargos en la [API de LibreBOR](https://docs.librebor.me/):
   - con el **CIF** del aviso legal (`/company/by-nif/`);
   - si no hay CIF, buscando la **razón social** (`/company/search/`, gratis con menos de 100 resultados) y pidiendo la ficha de la única sociedad con ese nombre (en la misma provincia si hay varias). Si la búsqueda da 100 resultados o más, cobra y no se sigue.
 - Solo empresas con CIF de sociedad (letras A, B, C o D) o razón social mercantil (S.L., S.A., S.L.U.…). Autónomos, comunidades de bienes y cooperativas no están en el BORME.
@@ -84,7 +98,7 @@ En muchas pymes la web no da ningún nombre (bares, comercios, sociedades cuyo a
   - las excluidas;
   - las que tienen la web caducada en la caché (90 días): lo que se pagara no se podría usar. Antes hay que repetir `radar perfil --forzar` y `radar decisores`.
 - Cada consulta se anota en la tabla `consultas`, también las que no encuentran nada, y no se repite sin `--forzar`. Si una consulta se queda sin respuesta a tiempo, se anota 1 crédito por si se cobró, y se reintenta en la siguiente ejecución.
-- Antes de gastar: plan, estimación (como mucho 1 crédito por empresa), saldo del servicio y confirmación. `--max-creditos` es obligatorio y se para antes de pasarlo. Sin créditos, se para la fase y se informa.
+- Antes de gastar (LibreBOR y Hunter): plan, estimación (como mucho 1 crédito por empresa), saldo del servicio y confirmación. `--max-creditos` es obligatorio y se para antes de pasarlo. Sin créditos, se para la fase y se informa. El índice propio del BORME es gratis: ni créditos ni confirmación.
 - Los créditos van a la tabla `creditos` con verificador `librebor` o `hunter-dominio`.
 - Si la ejecución se interrumpe, lo ya pagado se aplica igualmente.
 
@@ -112,6 +126,13 @@ En muchas pymes la web no da ningún nombre (bares, comercios, sociedades cuyo a
 ### Email genérico como alternativa
 
 Si no hay persona, o no se puede verificar su email, se guarda el mejor genérico publicado (prioridad: `hola`, `info`, `contacto`…). Siempre va marcado como `generico` y por defecto cae en el grupo C.
+
+**Plan B** (`alternativa_generico: true` en la ficha; activado para Mafix): si sabemos quién decide pero ningún email suyo se puede usar (ninguno deducido, o salieron inválidos o desconocidos), se escribe al genérico **a la atención de esa persona**:
+
+- `radar verificar` añade al final, por cada empresa con persona, un genérico, y solo lo comprueba si al llegar su turno ningún email de persona de esa empresa ha salido verificado (o arriesgado) ni queda alguno por comprobar. No se paga otro si la empresa ya tiene un genérico comprobado y utilizable.
+- La empresa sigue en el grupo C, pero `radar puntuar` le pone una **alternativa**: el grupo que tendría con el email de la persona (A o B; si sería C, nada). El motivo lo dice sin nombres.
+- `radar exportar` la saca en **`smartlead_generico.csv`**: una fila por empresa con el genérico verificado y el nombre y cargo de quien decide (el probable dueño o el cargo más alto, nunca alguien que pidió la baja). Mismas columnas que `smartlead.csv`, para una **campaña aparte** con un texto pensado para un buzón compartido ("¿Podéis hacérselo llegar a Juan?"). `origen_contacto` añade "email: genérico de la empresa".
+- No se escribe dos veces a la misma persona: quien ya salió por un camino (su email o el genérico) no sale por el otro (`exportaciones.persona_id`), salvo con `--repetir`.
 
 ## 3. Verificar
 
@@ -153,6 +174,6 @@ Los puntos de acceso, la autenticación y el significado de cada respuesta se to
 
 `nombre_completo`, `nombre`, `apellido1`, `apellido2`, `cargo`, `prioridad_cargo`, `es_probable_dueno`, `metodo_extraccion` (schema, tarjeta, frase, aviso_legal; solo si sale de la web), `fuente` (web, csv, borme o hunter), `detalle` (evidencia de la fuente: cargo y fecha en el BORME, columna del CSV, "también en…"), `confianza`, `url_origen`, `fecha_extraccion`. De cada email, además, `fuente` (web o hunter; vacío si es deducido).
 
-En `candidatos` se guarda lo mismo que trae cada fuente externa (nombre, cargo, email solo de Hunter, detalle y página), y en `consultas` solo lo que se preguntó (CIF, razón social o dominio), el resultado y la fecha.
+En `candidatos` se guarda lo mismo que trae cada fuente externa (nombre, cargo, email solo de Hunter, detalle y página), y en `consultas` solo lo que se preguntó (CIF, razón social o dominio), el resultado y la fecha. El índice propio del BORME (`borme_*`) no guarda personas: solo sociedades, documentos y días revisados.
 
 No se guarda nada más de la persona: ni teléfono personal, ni foto, ni redes personales. Ver [05_cumplimiento.md](05_cumplimiento.md).

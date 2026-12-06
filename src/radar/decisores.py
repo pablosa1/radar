@@ -51,7 +51,7 @@ _CONFIANZA = {"alta": 0, "media": 1, "baja": 2}
 _METODO = {"schema": 0, "tarjeta": 1, "borme": 2, "csv": 3, "aviso_legal": 4, "frase": 5, "hunter": 6}
 METODOS_WEB = ("schema", "tarjeta", "frase", "aviso_legal")
 FUENTES = {"web": "la web", "csv": "el CSV", "borme": "el BORME", "hunter": "Hunter"}
-ETIQUETAS_FUENTE = {"web": "web de la empresa", "csv": "CSV de entrada", "borme": "BORME (vía LibreBOR)",
+ETIQUETAS_FUENTE = {"web": "web de la empresa", "csv": "CSV de entrada", "borme": "BORME (Registro Mercantil)",
                     "hunter": "Hunter (búsqueda por dominio)"}
 _CONFIANZA_FUENTE = {"csv": "alta", "borme": "alta", "hunter": "media"}
 
