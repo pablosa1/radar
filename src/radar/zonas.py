@@ -56,6 +56,12 @@ def provincia_de(provincia: str | None, codigo_postal: str | None, municipio: st
     return None
 
 
+def codigo_provincia(nombre: str | None) -> int | None:
+    """Código del INE de una provincia ("Murcia" → 30), o None."""
+    nombre = nombre_provincia(nombre)
+    return next((int(c) for c, n in _tablas()[0].items() if n == nombre), None) if nombre else None
+
+
 def mismas_provincias(lista: list[str]) -> set[str]:
     """Nombres normalizados de una lista de la ficha (valida que existan)."""
     salida = set()

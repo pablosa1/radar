@@ -80,6 +80,10 @@ def importar(
     detalle = ", ".join(f"{n} {m}" for m, n in r.motivos_sin_web.items())
     typer.echo(f"  Sin web:                   {r.sin_web}" + (f" ({detalle})" if detalle else ""))
     typer.echo(f"  Excluidas:                 {r.excluidas}")
+    if r.decisores or r.decisores_no_reconocidos:
+        typer.echo(f"  Decisores del CSV:         {r.decisores} personas nuevas (las junta radar decisores)"
+                   + (f" · {r.decisores_no_reconocidos} valores que no parecen un nombre (se guardan como columna)"
+                      if r.decisores_no_reconocidos else ""))
 
 
 @app.command()
@@ -261,7 +265,8 @@ def decisores(
     typer.echo(f"Hecho: {r.procesadas} empresas · {r.excluidas} excluidas · {r.sin_perfil_ok} sin perfil ok.")
     if r.descargadas:
         typer.echo(f"Páginas internas: {r.paginas} útiles en {r.descargadas} empresas ({r.peticiones} peticiones).")
-    typer.echo(f"Personas: {r.personas} en {r.con_persona} empresas.")
+    typer.echo(f"Personas: {r.personas} en {r.con_persona} empresas"
+               + (f" ({r.de_otras_fuentes} del CSV, el BORME o Hunter)." if r.de_otras_fuentes else "."))
     typer.echo(f"Emails: {r.emails_publicados} de persona publicados · {r.deducidos} deducidos"
                f" ({r.con_formato} empresas con formato aprendido) · {r.genericos} genéricos.")
     if not r.ficha:
@@ -269,6 +274,8 @@ def decisores(
     if r.errores:
         typer.echo(f"Aviso: {r.errores} errores internos de Radar. Revísalos arriba.")
     typer.echo(f"Siguiente: radar verificar --lote {lote} --max-creditos N. Detalle: radar informe <web>")
+    typer.echo(f"Para las empresas sin persona: radar borme --lote {lote} --max-creditos N y, como último recurso,"
+               f" radar hunter --lote {lote} --max-creditos N (gastan créditos).")
 
 
 @app.command()
@@ -335,6 +342,150 @@ def verificar(
         typer.echo(f"Parada: {r.parada}. Quedan {r.sin_hacer} sin comprobar.")
         if r.errores or "sin créditos" in r.parada:
             raise typer.Exit(code=1)
+
+
+EMPRESAS_SANDBOX = {"B70410956": "Sibucu 360 SL", "A46103834": "Mercadona SA"}  # datos fijos del sandbox
+
+
+def _probar_librebor() -> None:
+    """Consulta dos empresas de ejemplo en el sandbox de LibreBOR (gratis) y muestra qué se guardaría."""
+    from radar.fuentes import crear_librebor
+    from radar.fuentes.borme import candidatos_borme
+    from radar.fuentes.cliente import ErrorFuente
+
+    try:
+        cliente = crear_librebor(sandbox=True)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo("Sandbox de LibreBOR (datos de ejemplo, sin coste). No se guarda nada.")
+    try:
+        for nif, nombre in EMPRESAS_SANDBOX.items():
+            try:
+                empresa, _c = cliente.empresa_por_nif(nif)
+            except ErrorFuente as error:
+                _fallar(error)
+            if empresa is None:
+                typer.echo(f"  {nombre} ({nif}): no encontrada")
+                continue
+            personas = candidatos_borme(empresa)
+            typer.echo(f"  {empresa.nombre} ({nif}, {empresa.estado or 'estado desconocido'}):"
+                       f" {len(empresa.cargos)} cargos vigentes → {len(personas)} persona(s) que deciden")
+            for p in personas:
+                n = p["nombre"]
+                typer.echo(f"    {n.completo} · nombre «{n.nombre}», apellidos «{n.apellido1}"
+                           f"{' ' + n.apellido2 if n.apellido2 else ''}» · {p['cargo']} · {p['detalle']}")
+    finally:
+        cliente.cerrar()
+    typer.echo("Si los nombres salen bien partidos, las credenciales y la lectura funcionan.")
+
+
+def _fuente_de_pago(servicio: str, lote: str, max_creditos: float, limite: int | None, todas: bool, forzar: bool,
+                    si: bool) -> None:
+    """Común a `radar borme` y `radar hunter`: plan, estimación, saldo, confirmación y ejecución."""
+    from radar.descarga.cache import Cache
+    from radar.fuentes import crear_hunter, crear_librebor
+    from radar.fuentes.cliente import ErrorFuente
+    from radar.fuentes.ejecucion import ejecutar, preparar
+
+    con = conectar(ruta_bd())
+    titulo = "LibreBOR (administradores en el BORME)" if servicio == "librebor" else "Hunter (búsqueda por dominio)"
+    try:
+        lote_id, _cliente, ficha = _lote_y_ficha(con, lote)
+        plan = preparar(con, lote_id, ficha, servicio, todas=todas, forzar=forzar, limite=limite)
+    except ErrorRadar as error:
+        _fallar(error)
+    tipos = plan.por_tipo()
+    detalle = (f" (por CIF {tipos.get('nif', 0)} · por razón social {tipos.get('razon_social', 0)})"
+               if servicio == "librebor" else "")
+    typer.echo(f"Lote {lote} · {titulo}.")
+    typer.echo(f"Por consultar: {len(plan.objetivos)} empresas{detalle}")
+    sin_datos = f" · sin CIF ni razón social de sociedad: {plan.sin_datos}" if servicio == "librebor" else ""
+    typer.echo(f"No se consultan: ya tienen persona {plan.con_persona} · la ficha las descarta {plan.descartadas}"
+               f" · ya consultadas {plan.ya_consultadas} · falta radar decisores {plan.sin_decisores}"
+               f" · sin perfil ok {plan.sin_perfil_ok} · excluidas {plan.excluidas}{sin_datos}")
+    if plan.sin_contenido:
+        typer.echo(f"Aviso: {plan.sin_contenido} empresas tienen la web caducada en la caché y no se consultan (lo"
+                   f" que se pagara no se podría usar). Antes: radar perfil --lote {lote} --forzar y radar decisores"
+                   f" --lote {lote}.")
+    if not plan.objetivos:
+        typer.echo("Nada que consultar. No se ha gastado ningún crédito.")
+        return
+    estimacion = plan.estimacion()
+    typer.echo(f"Créditos estimados: como mucho {estimacion:g} (uno por empresa; sin resultado no cobra)"
+               f" · límite de esta ejecución: {max_creditos:g}")
+    if estimacion > max_creditos:
+        typer.echo(f"Aviso: con ese límite se consultan como mucho {int(max_creditos)} empresas.")
+    try:
+        cliente = crear_librebor() if servicio == "librebor" else crear_hunter()
+    except ErrorRadar as error:
+        _fallar(error)
+    try:
+        try:
+            saldo = cliente.saldo()
+        except ErrorFuente as error:
+            _fallar(error)
+        if servicio == "librebor" and saldo is not None:
+            partes = [f"saldo {saldo.balance:g}" if saldo.balance is not None else None,
+                      f"{saldo.usadas:g} consultas usadas este periodo" if saldo.usadas is not None else None,
+                      f"de {saldo.incluidas:g} incluidas" if saldo.incluidas is not None else None]
+            typer.echo("LibreBOR: " + " · ".join(p for p in partes if p) + ".")
+        elif saldo is not None:
+            typer.echo(f"Saldo en Hunter: {saldo:g} búsquedas.")
+        if not si and not typer.confirm("¿Consultar ahora? Gasta créditos reales", default=False):
+            typer.echo("Cancelado. No se ha gastado ningún crédito.")
+            return
+        r = ejecutar(con, lote_id, plan, cliente, Cache(carpeta_datos()), max_creditos=max_creditos, ficha=ficha,
+                     avisar=lambda mensaje: typer.echo(f"  {mensaje}"))
+    finally:
+        cliente.cerrar()
+    typer.echo(f"Consultadas: {r.consultadas} · con alguien que decide: {r.con_personas} ({r.personas} personas)"
+               f" · sin resultado: {r.sin_resultado} · créditos gastados: {r.creditos:g}.")
+    typer.echo(f"Decisores rehechos: {r.elegidas} personas de otras fuentes (CSV, BORME, Hunter) en las empresas"
+               f" consultadas · {r.emails_nuevos} emails de persona nuevos.")
+    if r.excluidas_al_momento:
+        typer.echo(f"{r.excluidas_al_momento} empresas entraron en la lista de exclusión durante la consulta.")
+    if r.parada:
+        typer.echo(f"Parada: {r.parada}. Quedan {r.sin_hacer} sin consultar.")
+    if r.emails_nuevos:
+        typer.echo(f"Siguiente: radar verificar --lote {lote} --max-creditos N")
+    if r.parada and (r.errores or "sin créditos" in r.parada):
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def borme(
+    lote: str = typer.Option(None, "--lote", help="Nombre del lote."),
+    max_creditos: float = typer.Option(None, "--max-creditos", min=0,
+                                       help="Créditos de LibreBOR como mucho en esta ejecución (obligatorio)."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Consultar solo N empresas."),
+    todas: bool = typer.Option(False, "--todas",
+                               help="También las que tienen persona pero ningún email de persona verificado."),
+    forzar: bool = typer.Option(False, "--forzar", help="Repetir consultas ya hechas."),
+    probar: bool = typer.Option(False, "--probar", help="Solo probar las credenciales en el sandbox (gratis)."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación."),
+) -> None:
+    """Busca los administradores de cada sociedad en el BORME, vía LibreBOR (gasta créditos)."""
+    if probar:
+        _probar_librebor()
+        return
+    if not lote or max_creditos is None:
+        _fallar(ErrorRadar("Faltan --lote y --max-creditos (o usa --probar para comprobar las credenciales gratis)."))
+    _fuente_de_pago("librebor", lote, max_creditos, limite, todas, forzar, si)
+
+
+@app.command()
+def hunter(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    max_creditos: float = typer.Option(..., "--max-creditos", min=0,
+                                       help="Búsquedas de Hunter como mucho en esta ejecución (obligatorio)."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Consultar solo N empresas."),
+    todas: bool = typer.Option(False, "--todas",
+                               help="También las que tienen persona pero ningún email de persona verificado."),
+    forzar: bool = typer.Option(False, "--forzar", help="Repetir consultas ya hechas."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación."),
+) -> None:
+    """Busca personas que deciden con la búsqueda por dominio de Hunter (gasta créditos; último recurso)."""
+    _fuente_de_pago("hunter", lote, max_creditos, limite, todas, forzar, si)
 
 
 def _lote_y_ficha(con, lote: str):
@@ -413,15 +564,25 @@ def todo(
     verificador: str = typer.Option("reoon", "--verificador", help="reoon, zerobounce, hunter o reacher."),
     limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
     sin_gtm: bool = typer.Option(False, "--sin-gtm", help="No descargar el contenedor de Google Tag Manager."),
+    max_creditos_borme: float = typer.Option(0, "--max-creditos-borme", min=0,
+                                             help="Créditos de LibreBOR para buscar administradores (0 = no se busca)."),
+    max_creditos_hunter: float = typer.Option(0, "--max-creditos-hunter", min=0,
+                                              help="Búsquedas de Hunter para las que sigan sin persona (0 = no)."),
     si: bool = typer.Option(False, "--si", help="No pedir confirmación antes de gastar créditos."),
 ) -> None:
-    """Ejecuta todas las fases en orden: perfil, señales, decisores, verificar y exportar."""
+    """Ejecuta todas las fases en orden: perfil, señales, decisores, [borme], [hunter], verificar y exportar."""
     pasos = [
         ("perfil", lambda: perfil(lote=lote, limite=limite, forzar=False, sin_gtm=sin_gtm)),
         ("señales", lambda: senales(lote=lote, limite=limite, forzar=False)),
         ("decisores", lambda: decisores(lote=lote, limite=limite, forzar=False, max_candidatos=1)),
         # Otra vez: HIRING_ROLE lee la página de empleo que descarga `decisores`.
         ("señales (con la página de empleo)", lambda: senales(lote=lote, limite=limite, forzar=False)),
+    ]
+    if max_creditos_borme:
+        pasos.append(("borme", lambda: _fuente_de_pago("librebor", lote, max_creditos_borme, limite, False, False, si)))
+    if max_creditos_hunter:
+        pasos.append(("hunter", lambda: _fuente_de_pago("hunter", lote, max_creditos_hunter, limite, False, False, si)))
+    pasos += [
         ("verificar", lambda: verificar(lote=lote, max_creditos=max_creditos, verificador=verificador,
                                         limite=limite, forzar=False, genericos=False, si=si)),
         ("exportar", lambda: exportar(lote=lote, repetir=False)),
@@ -453,7 +614,8 @@ def olvidar(
     r = olvidar_email(con, Cache(carpeta_datos()), email)
     if r.encontrado:
         typer.echo(f"Borrado: {r.personas} persona(s), {r.emails} email(s), {r.observaciones} observaciones"
-                   f" de contacto y {r.paginas} página(s) en caché.")
+                   f" de contacto y {r.paginas} página(s) en caché"
+                   + (f"; {r.candidatos} dato(s) de otras fuentes (CSV, BORME, Hunter)." if r.candidatos else "."))
     else:
         typer.echo("Ese email no estaba en la base de datos.")
     typer.echo(f"Corregidos {len(r.archivos)} CSV exportados" + (": " + ", ".join(r.archivos) if r.archivos else "."))

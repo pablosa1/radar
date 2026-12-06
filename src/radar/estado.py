@@ -71,6 +71,12 @@ def avance_lote(con: sqlite3.Connection, lote_id: int) -> dict:
     creditos = con.execute(
         "SELECT COALESCE(SUM(cantidad), 0) FROM creditos WHERE lote_id = ?", (lote_id,)
     ).fetchone()[0]
+    creditos_por_servicio = dict(con.execute(
+        "SELECT verificador, SUM(cantidad) FROM creditos WHERE lote_id = ? GROUP BY verificador ORDER BY verificador",
+        (lote_id,)).fetchall())
+    personas_por_fuente = dict(con.execute(
+        "SELECT COALESCE(p.fuente, 'web'), COUNT(*) FROM personas p JOIN lote_empresas le ON le.empresa_id = p.empresa_id"
+        " WHERE le.lote_id = ? GROUP BY 1", (lote_id,)).fetchall())
     grupos = dict(
         con.execute(
             "SELECT grupo, COUNT(*) FROM puntuaciones WHERE lote_id = ? GROUP BY grupo", (lote_id,)
@@ -82,7 +88,15 @@ def avance_lote(con: sqlite3.Connection, lote_id: int) -> dict:
         "a_procesar": a_procesar, "perfil_hecho": perfil_hecho, "por_estado": por_estado,
         "desglose_perfil": desglose_perfil, "con_senales": con_senales, "personas": personas, "emails": emails,
         "verificados": verificados, "creditos": creditos, "grupos": grupos, "exportados": exportados,
+        "creditos_por_servicio": creditos_por_servicio, "personas_por_fuente": personas_por_fuente,
     }
+
+
+_FUENTES = (("web", "web"), ("csv", "CSV"), ("borme", "BORME"), ("hunter", "Hunter"))
+
+
+def _por_fuente(cuenta: dict) -> str:
+    return " · ".join(f"{etiqueta} {cuenta[f]}" for f, etiqueta in _FUENTES if cuenta.get(f))
 
 
 def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
@@ -121,8 +135,10 @@ def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
         "",
         f"Perfil:      {perfil_hecho} / {a_procesar}" + (f"  ({desglose_perfil})" if desglose_perfil else ""),
         f"Señales:     {con_senales} empresas con señales",
-        f"Decisores:   {personas} personas",
-        f"Emails:      {emails} ({verificados} verificados, {creditos:g} créditos gastados)",
+        f"Decisores:   {personas} personas" + (f"  ({_por_fuente(a['personas_por_fuente'])})" if personas else ""),
+        f"Emails:      {emails} ({verificados} verificados)",
+        f"Créditos:    {creditos:g}" + (f"  ({' · '.join(f'{s} {n:g}' for s, n in a['creditos_por_servicio'].items())})"
+                                        if creditos else ""),
         "Puntuación:  " + (" · ".join(f"{g}: {n}" for g, n in sorted(grupos.items())) if grupos else "sin puntuar"),
         f"Exportados:  {exportados} emails",
     ]

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from radar.config import cargar_ficha
 from radar.db import ahora
+from radar.decisores import ETIQUETAS_FUENTE
 from radar.errores import ErrorRadar
 from radar.estado import avance_lote, hora_local
 from radar.exclusion import email_excluido, empresas_excluidas
@@ -208,7 +209,8 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
     orden = list(definiciones)
     senales.sort(key=lambda s: (orden.index(s["id"]) if s["id"] in orden else len(orden), s["id"]))
 
-    personas = [dict(f) | {"url": enlace_seguro(f["url_origen"]), "fecha": fecha(f["extraida_en"])}
+    personas = [dict(f) | {"url": enlace_seguro(f["url_origen"]), "fecha": fecha(f["extraida_en"]),
+                           "fuente_texto": ETIQUETAS_FUENTE.get(f["fuente"] or "web", f["fuente"])}
                 for f in con.execute("SELECT * FROM personas WHERE empresa_id = ?"
                                      " ORDER BY COALESCE(prioridad_cargo, 99), id", (empresa_id,))]
     nombres_persona = {p["id"]: p["nombre_completo"] for p in personas}

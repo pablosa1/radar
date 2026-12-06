@@ -454,4 +454,6 @@ def test_estado_cuenta_solo_los_verificados(con, tmp_path):
     lote_id = montar(con, tmp_path)
     ejecutar_verificacion(con, lote_id, Simulado({"ana@bar.es": "invalido", "ana.gil@bar.es": "invalido"}),
                           preparar(con, lote_id), max_creditos=10)
-    assert any("(1 verificados, 3 créditos gastados)" in linea for linea in resumen_lote(con, "l1"))
+    lineas = resumen_lote(con, "l1")
+    assert any("(1 verificados)" in linea for linea in lineas)
+    assert any(linea.startswith("Créditos:    3") and "(simulado 3)" in linea for linea in lineas)

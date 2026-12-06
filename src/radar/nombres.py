@@ -145,6 +145,127 @@ def analizar_nombre(texto: str) -> Nombre | None:
     return Nombre(texto, nombre, apellidos[0], apellido2)
 
 
+_ABREVIATURAS = re.compile(r"(?<!\w)(?:M\.?ª|Fco\.)(?=\s|$)", re.IGNORECASE)
+_ABREVIADO = {"mª": "María", "fco": "Francisco"}
+
+
+def _unidades(palabras: list[str]) -> list[str] | None:
+    """Cada partícula va con la palabra que la sigue: [de, la, Cruz, Juan] → ["de la Cruz", "Juan"]."""
+    unidades, actual = [], []
+    for p in palabras:
+        actual.append(p)
+        if p not in _particulas():
+            unidades.append(" ".join(actual))
+            actual = []
+    return None if actual else unidades
+
+
+def _palabras_validas(unidades: list[str]) -> bool:
+    for unidad in unidades:
+        palabra = unidad.split()[-1]
+        if not _PALABRA.match(palabra) or sin_tildes(palabra).strip(".") in _palabras_empresa():
+            return False
+    return True
+
+
+def nombre_desde_registro(texto: str, *, exigir_nombre_de_pila: bool = False) -> Nombre | None:
+    """Nombre escrito como en el BORME y otros registros, con los apellidos delante:
+    "GARCÍA LÓPEZ JUAN CARLOS" o "García López, Juan Carlos" → Juan Carlos García López.
+
+    Sin coma, el nombre de pila empieza en la tercera palabra (dos apellidos), o en la segunda si
+    la tercera no es un nombre de pila y la segunda sí. Con `exigir_nombre_de_pila` (datos que pueden
+    no ser una persona, como una columna de un CSV) el nombre de pila tiene que estar en la lista.
+    """
+    texto = _limpiar(texto)
+    if texto is None:
+        return None
+    if "," in texto:
+        apellidos_txt, _coma, nombre_txt = texto.partition(",")
+        return _construir(_unidades(apellidos_txt.split()), _unidades(nombre_txt.replace(",", " ").split()),
+                          exigir_nombre_de_pila)
+    unidades = _unidades(texto.split())
+    if not unidades or len(unidades) < 2:
+        return None
+    corte = 1
+    if len(unidades) >= 3:
+        corte = 1 if (not es_nombre_de_pila(unidades[2].split()[0]) and es_nombre_de_pila(unidades[1])) else 2
+    return _construir(unidades[:corte], unidades[corte:], exigir_nombre_de_pila)
+
+
+def nombre_borme(texto: str, slug: str | None) -> Nombre | None:
+    """Nombre de un cargo del BORME según LibreBOR. El slug lleva siempre los apellidos delante
+    ("corredor-sierra-beatriz"); si el nombre viene en orden normal ("Beatriz Corredor Sierra"),
+    comparándolos se sabe exactamente dónde acaba el nombre de pila. Si no, como en el registro."""
+    limpio = _limpiar(texto)
+    if limpio is None or "," in limpio:
+        return nombre_desde_registro(texto)
+    palabras = limpio.split()
+    normalizadas = [para_email(p) for p in palabras]
+    trozos = [t for t in (slug or "").lower().split("-") if t]
+    if trozos and normalizadas != trozos and len(trozos) == len(normalizadas):
+        for k in range(1, len(palabras)):
+            if normalizadas[:k] == trozos[-k:] and normalizadas[k:] == trozos[:-k]:
+                return _construir(_unidades(palabras[k:]), _unidades(palabras[:k]), False)
+    # Sin slug que lo aclare: como en el registro, salvo que así el nombre de pila no lo sea y al revés sí.
+    registro = nombre_desde_registro(limpio)
+    if registro is not None and es_nombre_de_pila(registro.nombre.split()[0]):
+        return registro
+    return analizar_nombre(limpio) or registro
+
+
+def nombre_de_partes(nombre_pila: str | None, apellidos: str | None) -> Nombre | None:
+    """Nombre de pila y apellidos que ya vienen separados (Hunter: first_name y last_name)."""
+    partes = []
+    for texto in (nombre_pila or "", apellidos or ""):
+        limpio = _limpiar(texto)
+        if limpio and limpio == limpio.lower():  # "ciaran" → "Ciaran"
+            limpio = _capitalizar(limpio)
+        partes.append(limpio)
+    if not partes[0] or not partes[1]:
+        return None
+    return _construir(_unidades(partes[1].split()), _unidades(partes[0].split()), False)
+
+
+def _limpiar(texto: str) -> str | None:
+    """Sin espacios de más, con "Mª" y "Fco." desarrollados y en mayúscula inicial si venía todo en mayúsculas.
+    None si no puede ser el nombre de una persona (números, un email, una razón social)."""
+    texto = " ".join(texto.split()).strip(" .;:()\"'«»")  # split() también parte por espacios duros
+    if not texto or any(c.isdigit() for c in texto) or "@" in texto or es_razon_social(texto):
+        return None
+    letras = [c for c in _ABREVIATURAS.sub("", texto) if c.isalpha()]
+    mayusculas = bool(letras) and all(c.isupper() for c in letras)
+    texto = _ABREVIATURAS.sub(lambda m: _ABREVIADO[m.group(0).lower().replace(".", "")], texto)
+    return _capitalizar(texto) if mayusculas else texto
+
+
+def _construir(apellidos: list[str] | None, nombre: list[str] | None, exigir_nombre_de_pila: bool) -> Nombre | None:
+    if not apellidos or not nombre:
+        return None
+    if not 2 <= len(apellidos) + len(nombre) <= 6 or len(apellidos) > 3 or not _palabras_validas(apellidos + nombre):
+        return None
+    if nombre[0].split()[0] in _particulas():
+        return None
+    if exigir_nombre_de_pila and not es_nombre_de_pila(nombre[0].split()[0]):
+        return None
+    nombre_pila = " ".join(nombre)
+    return Nombre(f"{nombre_pila} {' '.join(apellidos)}", nombre_pila, apellidos[0], " ".join(apellidos[1:]) or None)
+
+
+def nombre_de_persona(texto: str) -> Nombre | None:
+    """Nombre escrito por una persona (una columna de un CSV): en orden normal ("Juan García López")
+    o como en los registros ("GARCÍA LÓPEZ, JUAN"). None si no parece el nombre de una persona."""
+    if "," in texto:
+        return nombre_desde_registro(texto, exigir_nombre_de_pila=True)
+    return analizar_nombre(texto) or nombre_desde_registro(texto, exigir_nombre_de_pila=True)
+
+
+def misma_persona(a: Nombre, b: Nombre) -> bool:
+    """"Juan García" y "Juan García López" son la misma persona; "Juan García Ruiz" y "Juan García López", no."""
+    if sin_tildes(a.nombre) != sin_tildes(b.nombre) or sin_tildes(a.apellido1) != sin_tildes(b.apellido1):
+        return False
+    return not a.apellido2 or not b.apellido2 or sin_tildes(a.apellido2) == sin_tildes(b.apellido2)
+
+
 def para_email(texto: str) -> str:
     """"de la Cruz" → "delacruz"; "Núñez-Pérez" → "nunezperez"."""
     return re.sub(r"[^a-z0-9]", "", sin_tildes(texto))

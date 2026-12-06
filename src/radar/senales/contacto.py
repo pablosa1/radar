@@ -13,6 +13,13 @@ def _resultado(ctx: Contexto):
     return ctx.memo.get("decisores")
 
 
+def _como(p) -> str:
+    """Cómo se encontró a la persona, sin su nombre: el método en la web o la otra fuente."""
+    from radar.decisores import FUENTES
+
+    return f"método: {p.metodo}" if p.fuente == "web" else f"fuente: {FUENTES[p.fuente]}"
+
+
 def _falta(ctx: Contexto) -> str | None:
     if motivo := ctx.falta_web():
         return motivo
@@ -56,7 +63,7 @@ def decision_maker_title(ctx: Contexto) -> Observacion:
     cargo = p.cargo or ("titular de la web (aviso legal)" if p.metodo == "aviso_legal" else None)
     if not cargo:
         return desconocido("la persona encontrada no tiene cargo")
-    return Observacion(cargo, f"método: {p.metodo}", p.url, p.confianza)
+    return Observacion(cargo, _como(p), p.url, p.confianza)
 
 
 @senal("LIKELY_OWNER", "Probablemente es el dueño", "La persona más prioritaria es dueña, fundadora o titular.",
@@ -70,8 +77,8 @@ def likely_owner(ctx: Contexto) -> Observacion:
     p = personas[0]
     if p.dueno:
         motivo = "titular en el aviso legal" if p.metodo == "aviso_legal" and not p.cargo else f"cargo «{p.cargo}»"
-        return Observacion(True, motivo, p.url, p.confianza)
-    return Observacion(False, f"cargo «{p.cargo}»", p.url, p.confianza)
+        return Observacion(True, f"{motivo} ({_como(p)})", p.url, p.confianza)
+    return Observacion(False, f"cargo «{p.cargo}» ({_como(p)})", p.url, p.confianza)
 
 
 @senal("EMAIL_PATTERN", "Formato de email de la empresa",
@@ -83,6 +90,8 @@ def email_pattern(ctx: Contexto) -> Observacion:
     if r.formato:
         formato, compuesto = r.formato
         detalle = "" if compuesto == "punto" else f" (nombre compuesto: {compuesto})"
+        if r.formato_fuente == "hunter":
+            return Observacion(formato, "el que da Hunter para el dominio (búsqueda por dominio)", None, "media")
         return Observacion(formato + detalle, f"visto en {r.formato_evidencias} email(s) publicado(s) de la empresa",
                            None, "alta" if r.formato_evidencias > 1 else "media")
     if not r.personas:

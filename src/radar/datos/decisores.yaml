@@ -32,12 +32,15 @@ paginas:
 cargos_por_defecto:
   - [propietario, propietaria, dueño, dueña, fundador, fundadora, cofundador, cofundadora, socio, socia,
      ceo, gerente, director general, directora general, administrador, administradora, titular,
-     al frente del negocio, dirige el negocio]
+     al frente del negocio, dirige el negocio, consejero delegado, consejera delegada, presidente, presidenta,
+     owner, founder, co-founder, cofounder, managing director, general manager]
   - [director de marketing, directora de marketing, responsable de marketing, marketing, comunicación,
      redes sociales, community manager]
   - [director de operaciones, directora de operaciones, director de sala, directora de sala, chef ejecutivo,
      jefe de cocina, jefa de cocina, chef, director, directora]
 
 # Cargos que indican que la persona es probablemente la dueña (señal LIKELY_OWNER).
+# El administrador único o el socio único de una sociedad pequeña es casi siempre el dueño (BORME).
 cargos_dueno: [propietario, propietaria, dueño, dueña, fundador, fundadora, cofundador, cofundadora,
-               socio fundador, socia fundadora, titular]
+               socio fundador, socia fundadora, titular, administrador único, administradora única,
+               socio único, socia única, owner, founder, co-founder, cofounder]

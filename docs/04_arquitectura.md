@@ -22,7 +22,7 @@ Sin Playwright ni navegador en la versión 1. Las webs que solo se ven con JavaS
 ```
 radar/
 ├─ pyproject.toml
-├─ .env.example            # claves de verificadores (sin valores reales)
+├─ .env.example            # claves de verificadores, LibreBOR y Hunter (sin valores reales)
 ├─ .gitignore              # .env, datos/, exportaciones/
 ├─ README.md
 ├─ docs/
@@ -52,6 +52,12 @@ radar/
 │  ├─ decisores.py
 │  ├─ nombres.py           # nombres y apellidos españoles
 │  ├─ emails.py            # extracción, genéricos, formato y candidatos
+│  ├─ fuentes/             # otras fuentes de quien decide (docs/03, apartado 1b)
+│  │  ├─ cliente.py        # HTTP común: reintentos, tiempo agotado, la clave nunca en un mensaje
+│  │  ├─ librebor.py       # API de LibreBOR (BORME): por NIF, por slug, búsqueda y saldo
+│  │  ├─ borme.py          # qué cargos deciden y qué sociedad es la buscada
+│  │  ├─ hunter.py         # búsqueda por dominio de Hunter
+│  │  └─ ejecucion.py      # plan, tope de créditos, consultas y reparto con decisores.reprocesar
 │  ├─ verificadores/
 │  │  ├─ base.py
 │  │  ├─ reoon.py
@@ -92,13 +98,25 @@ observaciones(id, empresa_id, senal, valor_json, evidencia, url_origen,
 
 personas(id, empresa_id, nombre_completo, nombre, apellido1, apellido2,
          cargo, prioridad_cargo, es_probable_dueno, metodo_extraccion,
-         confianza, url_origen, extraida_en)
+         confianza, url_origen, extraida_en,
+         fuente,                                     -- web (NULL en filas antiguas), csv, borme, hunter
+         detalle)                                    -- evidencia de la fuente
 
 emails(id, empresa_id, persona_id NULL, email UNIQUE, tipo,  -- personal | generico
        origen,                                                -- publicado | deducido
-       patron, estado_verificacion, verificador, verificado_en, detalle)
+       patron, estado_verificacion, verificador, verificado_en, detalle,
+       fuente)                                                -- web | hunter (NULL si es deducido)
+
+candidatos(id, empresa_id, fuente,                  -- csv | borme | hunter
+           nombre_completo, nombre, apellido1, apellido2, cargo,
+           email, detalle, url_origen, obtenido_en)  -- lo que trae cada fuente; decisores lo junta
+
+consultas(id, empresa_id, servicio,                 -- librebor | hunter
+          consulta, resultado, detalle, lote_id, consultada_en)
+          -- consultas de pago ya hechas: no se repiten sin --forzar
 
 creditos(id, verificador, email_id, cantidad, lote_id, gastado_en)
+          -- verificador: reoon, zerobounce, hunter, reacher, librebor o hunter-dominio
 
 exclusiones(id, tipo, valor, motivo, origen, creada_en)      -- tipo: dominio | email
 
@@ -112,7 +130,7 @@ exportaciones(id, lote_id, archivo, email_id, exportada_en)
 ejecuciones(id, fase, lote_id, inicio, fin, procesadas, errores, resumen_json)
 ```
 
-Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`.
+Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`.
 
 ## Ficha del cliente
 
@@ -165,16 +183,20 @@ radar exclusiones anadir dominio ejemplo.es --motivo "pidió baja"
 radar perfil --lote murcia-clinicas-01
 radar senales --lote murcia-clinicas-01
 radar decisores --lote murcia-clinicas-01
+radar borme --probar                                      # credenciales de LibreBOR en el sandbox (gratis)
+radar borme --lote murcia-clinicas-01 --max-creditos 20   # administradores en el BORME (de pago)
+radar hunter --lote murcia-clinicas-01 --max-creditos 10  # búsqueda por dominio (de pago, último recurso)
 radar verificar --lote murcia-clinicas-01 --verificador reoon --max-creditos 100
 radar puntuar --lote murcia-clinicas-01
 radar exportar --lote murcia-clinicas-01
 radar todo --lote murcia-clinicas-01 --max-creditos 100   # todas las fases en orden
+           [--max-creditos-borme 20] [--max-creditos-hunter 10] # borme y hunter solo si se dan
 radar estado --lote murcia-clinicas-01                   # resumen de cada fase
 radar olvidar --email persona@ejemplo.es                    # borra a una persona (derecho de supresión)
 radar panel                                                 # abre el panel en 127.0.0.1
 ```
 
-Todas las fases admiten `--limite N` (procesar solo N empresas) y `--forzar` (ignorar la caché).
+Todas las fases admiten `--limite N` (procesar solo N empresas) y `--forzar` (ignorar la caché o repetir las consultas ya hechas). `borme` y `hunter` admiten además `--todas` (también las empresas con persona pero sin ningún email de persona verificado) y `--si` (no pedir confirmación).
 
 ## Panel local
 
@@ -196,5 +218,5 @@ Diseño: sobrio, en blanco, negro y grises, en la línea de la web de Crece. Tab
 
 - Pruebas unitarias por señal, con HTML real guardado en `tests/fixtures/` (al menos un positivo y un negativo por señal).
 - Pruebas de nombres españoles y formatos de email con casos difíciles: nombres compuestos, partículas, tildes y "ñ".
-- Verificadores probados con respuestas simuladas. **Ninguna prueba gasta créditos ni sale a internet.**
+- Verificadores, LibreBOR y Hunter probados con respuestas simuladas. **Ninguna prueba gasta créditos ni sale a internet.**
 - Una prueba de punta a punta con 5 empresas ficticias servidas desde HTML local.

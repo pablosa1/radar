@@ -53,7 +53,8 @@
 {% for p in f.personas %}
 <tr><td>{{ p.nombre_completo }}{% if p.es_probable_dueno %} <span class="etiqueta">probable dueño</span>{% endif %}</td>
 <td>{{ p.cargo or '' }}</td>
-<td class="evidencia">{{ p.metodo_extraccion or '' }}{% if p.confianza %} · {{ p.confianza }}{% endif %}
+<td class="evidencia">{{ p.fuente_texto }}{% if p.metodo_extraccion %} · {{ p.metodo_extraccion }}{% endif %}{% if p.confianza %} · {{ p.confianza }}{% endif %}
+  {% if p.detalle %}<br>{{ p.detalle }}{% endif %}
   {% if p.url %}<br><a href="{{ p.url }}" target="_blank" rel="noopener noreferrer">{{ p.url_origen }}</a>{% endif %}
   <div class="pequeno">{{ p.fecha }}</div></td></tr>
 {% else %}<tr><td colspan="3" class="apagado">Sin personas (radar decisores).</td></tr>{% endfor %}
@@ -67,7 +68,7 @@
 <tbody>
 {% for m in f.emails %}
 <tr><td class="{{ 'apagado' if m.excluido }}">{{ m.email }}<div class="pequeno">{{ m.tipo }}{% if m.persona %} · {{ m.persona }}{% endif %}{% if m.excluido %} · <strong>excluido</strong>{% endif %}</div></td>
-<td>{{ m.origen }}{% if m.patron %}<div class="pequeno">formato {{ m.patron }}</div>{% endif %}</td>
+<td>{{ m.origen }}{% if m.fuente == 'hunter' %} (Hunter){% endif %}{% if m.patron %}<div class="pequeno">formato {{ m.patron }}</div>{% endif %}</td>
 <td class="estado-{{ m.estado_verificacion or 'sin_verificar' }}">{{ m.estado_verificacion or 'sin verificar' }}
   {% if m.verificador %}<div class="pequeno">{{ m.verificador }} · {{ m.fecha }}</div>{% endif %}
   {% if not m.excluido %}

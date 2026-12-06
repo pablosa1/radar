@@ -61,6 +61,7 @@ class EmailEmpresa:
     estado: str | None
     persona_id: int | None
     excluido: bool
+    fuente: str | None = None  # web (o NULL) u hunter
 
 
 @dataclass
@@ -132,7 +133,7 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
     for f in con.execute(f"SELECT * FROM emails WHERE empresa_id IN ({marcas}) ORDER BY id", ids):
         empresas[f["empresa_id"]].emails.append(EmailEmpresa(
             f["id"], f["email"], f["tipo"], f["origen"], f["estado_verificacion"], f["persona_id"],
-            email_excluido(con, f["email"])))
+            email_excluido(con, f["email"]), f["fuente"]))
     return list(empresas.values())
 
 

@@ -37,6 +37,56 @@ Se guardan **como máximo 2 personas por empresa**, las de mayor prioridad. Si n
 - Se separa nombre de pila y apellidos. "María José García López" → nombre "María José", apellido1 "García", apellido2 "López".
 - Se conservan las tildes en el nombre mostrado, y se quitan para construir emails (`maria.jose`, `garcia`).
 - Partículas: "de", "del", "de la" van con el apellido ("Juan de la Cruz" → apellido1 "de la Cruz", para email `delacruz`).
+- En los registros (BORME, a veces el CSV) van primero los apellidos: "GARCÍA LÓPEZ, JUAN" o "GARCÍA LÓPEZ JUAN" → Juan García López. "Mª" y "Fco." se desarrollan.
+
+## 1b. Otras fuentes de quien decide
+
+En muchas pymes la web no da ningún nombre (bares, comercios, sociedades cuyo aviso legal solo trae la razón social). Radar tiene tres fuentes más. Lo que traen se guarda en la tabla `candidatos`, y `radar decisores` lo junta con lo que encuentra en la web cada vez que se ejecuta. `radar borme` y `radar hunter` también lo hacen al terminar, sin descargar nada.
+
+### Columna de decisor del CSV (gratis)
+
+- Columnas reconocidas, por orden de preferencia: `decisor`, `nombre_decisor`, `persona_contacto`, `nombre_contacto`, `propietario`, `dueno`, `administrador`, `gerente`, `titular`, `fundador`, `director_general`, `ceo`, `responsable`… (lista completa en `importar.COLUMNAS_DECISOR`). Se usa la primera que haya.
+- Cargo: `cargo_decisor`, `cargo_contacto`, `cargo` o `puesto`. Si no hay, el nombre de la columna cuando ya es un cargo (`propietario`, `gerente`…).
+- Vale el orden normal ("Juan García López") y el de los registros ("GARCÍA LÓPEZ, JUAN"). Hasta 2 nombres por celda, separados por `/`, `;`, `|` o " y ".
+- Si el valor parece el nombre de una persona, se guarda **solo** en `candidatos` (ni en las columnas extra ni en la fila original), para que `radar olvidar` pueda borrarlo. Si no lo parece ("Recepción"), se queda como una columna más.
+- Sin cargo reconocible cuenta como prioridad 1: quien prepara el CSV pone ahí a quien decide.
+- No se guarda para empresas sin web ni excluidas.
+
+### Administradores en el BORME, vía LibreBOR (`radar borme`, de pago)
+
+- El BORME publica los nombramientos de administradores de las sociedades mercantiles. Radar los consulta en la [API de LibreBOR](https://docs.librebor.me/):
+  - con el **CIF** del aviso legal (`/company/by-nif/`);
+  - si no hay CIF, buscando la **razón social** (`/company/search/`, gratis con menos de 100 resultados) y pidiendo la ficha de la única sociedad con ese nombre (en la misma provincia si hay varias). Si la búsqueda da 100 resultados o más, cobra y no se sigue.
+- Solo empresas con CIF de sociedad (letras A, B, C o D) o razón social mercantil (S.L., S.A., S.L.U.…). Autónomos, comunidades de bienes y cooperativas no están en el BORME.
+- Cuentan los cargos **vigentes** que dirigen, por este orden: administrador único; administrador gerente, consejero delegado y socio único; administrador solidario; administrador mancomunado; administrador; presidente; gerente. No cuentan apoderados, secretarios, vocales, auditores ni liquidadores, ni los cargos concursales, judiciales, suplentes o provisionales. Solo personas físicas (no una sociedad administradora), como mucho 2.
+- El nombre: LibreBOR lo da en orden normal o como en el registro. El slug (`corredor-sierra-beatriz`) lleva siempre los apellidos delante, así que comparándolos se sabe dónde acaba el nombre de pila. `radar borme --probar` lo comprueba en el sandbox (gratis).
+- Confianza alta. Administrador único y socio único cuentan como probable dueño.
+- En `detalle` queda el cargo tal como sale y la fecha: «Adm. Unico» en el BORME desde 2019-03-02, Clinica Sonrisa SL.
+
+### Búsqueda por dominio de Hunter (`radar hunter`, de pago, último recurso)
+
+- [Domain Search](https://hunter.io/api-documentation/v2#domain-search) con `type=personal`: emails que Hunter ha visto con el dominio, con nombre, cargo, antigüedad y si decide.
+- Solo se quedan las personas que deciden: cargo de la ficha, o marcadas por Hunter como `decision_maker` o `seniority = executive`. Las demás no se guardan (minimización). Como mucho 2.
+- Su email se usa si Hunter lo vio publicado. El que Hunter deduce (`provenance: inferred`) no. Como página de origen se guarda una de la propia empresa o, si no hay, otra que no sea una red social. Ni teléfono ni redes.
+- El formato de email que da Hunter (`pattern`) se usa si la web no enseña ninguno. Confianza media.
+
+### Juntar y elegir
+
+- La misma persona por varias vías ("Juan García" en la web, "Juan García López" en el BORME) cuenta una vez: mismo nombre de pila y primer apellido, y el segundo igual o ausente en una de las dos.
+- Se queda la más fiable (por confianza y luego por método: schema, tarjeta, BORME, CSV, aviso legal, frase, Hunter), completada con lo que aporten las demás: segundo apellido, cargo, email y página. En `detalle` se anota "también en el BORME (…)". Si ya estaba guardada, se actualiza sin perder la verificación de su email.
+- Después, las reglas de siempre: prioridad por cargo, como mucho 2 personas y deducir el email.
+
+### Cuándo se consulta y cuánto cuesta
+
+- Solo empresas con perfil `ok` y ya pasadas por `radar decisores` que no tienen persona. Con `--todas`, también las que tienen persona pero ningún email de persona verificado.
+- Se saltan:
+  - las que la ficha descarta por otra razón (sector, zona, tamaño, competidor…): no merece la pena pagar por ellas;
+  - las excluidas;
+  - las que tienen la web caducada en la caché (90 días): lo que se pagara no se podría usar. Antes hay que repetir `radar perfil --forzar` y `radar decisores`.
+- Cada consulta se anota en la tabla `consultas`, también las que no encuentran nada, y no se repite sin `--forzar`. Si una consulta se queda sin respuesta a tiempo, se anota 1 crédito por si se cobró, y se reintenta en la siguiente ejecución.
+- Antes de gastar: plan, estimación (como mucho 1 crédito por empresa), saldo del servicio y confirmación. `--max-creditos` es obligatorio y se para antes de pasarlo. Sin créditos, se para la fase y se informa.
+- Los créditos van a la tabla `creditos` con verificador `librebor` o `hunter-dominio`.
+- Si la ejecución se interrumpe, lo ya pagado se aplica igualmente.
 
 ## 2. Deducir el email
 
@@ -45,7 +95,8 @@ Se guardan **como máximo 2 personas por empresa**, las de mayor prioridad. Si n
 1. Se recogen **todos los emails publicados** en las páginas descargadas, incluidos los `mailto:` y los ofuscados simples (`[arroba]`, `(at)`, el email ofuscado de Cloudflare).
 2. Se separan en **genéricos** (info, hola, contacto, reservas, admin, administracion, rrhh, ventas, comercial, pedidos, eventos…) y **personales**.
 3. Si hay emails personales con un nombre que coincide con una persona encontrada, se deduce el formato. Ejemplo: `mgarcia@` + "María García" → `inicial+apellido1`.
-4. Se guarda como señal `EMAIL_PATTERN` con su evidencia.
+4. Si la web no enseña ninguno, se usa el formato que da Hunter, o el de los emails que Hunter vio publicados (apartado 1b).
+5. Se guarda como señal `EMAIL_PATTERN` con su evidencia: de qué emails de la web sale o, si es el caso, que lo dio Hunter.
 
 ### Formatos contemplados
 
@@ -100,6 +151,8 @@ Los puntos de acceso, la autenticación y el significado de cada respuesta se to
 
 ## 4. Datos que se guardan de cada persona
 
-`nombre_completo`, `nombre`, `apellido1`, `apellido2`, `cargo`, `prioridad_cargo`, `es_probable_dueno`, `metodo_extraccion` (schema, tarjeta, frase, aviso_legal), `confianza`, `url_origen`, `fecha_extraccion`.
+`nombre_completo`, `nombre`, `apellido1`, `apellido2`, `cargo`, `prioridad_cargo`, `es_probable_dueno`, `metodo_extraccion` (schema, tarjeta, frase, aviso_legal; solo si sale de la web), `fuente` (web, csv, borme o hunter), `detalle` (evidencia de la fuente: cargo y fecha en el BORME, columna del CSV, "también en…"), `confianza`, `url_origen`, `fecha_extraccion`. De cada email, además, `fuente` (web o hunter; vacío si es deducido).
+
+En `candidatos` se guarda lo mismo que trae cada fuente externa (nombre, cargo, email solo de Hunter, detalle y página), y en `consultas` solo lo que se preguntó (CIF, razón social o dominio), el resultado y la fecha.
 
 No se guarda nada más de la persona: ni teléfono personal, ni foto, ni redes personales. Ver [05_cumplimiento.md](05_cumplimiento.md).

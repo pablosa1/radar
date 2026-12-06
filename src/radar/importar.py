@@ -4,12 +4,17 @@
 - Columna obligatoria `web`. Reconocidas: nombre, municipio, sector, telefono, fuente, provincia,
   codigo_postal (o cp) y empleados (o trabajadores, plantilla); ver ALIAS.
   El resto de columnas se guarda tal cual.
+- Quien decide (`decisor`, `persona_contacto`, `propietario`, `administrador`, `gerente`...; ver
+  COLUMNAS_DECISOR) y su `cargo`: si el valor parece el nombre de una persona, va a la tabla
+  candidatos (fuente csv) y `radar decisores` lo junta con lo que encuentre en la web. No se guarda
+  en extra_json ni en la fila original. Si no lo parece, se guarda tal cual como cualquier otra columna.
 - Mismo dominio dos veces en el archivo = una empresa. Dominio ya conocido de otro lote = se reutiliza.
 - Filas sin web, con web inválida o con una red social como web: estado `sin_web`.
 - Importar dos veces el mismo archivo en el mismo lote no duplica nada.
 """
 
 import json
+import re
 import sqlite3
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -18,7 +23,8 @@ from radar.csv_entrada import clave_columna, leer_csv
 from radar.db import ahora
 from radar.dominios import normalizar_dominio, plataforma_de
 from radar.errores import ErrorRadar
-from radar.exclusion import contar_excluidas
+from radar.exclusion import contar_excluidas, dominio_excluido
+from radar.nombres import Nombre, nombre_de_persona
 
 COLUMNAS_RECONOCIDAS = ("nombre", "municipio", "sector", "telefono", "fuente", "provincia", "codigo_postal",
                         "empleados")
@@ -31,6 +37,19 @@ ALIAS = {
     "telefono": ("tel", "tlf", "movil"),
 }
 ALIAS_WEB = ("web", "pagina_web", "sitio_web", "website", "url")
+# Columnas con el nombre de quien decide, por orden de preferencia (se usa la primera que haya).
+COLUMNAS_DECISOR = ("decisor", "nombre_decisor", "persona_contacto", "nombre_contacto", "persona_de_contacto",
+                    "nombre_del_contacto", "contacto_nombre", "propietario", "propietaria", "dueno", "duena",
+                    "administrador", "administradora", "gerente", "titular", "fundador", "fundadora",
+                    "director_general", "directora_general", "ceo", "responsable")
+COLUMNAS_CARGO = ("cargo_decisor", "cargo_contacto", "cargo_del_contacto", "cargo", "puesto")
+# Columnas cuyo nombre ya es el cargo (si no hay columna de cargo).
+_CARGO_DE_COLUMNA = {"propietario": "propietario", "propietaria": "propietaria", "dueno": "dueño", "duena": "dueña",
+                     "administrador": "administrador", "administradora": "administradora", "gerente": "gerente",
+                     "titular": "titular", "fundador": "fundador", "fundadora": "fundadora",
+                     "director_general": "director general", "directora_general": "directora general", "ceo": "CEO"}
+_VARIOS_NOMBRES = re.compile(r"\s*(?:[/;|\n]|\s+y\s+)\s*")
+MAX_DECISORES_CSV = 2
 
 
 @dataclass
@@ -42,6 +61,8 @@ class ResumenImportacion:
     filas: int = 0
     empresas_nuevas: int = 0
     empresas_reutilizadas: int = 0
+    decisores: int = 0  # personas de la columna de decisor guardadas como candidatas
+    decisores_no_reconocidos: int = 0  # valores de esa columna que no parecen un nombre (se guardan tal cual)
     duplicadas_en_archivo: int = 0
     ya_en_lote: int = 0
     sin_web: int = 0
@@ -89,6 +110,8 @@ def importar_csv(con: sqlite3.Connection, ruta: Path, cliente: str, nombre_lote:
         if nombre is not None:
             reconocidas[clave] = claves[nombre]
     usadas = {columna_web, *reconocidas.values()}
+    columna_decisor = next((claves[a] for a in COLUMNAS_DECISOR if a in claves), None)
+    columna_cargo = next((claves[a] for a in COLUMNAS_CARGO if a in claves), None) if columna_decisor else None
 
     resumen = ResumenImportacion(nombre_lote, ruta.name, lectura.separador, lectura.codificacion)
     inicio = ahora()
@@ -100,6 +123,11 @@ def importar_csv(con: sqlite3.Connection, ruta: Path, cliente: str, nombre_lote:
         for fila in lectura.filas:
             resumen.filas += 1
             datos = {clave: fila[col] or None for clave, col in reconocidas.items()}
+            decisores = _decisores(fila, columna_decisor, columna_cargo)
+            if columna_decisor and fila[columna_decisor] and not decisores:
+                resumen.decisores_no_reconocidos += 1
+            if decisores:  # el nombre (dato personal) solo vive en candidatos, que `radar olvidar` borra
+                fila = {col: val for col, val in fila.items() if col not in (columna_decisor, columna_cargo)}
             extra = {col: val for col, val in fila.items() if col not in usadas and val}
             fila_json = json.dumps(fila, ensure_ascii=False)
 
@@ -125,6 +153,8 @@ def importar_csv(con: sqlite3.Connection, ruta: Path, cliente: str, nombre_lote:
             vistos_en_archivo.add(dominio)
 
             empresa_id, nueva = _guardar_empresa(con, dominio, datos, extra)
+            if decisores and not dominio_excluido(con, dominio):
+                resumen.decisores += _guardar_decisores(con, empresa_id, decisores, columna_decisor, ruta.name)
             enlazada = con.execute(
                 "INSERT OR IGNORE INTO lote_empresas (lote_id, empresa_id, fila_original_json) VALUES (?, ?, ?)",
                 (lote_id, empresa_id, fila_json),
@@ -189,6 +219,41 @@ def _guardar_sin_web(con, lote_id, datos, extra, fila_json) -> bool:
         (lote_id, cursor.lastrowid, fila_json),
     )
     return True
+
+
+def _decisores(fila: dict, columna: str | None, columna_cargo: str | None) -> list[tuple[Nombre, str | None]]:
+    """[(nombre, cargo)] de la columna de decisor: como mucho 2 ("Juan García / Ana López")."""
+    if not columna or not (fila.get(columna) or "").strip():
+        return []
+    cargo = (fila.get(columna_cargo) or "").strip() if columna_cargo else ""
+    if not cargo:
+        cargo = _CARGO_DE_COLUMNA.get(clave_columna(columna), "")
+    nombres = []
+    for trozo in _VARIOS_NOMBRES.split(fila[columna].strip()):
+        nombre = nombre_de_persona(trozo) if trozo else None
+        if nombre and all(nombre.clave != n.clave for n, _c in nombres):
+            nombres.append((nombre, cargo[:80] or None))
+    return nombres[:MAX_DECISORES_CSV]
+
+
+def _guardar_decisores(con, empresa_id: int, decisores: list[tuple[Nombre, str | None]], columna: str,
+                       archivo: str) -> int:
+    """Los guarda como candidatos de fuente csv (sin repetir los que ya estaban). Devuelve cuántos nuevos."""
+    nuevos = 0
+    for nombre, cargo in decisores:
+        ya = con.execute("SELECT id FROM candidatos WHERE empresa_id = ? AND fuente = 'csv' AND nombre_completo = ?",
+                         (empresa_id, nombre.completo)).fetchone()
+        detalle = f"columna «{columna}» de {archivo}"
+        if ya:
+            con.execute("UPDATE candidatos SET cargo = COALESCE(?, cargo), detalle = ?, obtenido_en = ? WHERE id = ?",
+                        (cargo, detalle, ahora(), ya["id"]))
+            continue
+        con.execute("INSERT INTO candidatos (empresa_id, fuente, nombre_completo, nombre, apellido1, apellido2, cargo,"
+                    " detalle, obtenido_en) VALUES (?, 'csv', ?, ?, ?, ?, ?, ?, ?)",
+                    (empresa_id, nombre.completo, nombre.nombre, nombre.apellido1, nombre.apellido2, cargo, detalle,
+                     ahora()))
+        nuevos += 1
+    return nuevos
 
 
 def _campos(datos: dict) -> tuple:

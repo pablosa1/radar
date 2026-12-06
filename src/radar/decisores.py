@@ -5,7 +5,11 @@ Por empresa con perfil `ok`:
    descarga respetando robots.txt y el ritmo del perfil.
 2. Saca personas de los datos estructurados, las tarjetas de equipo, frases y el aviso legal.
    Se quedan como mucho 2 (las de cargo más prioritario según la ficha del cliente).
-3. Reúne los emails publicados, aprende el formato de la empresa y deduce un candidato por persona.
+   A esas se suman las de otras fuentes (tabla candidatos, docs/03 apartado 1b): la columna de
+   decisor del CSV, los administradores del BORME (`radar borme`) y la búsqueda por dominio de
+   Hunter (`radar hunter`). La misma persona por varias vías cuenta una vez.
+3. Reúne los emails publicados (y los que dio Hunter), aprende el formato de la empresa y deduce
+   un candidato por persona.
 4. Guarda personas, emails y las señales de contacto.
 
 Solo se guarda lo que permite docs/05: nombre, cargo, email profesional y de dónde salió cada dato.
@@ -16,7 +20,7 @@ import json
 import re
 import sqlite3
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from functools import cache
 from importlib import resources
@@ -33,7 +37,7 @@ from radar.descarga.cache import Cache
 from radar.descarga.cliente import Aplazado, ClienteDescarga, ErrorDescarga, es_desafio_antibots
 from radar.descarga.robots import Robots, interpretar
 from radar.exclusion import email_excluido, empresas_excluidas
-from radar.nombres import Nombre, analizar_nombre, es_razon_social, sin_tildes
+from radar.nombres import Nombre, analizar_nombre, es_razon_social, misma_persona, sin_tildes
 from radar.perfil import EMPRESAS_EN_PARALELO, PaginaDescargada
 from radar.senales.contexto import MARCA_INTERNAS, Contexto, PaginaGuardada, cargar_contexto, compactar, contiene_palabra, enlace_dice
 
@@ -44,7 +48,12 @@ _CIF = re.compile(r"(?<![A-Z0-9])(?:ES[-\s]?)?([ABCDEFGHJNPQRSUVW])[-\s.]?(\d{7}
 _PALABRA_NOMBRE = r"[A-ZÁÉÍÓÚÑÜÇ][\wáéíóúñüç'’-]+"
 _NOMBRE = rf"(?P<nombre>{_PALABRA_NOMBRE}(?:\s+(?:(?:de|del|la|las|los|y|i)\s+)*{_PALABRA_NOMBRE}){{1,4}})"
 _CONFIANZA = {"alta": 0, "media": 1, "baja": 2}
-_METODO = {"schema": 0, "tarjeta": 1, "aviso_legal": 2, "frase": 3}
+_METODO = {"schema": 0, "tarjeta": 1, "borme": 2, "csv": 3, "aviso_legal": 4, "frase": 5, "hunter": 6}
+METODOS_WEB = ("schema", "tarjeta", "frase", "aviso_legal")
+FUENTES = {"web": "la web", "csv": "el CSV", "borme": "el BORME", "hunter": "Hunter"}
+ETIQUETAS_FUENTE = {"web": "web de la empresa", "csv": "CSV de entrada", "borme": "BORME (vía LibreBOR)",
+                    "hunter": "Hunter (búsqueda por dominio)"}
+_CONFIANZA_FUENTE = {"csv": "alta", "borme": "alta", "hunter": "media"}
 
 
 @cache
@@ -166,11 +175,17 @@ async def descargar_internas(cliente: ClienteDescarga, ctx: Contexto) -> Descarg
 class Persona:
     nombre: Nombre
     cargo: str | None
-    metodo: str  # schema, tarjeta, frase, aviso_legal
+    metodo: str  # schema, tarjeta, frase, aviso_legal (web); csv, borme o hunter (otras fuentes)
     confianza: str
-    url: str
+    url: str | None
     dueno: bool = False
     prioridad: int = 99
+    detalle: str | None = None  # evidencia de otras fuentes (cargo en el BORME y fecha, fuentes de Hunter...)
+    email: str | None = None  # el que dio Hunter
+
+    @property
+    def fuente(self) -> str:
+        return "web" if self.metodo in METODOS_WEB else self.metodo
 
 
 @dataclass
@@ -184,6 +199,8 @@ class ResultadoDecisores:
     principales: list[str] = field(default_factory=list)  # los de portada, equipo y contacto (no los legales)
     formato: tuple[str, str] | None = None  # (formato, variante del nombre compuesto)
     formato_evidencias: int = 0
+    formato_fuente: str = "web"  # web, o hunter si se tomó el que da su búsqueda por dominio
+    fuente_email: dict[str, str] = field(default_factory=dict)  # email → fuente, si no es la web
     emails: list[dict] = field(default_factory=list)  # lo que se guarda en la tabla emails
     avisos: list[str] = field(default_factory=list)
 
@@ -362,8 +379,25 @@ def formulario_de_contacto(sopa: BeautifulSoup) -> bool:
     return False
 
 
-def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS) -> ResultadoDecisores:
-    """Personas, razón social y formulario a partir de la portada y las páginas internas."""
+def _juntar(actual: Persona, otra: Persona) -> None:
+    """La misma persona vista por otra vía: se completa `actual` (la más fiable) con lo que aporte `otra`."""
+    if otra.nombre.apellido2 and not actual.nombre.apellido2:
+        n = actual.nombre  # se conserva cómo se escribe (con tildes) y se añade el segundo apellido
+        actual.nombre = Nombre(f"{n.completo} {otra.nombre.apellido2}", n.nombre, n.apellido1, otra.nombre.apellido2)
+    actual.cargo = actual.cargo or otra.cargo
+    actual.dueno = actual.dueno or otra.dueno
+    actual.url = actual.url or otra.url  # la página de la web donde también sale
+    actual.email = actual.email or otra.email
+    if otra.fuente != actual.fuente:
+        vista = f"también en {FUENTES[otra.fuente]}" + (f" ({otra.detalle})" if otra.detalle else "")
+        if vista not in (actual.detalle or ""):
+            actual.detalle = "; ".join(x for x in (actual.detalle, vista) if x)
+
+
+def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS, externos: list[Persona] | tuple = (),
+            formato_externo: str | None = None) -> ResultadoDecisores:
+    """Personas, razón social y formulario a partir de la portada y las páginas internas, más las
+    personas de otras fuentes (`externos`) y el formato de email que dio Hunter (`formato_externo`)."""
     resultado = ResultadoDecisores()
     cargos = cargos_conocidos(ctx.ficha)
     candidatas: list[Persona] = []
@@ -388,22 +422,31 @@ def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS) -> ResultadoDeci
     resultado.principales = list(resultado.publicados)
     for pagina in ctx.internas_de("aviso_legal", "privacidad"):
         resultado.publicados += [e for e in em.extraer_emails(pagina.texto) if e not in resultado.publicados]
+    candidatas += [replace(p) for p in externos]  # copias: el contexto de la empresa se puede reutilizar
+    for p in externos:  # los emails de Hunter cuentan como publicados (no como principales)
+        if p.email and p.email not in resultado.publicados:
+            resultado.publicados.append(p.email)
+            resultado.fuente_email[p.email] = p.fuente
+    resultado.formato_fuente = "hunter" if formato_externo else "web"
+    resultado.formato = (formato_externo, "punto") if formato_externo else None
 
-    # La misma persona por varias vías: se queda la más fiable, con el cargo que se sepa.
-    por_clave: dict[str, Persona] = {}
+    # La misma persona por varias vías ("Juan García" en la web, "Juan García López" en el BORME):
+    # se queda la más fiable, completada con lo que aporten las demás.
+    elegidas: list[Persona] = []
     for p in sorted(candidatas, key=lambda p: (_CONFIANZA[p.confianza], _METODO[p.metodo])):
-        actual = por_clave.get(p.nombre.clave)
+        actual = next((q for q in elegidas if misma_persona(q.nombre, p.nombre)), None)
         if actual is None:
-            por_clave[p.nombre.clave] = p
+            elegidas.append(p)
         else:
-            actual.cargo = actual.cargo or p.cargo
-            actual.dueno = actual.dueno or p.dueno
+            _juntar(actual, p)
     personas = []
-    for p in por_clave.values():
+    for p in elegidas:
         p.prioridad = prioridad_de(p.cargo, ctx.ficha)
         p.dueno = p.dueno or es_cargo_de_dueno(p.cargo)
-        if p.prioridad == 99 and p.dueno:
-            p.prioridad = 1  # titular del aviso legal sin cargo: dueño probable (docs/03)
+        if p.prioridad == 99 and (p.dueno or p.metodo == "csv"):
+            p.prioridad = 1  # titular del aviso legal sin cargo, o el decisor que trae el CSV (docs/03)
+        elif p.prioridad == 99 and p.metodo == "hunter":
+            p.prioridad = 2  # Hunter lo marca como directivo aunque su cargo no esté en la lista
         if p.prioridad < 99:  # quien no decide no se guarda (docs/05, minimización)
             personas.append(p)
     personas.sort(key=lambda p: (p.prioridad, p.cargo is None, _CONFIANZA[p.confianza], _METODO[p.metodo]))
@@ -440,7 +483,7 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
     bajas: set[str] = set()  # personas cuyo email está en la lista de exclusión: no se guardan
 
     # Formato de la empresa: emails propios publicados que coinciden con una persona encontrada.
-    vistos = Counter()
+    vistos, vistos_hunter = Counter(), Counter()
     publicado_de: dict[str, str] = {}
     for p in resultado.personas:
         for email in publicados:
@@ -450,9 +493,13 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
             if formato:
                 publicado_de.setdefault(p.nombre.clave, email)
                 if email in propios:
-                    vistos[formato] += 1
-    if vistos:
+                    (vistos_hunter if email in resultado.fuente_email else vistos)[formato] += 1
+    if vistos:  # lo visto en los emails de la propia web manda sobre lo que diga Hunter
         resultado.formato, resultado.formato_evidencias = vistos.most_common(1)[0]
+        resultado.formato_fuente = "web"
+    elif vistos_hunter and resultado.formato is None:  # Hunter no dio formato, pero sí emails de la empresa
+        resultado.formato = vistos_hunter.most_common(1)[0][0]
+        resultado.formato_fuente = "hunter"
 
     deducir = True
     # En el aviso legal y la privacidad suelen salir emails de terceros (consultoras, la agencia):
@@ -469,7 +516,8 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
                 bajas.add(clave)
             else:
                 resultado.emails.append({"email": publicado_de[clave], "persona": clave, "tipo": "personal",
-                                         "origen": "publicado", "patron": None})
+                                         "origen": "publicado", "patron": None,
+                                         "fuente": resultado.fuente_email.get(publicado_de[clave], "web")})
             continue
         if not deducir:
             continue
@@ -486,7 +534,7 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
                 bajas.add(clave)
                 break
             resultado.emails.append({"email": email, "persona": clave, "tipo": "personal",
-                                     "origen": "deducido", "patron": formato})
+                                     "origen": "deducido", "patron": formato, "fuente": None})
     if bajas:
         resultado.personas = [p for p in resultado.personas if p.nombre.clave not in bajas]
         resultado.emails = [e for e in resultado.emails if e["persona"] not in bajas]
@@ -499,7 +547,7 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
                 or em.mejor_generico([e for e in validos if em.es_gratuito(e)]))
     if generico:
         resultado.emails.append({"email": generico, "persona": None, "tipo": "generico",
-                                 "origen": "publicado", "patron": None})
+                                 "origen": "publicado", "patron": None, "fuente": "web"})
 
 
 # --- 4. Guardar y ejecutar ------------------------------------------------------------------------
@@ -507,25 +555,32 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
 def guardar(con: sqlite3.Connection, empresa_id: int, resultado: ResultadoDecisores) -> None:
     """Sustituye las personas y los emails de la empresa sin perder la verificación de los que siguen."""
     ahora_ = ahora()
-    existentes = {sin_tildes(f["nombre_completo"]): f["id"] for f in con.execute(
-        "SELECT id, nombre_completo FROM personas WHERE empresa_id = ?", (empresa_id,))}
+    existentes = {sin_tildes(f["nombre_completo"]): f for f in con.execute(
+        "SELECT id, nombre_completo, nombre, apellido1, apellido2 FROM personas WHERE empresa_id = ?", (empresa_id,))}
     ids: dict[str, int] = {}
     for p in resultado.personas:
+        metodo = p.metodo if p.metodo in METODOS_WEB else None  # la columna solo admite los de la web
         valores = (p.nombre.completo, p.nombre.nombre, p.nombre.apellido1, p.nombre.apellido2, p.cargo,
-                   p.prioridad, int(p.dueno), p.metodo, p.confianza, p.url, ahora_)
-        if p.nombre.clave in existentes:
-            ids[p.nombre.clave] = existentes.pop(p.nombre.clave)
+                   p.prioridad, int(p.dueno), metodo, p.confianza, p.url, ahora_, p.fuente, p.detalle)
+        # La misma persona aunque ahora tenga el segundo apellido (lo aportó el BORME o el CSV): se actualiza,
+        # no se borra, para no perder la verificación de su email.
+        clave = p.nombre.clave if p.nombre.clave in existentes else next(
+            (k for k, f in existentes.items() if misma_persona(
+                Nombre(f["nombre_completo"], f["nombre"] or "", f["apellido1"] or "", f["apellido2"]), p.nombre)),
+            None)
+        if clave is not None:
+            ids[p.nombre.clave] = existentes.pop(clave)["id"]
             con.execute(
                 "UPDATE personas SET nombre_completo = ?, nombre = ?, apellido1 = ?, apellido2 = ?, cargo = ?,"
                 " prioridad_cargo = ?, es_probable_dueno = ?, metodo_extraccion = ?, confianza = ?, url_origen = ?,"
-                " extraida_en = ? WHERE id = ?", (*valores, ids[p.nombre.clave]))
+                " extraida_en = ?, fuente = ?, detalle = ? WHERE id = ?", (*valores, ids[p.nombre.clave]))
         else:
             ids[p.nombre.clave] = con.execute(
                 "INSERT INTO personas (empresa_id, nombre_completo, nombre, apellido1, apellido2, cargo,"
-                " prioridad_cargo, es_probable_dueno, metodo_extraccion, confianza, url_origen, extraida_en)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (empresa_id, *valores)).lastrowid
-    for persona_id in existentes.values():  # ya no aparecen en la web: se borran (y sus emails)
-        con.execute("DELETE FROM personas WHERE id = ?", (persona_id,))
+                " prioridad_cargo, es_probable_dueno, metodo_extraccion, confianza, url_origen, extraida_en,"
+                " fuente, detalle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (empresa_id, *valores)).lastrowid
+    for fila in existentes.values():  # ya no aparecen en la web: se borran (y sus emails)
+        con.execute("DELETE FROM personas WHERE id = ?", (fila["id"],))
 
     deseados = {e["email"]: e for e in resultado.emails}
     for (email,) in con.execute("SELECT email FROM emails WHERE empresa_id = ?", (empresa_id,)).fetchall():
@@ -534,12 +589,14 @@ def guardar(con: sqlite3.Connection, empresa_id: int, resultado: ResultadoDeciso
     for email, e in deseados.items():
         persona_id = ids.get(e["persona"]) if e["persona"] else None
         fila = con.execute("SELECT empresa_id FROM emails WHERE email = ?", (email,)).fetchone()
+        fuente = e.get("fuente")
         if fila is None:
-            con.execute("INSERT INTO emails (empresa_id, persona_id, email, tipo, origen, patron)"
-                        " VALUES (?, ?, ?, ?, ?, ?)", (empresa_id, persona_id, email, e["tipo"], e["origen"], e["patron"]))
+            con.execute("INSERT INTO emails (empresa_id, persona_id, email, tipo, origen, patron, fuente)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (empresa_id, persona_id, email, e["tipo"], e["origen"], e["patron"], fuente))
         elif fila["empresa_id"] == empresa_id:
-            con.execute("UPDATE emails SET persona_id = ?, tipo = ?, origen = ?, patron = ? WHERE email = ?",
-                        (persona_id, e["tipo"], e["origen"], e["patron"], email))
+            con.execute("UPDATE emails SET persona_id = ?, tipo = ?, origen = ?, patron = ?, fuente = ? WHERE email = ?",
+                        (persona_id, e["tipo"], e["origen"], e["patron"], fuente, email))
         else:
             resultado.avisos.append(f"{email} ya es de otra empresa")
 
@@ -560,6 +617,21 @@ class ResumenDecisores:
     excluidas: int = 0
     errores: int = 0
     ficha: bool = True
+    de_otras_fuentes: int = 0  # personas elegidas que vienen del CSV, el BORME o Hunter
+    max_candidatos: int = 1
+
+
+def candidatos_de(con: sqlite3.Connection, empresa_id: int) -> tuple[list[Persona], str | None]:
+    """Personas de otras fuentes (tabla candidatos) y el formato de email que dio Hunter, si lo dio."""
+    personas = []
+    for f in con.execute("SELECT * FROM candidatos WHERE empresa_id = ? ORDER BY id", (empresa_id,)):
+        nombre = Nombre(f["nombre_completo"], f["nombre"], f["apellido1"], f["apellido2"])
+        personas.append(Persona(nombre, f["cargo"], f["fuente"], _CONFIANZA_FUENTE[f["fuente"]], f["url_origen"],
+                                es_cargo_de_dueno(f["cargo"]), detalle=f["detalle"], email=f["email"]))
+    fila = con.execute("SELECT detalle FROM consultas WHERE empresa_id = ? AND servicio = 'hunter'"
+                       " ORDER BY id DESC LIMIT 1", (empresa_id,)).fetchone()
+    formato = fila["detalle"] if fila and fila["detalle"] in em.FORMATOS else None
+    return personas, formato
 
 
 def empresas_para_decisores(con: sqlite3.Connection, lote_id: int, limite: int | None = None
@@ -592,15 +664,12 @@ def ejecutar_decisores(con: sqlite3.Connection, lote_id: int, cliente: ClienteDe
                        limite: int | None = None, forzar: bool = False, max_candidatos: int = 1,
                        hoy: date | None = None, avisar: Callable[[str, str], None] = lambda *_: None
                        ) -> ResumenDecisores:
-    from radar.senales.catalogo import catalogo, desconocido
-    from radar.senales.ejecucion import guardar_observacion
-
     inicio = ahora()
     cliente_lote = con.execute("SELECT cliente FROM lotes WHERE id = ?", (lote_id,)).fetchone()["cliente"]
     ficha = cargar_ficha(cliente_lote)
-    max_personas = int((ficha or {}).get("max_personas_por_empresa") or MAX_PERSONAS)
     empresas, sin_ok, excluidas = empresas_para_decisores(con, lote_id, limite)
-    resumen = ResumenDecisores(sin_perfil_ok=sin_ok, excluidas=excluidas, ficha=ficha is not None)
+    resumen = ResumenDecisores(sin_perfil_ok=sin_ok, excluidas=excluidas, ficha=ficha is not None,
+                               max_candidatos=max_candidatos)
     cache_paginas.purgar(con)
 
     # 1. Descarga de páginas internas (solo las que no se pidieron desde el último perfil).
@@ -610,14 +679,48 @@ def ejecutar_decisores(con: sqlite3.Connection, lote_id: int, cliente: ClienteDe
         asyncio.run(_descargar(con, pendientes, cliente, cache_paginas, resumen, avisar))
 
     # 2-4. Extracción, emails y señales de contacto (sin peticiones).
+    _procesar(con, empresas, cache_paginas, ficha, cliente_lote, resumen, forzar=forzar, hoy=hoy, avisar=avisar)
+
+    with con:
+        con.execute(
+            "INSERT INTO ejecuciones (fase, lote_id, inicio, fin, procesadas, errores, resumen_json)"
+            " VALUES ('decisores', ?, ?, ?, ?, ?, ?)",
+            (lote_id, inicio, ahora(), resumen.procesadas, resumen.errores,
+             json.dumps(asdict(resumen), ensure_ascii=False)))
+    return resumen
+
+
+def reprocesar(con: sqlite3.Connection, lote_id: int, empresas: list[int], cache_paginas: Cache, *,
+               hoy: date | None = None, avisar: Callable[[str, str], None] = lambda *_: None) -> ResumenDecisores:
+    """Repite la extracción de personas y emails de estas empresas sin descargar nada (tras `radar borme`
+    o `radar hunter`), con el --max-candidatos de la última ejecución de `radar decisores`."""
+    cliente_lote = con.execute("SELECT cliente FROM lotes WHERE id = ?", (lote_id,)).fetchone()["cliente"]
+    ficha = cargar_ficha(cliente_lote)
+    ultima = con.execute("SELECT resumen_json FROM ejecuciones WHERE fase = 'decisores' AND lote_id = ?"
+                         " ORDER BY id DESC LIMIT 1", (lote_id,)).fetchone()
+    anterior = json.loads(ultima["resumen_json"] or "{}") if ultima else {}
+    resumen = ResumenDecisores(ficha=ficha is not None, max_candidatos=int(anterior.get("max_candidatos") or 1))
+    _procesar(con, empresas, cache_paginas, ficha, cliente_lote, resumen, forzar=False, hoy=hoy, avisar=avisar)
+    return resumen
+
+
+def _procesar(con: sqlite3.Connection, empresas: list[int], cache_paginas: Cache, ficha: dict | None,
+              cliente_lote: str, resumen: ResumenDecisores, *, forzar: bool, hoy: date | None,
+              avisar: Callable[[str, str], None]) -> None:
+    """Extracción, emails y señales de contacto de cada empresa, con lo ya descargado."""
+    from radar.senales.catalogo import catalogo, desconocido
+    from radar.senales.ejecucion import guardar_observacion
+
+    max_personas = int((ficha or {}).get("max_personas_por_empresa") or MAX_PERSONAS)
     senales_contacto = {k: d for k, d in catalogo().items() if d.fase == "decisores"}
     for empresa_id in empresas:
         ctx = cargar_contexto(con, cache_paginas, empresa_id, ficha=ficha, cliente=cliente_lote, hoy=hoy)
         try:
             if ctx.falta_web():
                 continue
-            resultado = extraer(ctx, max_personas=max_personas)
-            deducir_emails(resultado, ctx.dominio, max_candidatos=max_candidatos,
+            externos, formato_externo = candidatos_de(con, empresa_id)
+            resultado = extraer(ctx, max_personas=max_personas, externos=externos, formato_externo=formato_externo)
+            deducir_emails(resultado, ctx.dominio, max_candidatos=resumen.max_candidatos,
                            excluido=lambda e: email_excluido(con, e))
         except Exception as error:  # una web rara no debe parar el lote
             resumen.errores += 1
@@ -636,6 +739,7 @@ def ejecutar_decisores(con: sqlite3.Connection, lote_id: int, cliente: ClienteDe
         resumen.procesadas += 1
         resumen.personas += len(resultado.personas)
         resumen.con_persona += bool(resultado.personas)
+        resumen.de_otras_fuentes += sum(p.fuente != "web" for p in resultado.personas)
         resumen.con_formato += resultado.formato is not None
         for e in resultado.emails:
             if e["tipo"] == "generico":
@@ -644,14 +748,6 @@ def ejecutar_decisores(con: sqlite3.Connection, lote_id: int, cliente: ClienteDe
                 resumen.emails_publicados += 1
             else:
                 resumen.deducidos += 1
-
-    with con:
-        con.execute(
-            "INSERT INTO ejecuciones (fase, lote_id, inicio, fin, procesadas, errores, resumen_json)"
-            " VALUES ('decisores', ?, ?, ?, ?, ?, ?)",
-            (lote_id, inicio, ahora(), resumen.procesadas, resumen.errores,
-             json.dumps(asdict(resumen), ensure_ascii=False)))
-    return resumen
 
 
 async def _descargar(con, empresas, cliente, cache_paginas, resumen, avisar) -> None:

@@ -23,11 +23,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from radar.db import ahora
+from radar.decisores import ETIQUETAS_FUENTE
 from radar.errores import ErrorRadar
 from radar.puntuacion import EmailEmpresa, Puntuacion, puntuar, utilizables
 
 COLUMNAS_SMARTLEAD = ["email", "first_name", "last_name", "company_name", "website", "cargo", "grupo",
-                      "senal_principal", "evidencia", "municipio", "servicio", "oferta_entrada", "sector"]
+                      "senal_principal", "evidencia", "municipio", "servicio", "oferta_entrada", "sector",
+                      "origen_contacto"]
 PERSONAS_EN_COMPLETO = 2
 
 
@@ -152,8 +154,19 @@ def _filas_smartlead(con, resultados: list[Puntuacion], ficha: dict, repetir: bo
                 "servicio": r.servicio,
                 "oferta_entrada": r.oferta_entrada,
                 "sector": r.sector,
+                # De dónde salió el dato, para poder decírselo a la persona (artículo 14 del RGPD, docs/05).
+                "origen_contacto": _origen(persona, m),
             }, m.id))
     return filas
+
+
+def _origen(persona: dict, email: EmailEmpresa) -> str:
+    if not persona:
+        return ETIQUETAS_FUENTE["web"]
+    origen = ETIQUETAS_FUENTE.get(persona.get("fuente") or "web", ETIQUETAS_FUENTE["web"])
+    if email.fuente == "hunter" and persona.get("fuente") != "hunter":
+        origen += "; email: " + ETIQUETAS_FUENTE["hunter"]
+    return origen
 
 
 def _columnas_extra(resultados: list[Puntuacion]) -> list[str]:
@@ -183,7 +196,7 @@ def _filas_completo(resultados: list[Puntuacion], extra: list[str]) -> tuple[lis
     columnas = ["dominio", "nombre", "municipio", "provincia", "codigo_postal", "sector", "empleados", "telefono",
                 "fuente", "estado_web", "grupo", "motivo", "puntos", "servicio", "oferta_entrada"]
     for i in range(1, PERSONAS_EN_COMPLETO + 1):
-        columnas += [f"persona{i}", f"cargo{i}", f"email{i}", f"estado_email{i}"]
+        columnas += [f"persona{i}", f"cargo{i}", f"fuente{i}", f"email{i}", f"estado_email{i}"]
     columnas += ["email_generico", "estado_email_generico"]
     columnas += [f"csv_{k}" for k in extra] + [d.nombre for d in senales.values()]
     filas = []
@@ -201,6 +214,7 @@ def _filas_completo(resultados: list[Puntuacion], extra: list[str]) -> tuple[lis
                 emails = [m for m in e.emails if m.persona_id == p["id"] and not m.excluido]
                 mejor = min(emails, key=lambda m: (m.estado != "verificado", m.estado is None, m.id), default=None)
                 fila |= {f"persona{i}": p["nombre_completo"], f"cargo{i}": p["cargo"],
+                         f"fuente{i}": ETIQUETAS_FUENTE.get(p.get("fuente") or "web", p.get("fuente")),
                          f"email{i}": mejor.email if mejor else "",
                          f"estado_email{i}": (mejor.estado or "sin verificar") if mejor else ""}
             generico = next((m for m in e.emails if m.tipo == "generico" and not m.excluido), None)

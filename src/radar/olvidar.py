@@ -2,6 +2,9 @@
 
 - Borra a la persona de ese email, todos sus emails y las observaciones de contacto de su empresa
   (se recalculan con `radar decisores`).
+- Borra también lo que trajeron de ella otras fuentes (tabla candidatos: CSV, BORME y Hunter), para
+  que `radar decisores` no la vuelva a elegir. Una consulta nueva con `--forzar` podría traerla otra
+  vez; su email sigue excluido.
 - Borra de la caché las páginas de esa empresa que la nombran o llevan el email (también la portada:
   hasta repetir el perfil, esa empresa queda sin contenido para las señales).
 - Quita sus filas de los CSV ya exportados (y su nombre y email de completo.csv).
@@ -20,7 +23,7 @@ from radar.db import ahora
 from radar.descarga.cache import Cache
 from radar.exclusion import anadir
 from radar.exportar import carpeta_exportaciones
-from radar.nombres import sin_tildes
+from radar.nombres import Nombre, misma_persona, sin_tildes
 
 SENALES_DE_CONTACTO = ("CONTACT_FOUND", "DECISION_MAKER_TITLE", "LIKELY_OWNER", "EMAIL_PATTERN", "EMAIL_STATUS")
 
@@ -29,6 +32,7 @@ SENALES_DE_CONTACTO = ("CONTACT_FOUND", "DECISION_MAKER_TITLE", "LIKELY_OWNER", 
 class ResumenOlvido:
     encontrado: bool = False
     personas: int = 0
+    candidatos: int = 0  # de otras fuentes (CSV, BORME, Hunter)
     emails: int = 0
     observaciones: int = 0
     paginas: int = 0  # páginas en caché borradas
@@ -74,12 +78,27 @@ def _limpiar_csv(ruta: Path, emails: set[str], nombres: set[str], dominio: str |
     return cambiado
 
 
+def _borrar_candidatos(con: sqlite3.Connection, empresa_id: int, persona: sqlite3.Row, emails: set[str]) -> int:
+    """Candidatos de la empresa que son esa persona (por nombre o por email)."""
+    nombre = Nombre(persona["nombre_completo"], persona["nombre"] or "", persona["apellido1"] or "",
+                    persona["apellido2"])
+    borrar = []
+    for c in con.execute("SELECT * FROM candidatos WHERE empresa_id = ?", (empresa_id,)).fetchall():
+        otro = Nombre(c["nombre_completo"], c["nombre"], c["apellido1"], c["apellido2"])
+        if (c["email"] or "") in emails or misma_persona(nombre, otro) or sin_tildes(c["nombre_completo"]) == nombre.clave:
+            borrar.append(c["id"])
+    for candidato_id in borrar:
+        con.execute("DELETE FROM candidatos WHERE id = ?", (candidato_id,))
+    return len(borrar)
+
+
 def olvidar(con: sqlite3.Connection, cache: Cache, email: str) -> ResumenOlvido:
     email = email.strip().lower()
     resumen = ResumenOlvido()
     fila = con.execute("SELECT * FROM emails WHERE email = ?", (email,)).fetchone()
     nombres: list[str] = []
     with con:
+        resumen.candidatos = con.execute("DELETE FROM candidatos WHERE email = ?", (email,)).rowcount
         if fila is not None:
             resumen.encontrado = True
             empresa_id = fila["empresa_id"]
@@ -97,6 +116,7 @@ def olvidar(con: sqlite3.Connection, cache: Cache, email: str) -> ResumenOlvido:
             resumen.emails = con.execute(f"DELETE FROM emails WHERE id IN ({marcas})", ids_email).rowcount
             if fila["persona_id"] is not None:
                 resumen.personas = con.execute("DELETE FROM personas WHERE id = ?", (fila["persona_id"],)).rowcount
+                resumen.candidatos += _borrar_candidatos(con, empresa_id, persona, {email, *otros})
             marcas = ",".join("?" * len(SENALES_DE_CONTACTO))
             resumen.observaciones = con.execute(
                 f"DELETE FROM observaciones WHERE empresa_id = ? AND senal IN ({marcas})",
@@ -123,6 +143,8 @@ def olvidar(con: sqlite3.Connection, cache: Cache, email: str) -> ResumenOlvido:
         resumen.ya_excluido = not anadir(con, "email", email, "derecho de supresión", "olvidar")
         con.execute("INSERT INTO ejecuciones (fase, lote_id, inicio, fin, procesadas, errores, resumen_json)"
                     " VALUES ('olvidar', NULL, ?, ?, ?, 0, NULL)", (ahora(), ahora(), resumen.personas))
+
+    resumen.encontrado |= resumen.candidatos > 0  # solo estaba entre lo que trajo otra fuente (Hunter)
 
     # CSV exportados: filas con el email y celdas con el nombre o el email.
     emails_quitar = {email, *otros}

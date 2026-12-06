@@ -3,6 +3,7 @@
 import json
 import sqlite3
 
+from radar.decisores import ETIQUETAS_FUENTE
 from radar.dominios import normalizar_dominio
 from radar.errores import ErrorRadar
 from radar.estado import hora_local
@@ -50,9 +51,12 @@ def informe_empresa(con: sqlite3.Connection, web: str) -> list[str]:
         lineas.append("Personas:" if personas else "Personas: ninguna")
         for p in personas:
             dueno = " · probable dueño" if p["es_probable_dueno"] else ""
-            lineas.append(f"  {p['nombre_completo']} · {p['cargo'] or 'sin cargo'}{dueno}"
-                          f" ({p['metodo_extraccion']}, confianza {p['confianza']})")
-            lineas.append(f"      {p['url_origen']}")
+            como = ", ".join(x for x in (ETIQUETAS_FUENTE.get(p["fuente"] or "web", p["fuente"]),
+                                         p["metodo_extraccion"], f"confianza {p['confianza']}") if x)
+            lineas.append(f"  {p['nombre_completo']} · {p['cargo'] or 'sin cargo'}{dueno} ({como})")
+            for extra in (p["detalle"], p["url_origen"]):
+                if extra:
+                    lineas.append(f"      {extra}")
         lineas.append("Emails:")
         for m in emails:
             de = f" de {m['nombre_completo']}" if m["nombre_completo"] else ""
