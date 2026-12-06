@@ -1,6 +1,6 @@
 # 02. Catálogo de señales
 
-Sellbird recoge 29 señales. Radar implementa las que se pueden sacar **de la propia web de la empresa, gratis y sin Google Maps**, más unas cuantas propias pensadas para España y para clientes como Mafix.
+Sellbird recoge 29 señales. Radar implementa las que se pueden sacar **de la propia web de la empresa, gratis y sin Google Maps**, más unas cuantas propias pensadas para España y para clientes como Mafix. Las de redes sociales salen de un **estudio de redes manual** guiado por Radar (apartado al final).
 
 ## Reglas comunes
 
@@ -84,11 +84,46 @@ Se calculan en la fase de decisores. Detalle en [03_decisores_y_emails.md](03_de
 | `YC_BACKED`, `ACCELERATOR`, `FUNDING_ROUND` | Pensadas para startups de EE. UU. |
 | `REGISTRY_VERIFIED` | No está claro qué registro consulta Sellbird. En España se podría usar el CIF del aviso legal más adelante |
 
-## Señales de Mafix que quedan como revisión manual
+## Estudio de redes *(revisión manual guiada; decidido el 2026-12-06, pendiente de implementar)*
 
-El [plan piloto](../../Plan_Piloto_Murcia.md) pide comprobar a mano, sin extraer datos de redes:
-- Redes sin publicar desde hace meses o con fotos de baja calidad.
+Para Mafix, el estado de las redes de un negocio es la señal que más dice: si no publica, no hace vídeo o su contenido es pobre, necesita el Sistema de contenido. Por eso el estudio de redes entra en el pipeline como un paso propio.
+
+**Por qué es manual.** Radar no visita redes sociales. Leer las páginas de Instagram, TikTok o Facebook con un programa lo prohíben sus condiciones y su robots.txt. La API oficial de Instagram solo da datos de cuentas de empresa o de creador, y en las clínicas dentales revisadas la mayoría no lo son, así que dejaría fuera a casi todas (posible ampliación en [06_ampliaciones.md](06_ampliaciones.md)). Radar prepara el trabajo y una persona mira el perfil en su navegador.
+
+**Quién entra en la cola.** Las empresas del lote no descartadas y con persona (o con alternativa del plan B): las que pueden salir en una campaña. Van ordenadas por encaje. **Cómo se encuentra el perfil.** Radar pone en la cola el enlace a cada red que enlaza la web (`REDES_ENLAZADAS`). Si la web no enlaza ninguna, la cola muestra una búsqueda ya preparada (el nombre del negocio y su municipio, limitada a instagram.com) que la persona abre con un clic. Radar no hace esa búsqueda: las condiciones de Google y su robots.txt no permiten buscar con un programa. Hacerla automática con una API oficial de búsqueda es una ampliación (docs/06). Con el perfil delante, son unos 2 minutos por empresa. Una revisión vale 60 días; pasado ese tiempo, la empresa vuelve a la cola si se va a exportar otra vez.
+
+**Qué se anota**, por red (Instagram siempre; Facebook y TikTok si los tiene), en un formulario del panel:
+
+| Campo | Ejemplo |
+| --- | --- |
+| Perfil | instagram.com/clinicaejemplo, o "no tiene" |
+| Última publicación | 2026-06-12 |
+| Publicaciones en los últimos 90 días | 2 |
+| Reels o vídeos en los últimos 90 días | 0 |
+| Seguidores | 1.240 |
+| Calidad del contenido | buena / mejorable / pobre (fotos de banco o de móvil sin cuidar, sin caras del equipo, sin texto que venda) |
+| Nota | texto corto, por ejemplo "solo publica promociones" |
+
+**Señales que salen** (confianza alta, porque las anota una persona; `url_origen` es el perfil):
+
+| id | Qué indica | Regla | Valor |
+| --- | --- | --- | --- |
+| `SIN_REDES` | No tiene perfil en ninguna red revisada | Revisado y sin perfil | sí/no |
+| `REDES_ABANDONADAS` | Redes paradas | Última publicación hace más de 90 días (configurable) | sí/no + fecha |
+| `POCA_ACTIVIDAD_REDES` | Publica poco | Menos de 6 publicaciones en 90 días (menos de una cada dos semanas) | sí/no + número |
+| `SIN_REELS` | No hace vídeo en redes | Ningún reel o vídeo en 90 días | sí/no |
+| `CONTENIDO_POBRE` | Contenido de baja calidad | Calidad marcada como "pobre" | sí/no + nota |
+| `SEGUIDORES_INSTAGRAM` | Tamaño de su audiencia | El número anotado | número |
+
+- La evidencia es una frase lista para el email: "Instagram @clinicaejemplo: última publicación el 12 de junio de 2026 y ningún reel en 90 días (revisado a mano el 2026-12-06)". Va a `smartlead.csv` como cualquier otra señal, para que el primer email hable de sus redes.
+- Sin revisar, estas señales quedan `desconocido`: no suman ni restan. `radar puntuar` y `radar exportar` se pueden repetir después de revisar.
+- Solo se anotan datos agregados de la cuenta del negocio. Nada de sus seguidores, comentarios, fotos ni cuentas personales (docs/05).
+- En la ficha de Mafix, `REDES_ABANDONADAS`, `SIN_REDES` y `CONTENIDO_POBRE` sustituirán a `revision_manual:redes_abandonadas` como señales clave del Sistema de contenido, y `SIN_REELS` y `POCA_ACTIVIDAD_REDES` sumarán al encaje. Se cambia al implementarlo: hoy la ficha no admite señales que no existen.
+
+## Otras señales de Mafix que quedan como revisión manual
+
+El [plan piloto](../../Plan_Piloto_Murcia.md) pide comprobar a mano:
 - Anuncios activos con poca calidad visual.
 - Apertura reciente o cambio de local.
 
-El panel tendrá un campo por empresa para anotar estas revisiones (`revision_manual`: texto + fecha + quién), y la ficha del cliente puede usarlas como señal clave.
+El panel tiene un campo por empresa para anotar estas revisiones (`revisiones_manuales`: sí/no, nota, fecha y quién), y la ficha del cliente puede usarlas como señal clave (`revision_manual:anuncios_activos`…). El campo `redes_abandonadas` se mantiene hasta que el estudio de redes esté hecho.

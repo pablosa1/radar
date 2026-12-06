@@ -134,6 +134,11 @@ puntuaciones(lote_id, empresa_id, cliente, grupo, motivo, puntuada_en,
 
 revisiones_manuales(id, empresa_id, campo, valor, nota, autor, revisada_en)
 
+redes_revisadas(id, empresa_id, red,                -- instagram | facebook | tiktok   (pendiente)
+                perfil_url, tiene_perfil, ultima_publicacion, publicaciones_90d,
+                videos_90d, seguidores, calidad,    -- buena | mejorable | pobre
+                nota, autor, revisada_en)           -- estudio de redes a mano (docs/02); vale 60 días
+
 exportaciones(id, lote_id, archivo, email_id, exportada_en,
               persona_id)                            -- a quién iba (también con el genérico del plan B)
 
@@ -201,6 +206,7 @@ radar borme --probar                                      # credenciales de Libr
 radar borme --lote murcia-clinicas-01 --librebor --max-creditos 20   # vía LibreBOR (de pago)
 radar hunter --lote murcia-clinicas-01 --max-creditos 10  # búsqueda por dominio (de pago, último recurso)
 radar verificar --lote murcia-clinicas-01 --verificador reoon --max-creditos 100
+radar redes --lote murcia-clinicas-01                     # cola del estudio de redes (se rellena en el panel; pendiente)
 radar puntuar --lote murcia-clinicas-01
 radar exportar --lote murcia-clinicas-01
 radar todo --lote murcia-clinicas-01 --max-creditos 100   # todas las fases en orden
@@ -216,16 +222,17 @@ Todas las fases admiten `--limite N` (procesar solo N empresas) y `--forzar` (ig
 ## Panel local
 
 - Solo escucha en `127.0.0.1`, con un token aleatorio en la URL, como Sellbird.
-- Solo lectura, salvo exclusiones y revisiones manuales.
+- Solo lectura, salvo exclusiones, revisiones manuales y el estudio de redes.
 
 Pantallas:
 
 1. **Lotes**: lista con el avance de cada fase, créditos gastados y número de empresas por grupo.
 2. **Empresas del lote**: tabla con filtros por grupo, señal, estado del email y municipio. Columnas: nombre, dominio, grupo, señales clave (etiquetas), persona, email y estado.
 3. **Ficha de empresa**: todas las señales con su evidencia y un enlace a la URL de origen, personas, emails, historial y formulario de revisión manual (redes abandonadas, anuncios activos, apertura reciente).
-4. **Exclusiones**: buscar, añadir e importar.
-5. **Créditos**: gasto por verificador y por lote.
-6. **Exportar**: botón por lote que genera los CSV (tres, y el del plan B si la ficha lo activa).
+4. **Estudio de redes** *(pendiente)*: la cola del lote, ordenada por encaje, con el enlace a cada perfil que enlaza su web (o una búsqueda ya preparada para abrir con un clic si no enlaza ninguno) y un formulario corto por red (perfil, última publicación, publicaciones y reels en 90 días, seguidores, calidad y nota). Al guardar pasa a la siguiente.
+5. **Exclusiones**: buscar, añadir e importar.
+6. **Créditos**: gasto por verificador y por lote.
+7. **Exportar**: botón por lote que genera los CSV (tres, y el del plan B si la ficha lo activa).
 
 Diseño: sobrio, en blanco, negro y grises, en la línea de la web de Crece. Tablas legibles, sin adornos.
 

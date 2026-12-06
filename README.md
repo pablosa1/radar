@@ -2,7 +2,7 @@
 
 Herramienta interna. Recibe un CSV con las webs de las empresas que se van a contactar y devuelve, para cada una:
 
-1. **Señales** detectadas en su web (anuncios, tecnología, vacantes, redes, web abandonada…).
+1. **Señales** detectadas en su web (anuncios, tecnología, vacantes, redes, web abandonada…) y en un **estudio de sus redes** que hace una persona guiada por el panel (si publica, cada cuánto, si hace reels, calidad del contenido).
 2. **Quién decide** (nombre y cargo), sacado de las páginas públicas de la propia empresa y del CSV si lo trae. Para las que no dan ningún nombre: los administradores del **BORME**, gratis con un índice propio de los datos abiertos del BOE (o, de pago, vía LibreBOR), y como último recurso y con tope de créditos la búsqueda por dominio de **Hunter**.
 3. **Su email**, deducido del formato de la empresa y **verificado** antes de exportarlo.
 4. Un **grupo A, B o C** según la ficha del cliente, y un CSV listo para importar en Smartlead. Con el plan B de la ficha, otro CSV para escribir al genérico (info@) a la atención de quien decide cuando su email no se puede usar.
@@ -77,6 +77,7 @@ Plan B (`alternativa_generico: true` en la ficha): `radar verificar` comprueba t
 - [ ] Con el abogado: el plan B (escribir al genérico a la atención de una persona con nombre).
 - [ ] Plan B en Smartlead: crear la campaña aparte para `smartlead_generico.csv`, con un texto para un buzón compartido ("¿podéis hacérselo llegar a…?").
 - [ ] URL de contacto de Crece para el identificador de RadarBot (ahora es un email; docs/05 pide una URL).
+- [ ] Implementar el estudio de redes (docs/02, decidido el 2026-12-06): tabla `redes_revisadas`, cola y formulario en el panel, `radar redes`, señales nuevas y cambio de la ficha de Mafix.
 - [ ] Decidir qué ampliaciones de [docs/06](docs/06_ampliaciones.md) se hacen. La primera propuesta es aprender los formatos de email de nuestras verificaciones y mirar el MX del dominio (necesita `dnspython`: aprobar la dependencia).
 - [x] Señales clave de Mafix: confirmadas con la entrevista (diciembre de 2026); ver `clientes/mafix.yaml`.
 - [ ] Exclusividad del Departamento de marketing (un negocio por sector y zona): cuando Mafix tenga clientes con exclusividad, añadir sus competidores directos a la lista de exclusión o a la ficha.

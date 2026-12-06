@@ -16,6 +16,8 @@ Ideas para después de la versión 1. **Ninguna está hecha**: cada una se decid
 | 8 | Webs hechas con JavaScript | Leer Wix y similares | 0 € | Playwright y un navegador (dependencia grande) | Medio |
 | 9 | IA para casos difíciles | Nombres y cargos en párrafos libres | Por uso | Clave de API y visto bueno del abogado | Medio |
 | 10 | Subir a Smartlead por API | Quitar la importación a mano | 0 € | Clave de Smartlead | Pequeño |
+| 11 | Instagram por API oficial | Estudio de redes automático en cuentas profesionales | 0 € | App de desarrollador de Meta y cuenta profesional de Instagram | Medio |
+| 12 | Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | Elegir servicio, clave en `.env` y aprobarlo | Pequeño |
 
 ## Detalle
 
@@ -48,6 +50,10 @@ Python no trae consulta de MX, así que haría falta `dnspython` (licencia ISC).
 **9. IA para casos difíciles.** Ya prevista en docs/01: detrás de un interruptor y registrando qué dato vino de la IA. Serviría para sacar nombre y cargo de un párrafo libre o para clasificar el sector por el texto de la web. El proveedor recibiría texto con nombres, así que haría de encargado del tratamiento: consultarlo con el abogado.
 
 **10. Subir a Smartlead por API.** Cargar `smartlead.csv` y `smartlead_generico.csv` en sus campañas sin pasar por la importación a mano. Radar escribiría en un servicio externo: siempre con confirmación y la clave en `.env`. Con la misma API se podrían traer los resultados del punto 3.
+
+**11. Instagram por API oficial.** La API de Instagram da seguidores, publicaciones y fechas de otras cuentas, pero solo si son de empresa o de creador. En las clínicas dentales revisadas el 2026-12-06 la mayoría son cuentas personales, así que el estudio de redes se hace a mano (docs/02). Si con más lotes se ve que muchas cuentas sí son profesionales, se puede rellenar automáticamente esa parte y dejar a mano solo el resto.
+
+**12. Encontrar perfiles con una API de búsqueda.** Cuando la web no enlaza sus redes, hoy la persona abre una búsqueda preparada. Una API oficial de búsqueda (la de Google u otra) haría esa búsqueda sola y dejaría el enlace al perfil en la cola. Buscar en Google con un programa sin su API no se puede: sus condiciones y su robots.txt lo prohíben. Antes de elegir servicio, comprobar disponibilidad, condiciones y precio en su documentación oficial.
 
 ## Orden propuesto
 

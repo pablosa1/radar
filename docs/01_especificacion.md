@@ -17,7 +17,7 @@ Convertir una lista de webs de empresas en una lista de contactos verificados, a
 **No entra:**
 - Buscar empresas nuevas. La lista llega hecha.
 - Escribir o enviar emails, gestionar respuestas. Eso es Smartlead.
-- Leer LinkedIn, Google Maps, Instagram, TikTok o Facebook. Solo se detecta si la web **enlaza** a esas redes, sin visitarlas. Las únicas fuentes fuera de la web de la empresa son el CSV de entrada, el BORME (datos abiertos del BOE o API de LibreBOR) y la búsqueda por dominio de Hunter.
+- Leer LinkedIn, Google Maps, Instagram, TikTok o Facebook con un programa. Radar solo detecta si la web **enlaza** a esas redes, sin visitarlas; el estudio de redes lo hace una persona, a mano, guiada por el panel (paso 7b). Las únicas fuentes fuera de la web de la empresa son el CSV de entrada, el BORME (datos abiertos del BOE o API de LibreBOR) y la búsqueda por dominio de Hunter.
 - Comprobación de buzón por SMTP propia.
 - Usar IA. La primera versión funciona solo con reglas; ver la sección "IA" al final.
 
@@ -50,6 +50,10 @@ CSV de empresas
   │
   7. VERIFICAR     1 comprobación por persona con el verificador elegido        (de pago)
   │                solo empresas no excluidas y con persona encontrada
+  │
+  7b. REDES        estudio de redes a mano en el panel: perfil, última            (gratis,
+  │                publicación, reels, seguidores, calidad → señales              manual)
+  │                solo empresas que pueden salir en una campaña
   │
   8. PUNTUAR       grupo A / B / C / descartada según la ficha del cliente
   │
@@ -99,6 +103,10 @@ Ver [03_decisores_y_emails.md](03_decisores_y_emails.md). Las otras fuentes (CSV
 - No se reverifica un email comprobado hace menos de 90 días.
 - Nunca se verifica un email de una empresa excluida.
 - Con el plan B de la ficha (`alternativa_generico`), al final se comprueba el genérico de las empresas con persona cuyo email no ha salido verificado (docs/03).
+
+### 7b. Estudio de redes
+
+Radar no visita redes sociales: prepara una cola con las empresas que pueden salir en una campaña y una persona revisa su perfil en el navegador y rellena unos datos en el panel. De ahí salen las señales de redes (`REDES_ABANDONADAS`, `SIN_REELS`, `CONTENIDO_POBRE`…). Qué se anota, las reglas y por qué es manual, en [02_senales.md](02_senales.md), apartado "Estudio de redes". Es opcional: sin revisar, esas señales no cuentan, y se puede volver a puntuar después. **Pendiente de implementar.**
 
 ### 8. Puntuar
 
