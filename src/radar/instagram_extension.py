@@ -247,9 +247,10 @@ def guardar(con: sqlite3.Connection, empresa_id: int, usuario: str, cuerpo: dict
             mas = " o más" if datos["parcial"] and recientes and len(recientes) == len(medios) else ""
             resumen = (f"{datos['seguidores']} seguidores · {len(recientes)}{mas} publicaciones y"
                        f" {sum(m['video'] for m in recientes)} reels en 90 días · última {ultima or 'ninguna'}")
-        if candidata == "propuesta" and confirmar_si_coincide(con, empresa_id, usuario, datos, _telefono(cuerpo)):
+        if candidata == "propuesta" and (motivo := confirmar_si_coincide(con, empresa_id, usuario, datos,
+                                                                         _telefono(cuerpo))):
             candidata = "confirmada"
-            resumen += " · confirmada: su teléfono sale en el perfil"
+            resumen += f" · confirmada: {motivo}"
         if candidata in (None, "confirmada"):
             guardar_revision_de(con, empresa_id, estado, datos, hoy)
         else:

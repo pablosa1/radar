@@ -147,3 +147,26 @@ def test_api_de_la_busqueda(con, tmp_path):
     malo = externo.post("/api/extension/instagram/busqueda", headers=cabecera,
                         json={"empresa_id": s, "estado": "resultados", "cuentas": [{"usuario": "no vale!"}]})
     assert malo.status_code == 400
+
+
+def test_tambien_las_webs_con_antibots_y_se_confirma_si_enlaza_su_web(con, tmp_path):
+    lote_id = preparar_marca(con, tmp_path)
+    m = empresa(con, "Solvia Murcia")["id"]
+    with con:
+        con.execute("UPDATE empresas SET estado_perfil = 'ok' WHERE id = ?", (m,))
+    assert "Solvia Murcia" not in [x["nombre"] for x in por_buscar(con, lote_id)]  # su web se lee: ya sale de ahí
+    with con:
+        con.execute("UPDATE empresas SET estado_perfil = 'bloqueada_antibots' WHERE id = ?", (m,))
+    assert [x["nombre"] for x in por_buscar(con, lote_id)] == ["Solvia Murcia", "Solvia Inmobiliaria", "Pisos Centro"]
+    guardar_busqueda(con, m, {"estado": "resultados", "cuentas": [
+        {"usuario": "solvia_murcia", "nombre": "Solvia Murcia"}, {"usuario": "solvia", "nombre": "Solvia"}]})
+    resumen = guardar(con, m, "solvia_murcia", leida("solvia_murcia", web="https://www.solvia-ejemplo.es/murcia"),
+                      hoy=HOY)
+    assert "confirmada: enlaza su web solvia-ejemplo.es" in resumen and "web" not in resumen.split("confirmada")[0]
+    assert empresa(con, "Solvia Murcia")["dominio"] == "solvia-ejemplo.es"  # su web no cambia
+    assert cargar_empresas(con, lote_id, [m])[0].redes["instagram"].seguidores == 200
+    # Una cuenta que enlaza otra web no se confirma sola.
+    s = empresa(con, "Solvia Inmobiliaria")["id"]
+    guardar_busqueda(con, s, {"estado": "resultados", "cuentas": CUENTAS})
+    assert "confírmala en el panel" in guardar(con, s, "solvia_alicante",
+                                               leida("solvia_alicante", web="https://otra-ejemplo.es/"), hoy=HOY)

@@ -79,13 +79,16 @@ def encaja(nombre: str | None, usuario: str, nombre_cuenta: str | None) -> int |
 # --- Cola -----------------------------------------------------------------------------------------
 
 def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
-    """Empresas del lote sin web propia ni Instagram conocido, con nombre y sin buscar todavía."""
+    """Empresas del lote sin Instagram conocido, con nombre y sin buscar todavía, que no tienen web propia o cuya
+    web bloquea a Radar con un antibots (de su web no se puede sacar el enlace a su Instagram; decidido por el usuario
+    el 2026-12-07)."""
     from radar.instagram_extension import usuario_de
     from radar.puntuacion import cargar_empresas
 
     ids = [f[0] for f in con.execute(
         "SELECT e.id FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
-        " WHERE le.lote_id = ? AND e.dominio IS NULL AND TRIM(COALESCE(e.nombre, '')) != '' ORDER BY e.id",
+        " WHERE le.lote_id = ? AND (e.dominio IS NULL OR e.estado_perfil = 'bloqueada_antibots')"
+        " AND TRIM(COALESCE(e.nombre, '')) != '' ORDER BY e.id",
         (lote_id,))]
     if not ids:
         return []
@@ -168,21 +171,32 @@ def guardar_busqueda(con: sqlite3.Connection, empresa_id: int, cuerpo: dict) -> 
     return resumen, leer
 
 
+def _misma_web(web: str | None, dominio: str | None) -> bool:
+    """True si la web que enlaza el perfil es el dominio de la empresa (o un subdominio suyo)."""
+    enlazada = normalizar_dominio(web) if web else None
+    return bool(enlazada and dominio and (enlazada == dominio or enlazada.endswith("." + dominio)))
+
+
 def confirmar_si_coincide(con: sqlite3.Connection, empresa_id: int, usuario: str, datos: dict | None,
-                          telefono_leido: str | None) -> bool:
-    """Tras leer una cuenta propuesta: la confirma si el teléfono de la tabla sale en su perfil."""
-    fila = con.execute("SELECT telefono FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
+                          telefono_leido: str | None) -> str | None:
+    """Tras leer una cuenta propuesta: la confirma si el teléfono de la tabla sale en su perfil o si enlaza la web
+    de la empresa (las que tienen web con antibots). Devuelve el motivo, o None si no la confirma."""
+    fila = con.execute("SELECT telefono, dominio FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
     textos = [(datos or {}).get("biografia") or "", telefono_leido or ""]
     tel = next((t for texto in textos if (t := telefono_en(texto, fila["telefono"] if fila else None))), None)
-    if tel is None:
-        return False
+    if tel is not None:
+        motivo, detalle = "su teléfono sale en el perfil", f"su teléfono {tel} sale en su perfil"
+    elif fila is not None and _misma_web((datos or {}).get("web"), fila["dominio"]):
+        motivo = detalle = f"enlaza su web {fila['dominio']}"
+    else:
+        return None
     with con:
         con.execute("UPDATE instagram_candidatos SET resultado = 'confirmada', detalle = ? WHERE empresa_id = ?"
-                    " AND LOWER(usuario) = LOWER(?)", (f"su teléfono {tel} sale en su perfil", empresa_id, usuario))
+                    " AND LOWER(usuario) = LOWER(?)", (detalle, empresa_id, usuario))
         con.execute("UPDATE instagram_candidatos SET resultado = 'descartada', detalle = 'se confirmó otra cuenta'"
                     " WHERE empresa_id = ? AND LOWER(usuario) != LOWER(?) AND resultado = 'propuesta'",
                     (empresa_id, usuario))
-    return True
+    return motivo
 
 
 def proponer_web(con: sqlite3.Connection, empresa_id: int, usuario: str, web: str | None, fiable: bool) -> str | None:
