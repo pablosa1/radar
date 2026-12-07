@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Radar · Instagram</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<h1>Radar · Instagram</h1>
+<p id="aviso" class="aviso" hidden></p>
+
+<details id="ajustes">
+  <summary>Conexión con el panel</summary>
+  <label>Panel <input id="panel" type="text" value="http://127.0.0.1:8765"></label>
+  <label>Token <input id="token" type="password" placeholder="Página «Extensión» del panel"></label>
+  <button id="guardar" type="button" class="secundario">Guardar</button>
+</details>
+
+<label>Lote <select id="lote"><option value="">—</option></select></label>
+<div class="botones">
+  <button id="empezar" type="button">Empezar</button>
+  <button id="parar" type="button" class="secundario">Parar</button>
+</div>
+<p id="progreso" class="pequeno"></p>
+<p class="pequeno">Un perfil cada 30–40 s, en una pestaña aparte. Se para sola si Instagram pide iniciar sesión o
+verificar la cuenta. Solo guarda cifras y fechas.</p>
+<ol id="registro"></ol>
+<script src="popup.js"></script>
+</body>
+</html>

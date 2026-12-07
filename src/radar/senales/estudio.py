@@ -16,6 +16,7 @@ FASE = "estudio"
 REDES = ("instagram", "facebook", "tiktok")
 NOMBRES_RED = {"instagram": "Instagram", "facebook": "Facebook", "tiktok": "TikTok"}
 CALIDADES = ("buena", "mejorable", "pobre")
+AUTOR_EXTENSION = "extension-instagram"  # revisiones que guarda la extensión de Instagram, no una persona
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
          "noviembre", "diciembre")
 
@@ -35,7 +36,8 @@ def miles(n: int) -> str:
 
 @dataclass
 class RevisionRed:
-    """Lo que anotó una persona de una red de la empresa."""
+    """Lo que anotó una persona de una red de la empresa (o lo que leyó la extensión de Instagram: autor
+    AUTOR_EXTENSION)."""
 
     red: str
     tiene_perfil: bool
@@ -60,6 +62,14 @@ class RevisionRed:
         return f"{nombre} {'@' if self.red == 'instagram' else ''}{usuario}"
 
 
+def como_se_reviso(autores: list[str | None], cuando: date | None) -> str:
+    """" (revisado a mano el …)", o " (leído por la extensión de Instagram el …)" si todo salió de ella."""
+    if autores and all(a == AUTOR_EXTENSION for a in autores):
+        texto = "leído por la extensión de Instagram"
+        return f" ({texto} el {cuando.isoformat()})" if cuando else f" ({texto})"
+    return f" (revisado a mano el {cuando.isoformat()})" if cuando else " (revisado a mano)"
+
+
 @dataclass
 class EstudioRedes:
     redes: dict[str, RevisionRed] = field(default_factory=dict)  # la última revisión de cada red
@@ -73,7 +83,7 @@ class EstudioRedes:
         return max((r.revisada_en for r in self.redes.values() if r.revisada_en), default=None)
 
     def sufijo(self) -> str:
-        return f" (revisado a mano el {self.revisada_en.isoformat()})" if self.revisada_en else " (revisado a mano)"
+        return como_se_reviso([r.autor for r in self.redes.values()], self.revisada_en)
 
     def sin_perfiles(self) -> Observacion:
         return Observacion(False, "no tiene perfil en las redes revisadas" + self.sufijo(), None, "alta")

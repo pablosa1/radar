@@ -84,6 +84,63 @@
 </div>
 </div>
 
+<h2>Instagram</h2>
+{% set ig = f.instagram %}
+{% if not ig %}
+<p class="apagado">Sin leer con la extensión de Instagram (<a href="/extension">Extensión</a>). Hace falta conocer su cuenta: que la enlace su web o que se anote en el estudio de redes.</p>
+{% elif ig.resultado == 'no_existe' %}
+<p class="aviso">La cuenta <strong>@{{ ig.usuario }}</strong> no existe en Instagram (lo vio la extensión el {{ ig.fecha }}): su web enlaza una cuenta antigua o mal escrita. Búscala a mano en el estudio de redes.</p>
+{% elif not ig.m %}
+<p class="apagado">@{{ ig.usuario }}: {{ ig.detalle }} <span class="pequeno">({{ ig.fecha }})</span></p>
+{% else %}{% set m = ig.m %}
+<p class="sub">{% if m.url %}<a href="{{ m.url }}" target="_blank" rel="noopener noreferrer">@{{ m.usuario }}</a>{% else %}@{{ m.usuario }}{% endif %}
+ · {% if m.privada %}cuenta privada{% else %}cuenta pública{% endif %} · leída por la extensión el {{ ig.fecha }} · {{ m.analizadas }} publicaciones analizadas{% if m.desde %} (desde el {{ m.desde }}){% endif %}</p>
+<div class="metricas">
+  <div class="metrica"><div class="cifra">{{ m.seguidores|num }}</div><div class="rotulo">seguidores</div>
+    {% if ig.lote and ig.lote.seguidores is not none %}<div class="pequeno">mediana del lote: {{ ig.lote.seguidores|num }}</div>{% endif %}</div>
+  <div class="metrica"><div class="cifra">{{ m.publicaciones_total|num }}</div><div class="rotulo">publicaciones en total</div></div>
+  <div class="metrica"><div class="cifra">{% if m.dias_sin_publicar is none %}—{% else %}{{ m.dias_sin_publicar }} d{% endif %}</div><div class="rotulo">desde la última publicación</div>
+    {% if m.ultima %}<div class="pequeno">{{ m.ultima }}</div>{% endif %}</div>
+  <div class="metrica"><div class="cifra">{{ m.publicaciones_90d }}{% if m.parcial %}+{% endif %}</div><div class="rotulo">publicaciones en 90 días</div>
+    <div class="pequeno">{{ m.por_semana_90d|num(1) }} por semana{% if ig.lote and ig.lote.publicaciones_90d is not none %} · mediana del lote: {{ ig.lote.publicaciones_90d|num }}{% endif %}</div></div>
+  <div class="metrica"><div class="cifra">{{ m.reels_90d }}</div><div class="rotulo">reels o vídeos en 90 días</div>
+    {% if m.pct_reels_90d is not none %}<div class="pequeno">{{ m.pct_reels_90d }} % de lo publicado</div>{% endif %}</div>
+  <div class="metrica"><div class="cifra">{% if m.tasa_interaccion is none %}—{% else %}{{ m.tasa_interaccion|num(2) }} %{% endif %}</div><div class="rotulo">interacción sobre seguidores</div>
+    <div class="pequeno">{% if m.likes_ocultos %}oculta los «me gusta»{% else %}{{ m.interaccion_media|num(1) }} «me gusta» + comentarios por publicación{% endif %}{% if ig.lote and ig.lote.tasa_interaccion is not none %} · mediana del lote: {{ ig.lote.tasa_interaccion|num(2) }} %{% endif %}</div></div>
+  <div class="metrica"><div class="cifra">{{ m.comentarios_medios|num(1) }}</div><div class="rotulo">comentarios por publicación</div></div>
+  <div class="metrica"><div class="cifra">{{ m.vistas_medias_reels|num }}</div><div class="rotulo">vistas por reel</div></div>
+</div>
+{% if m.lecturas %}<ul class="lecturas">{% for l in m.lecturas %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
+<div class="dos-columnas">
+<div>
+<h3>Publicaciones por mes</h3>
+<div class="meses">{% for etiqueta, n in m.meses %}
+  <div class="mes" title="{{ n }} publicaciones en {{ etiqueta }}"><span class="n">{{ n }}</span>
+    <span class="barra" style="height: {{ (n / ig.max_mes * 60)|round|int if ig.max_mes else 0 }}px"></span>
+    <span class="pequeno">{{ etiqueta }}</span></div>{% endfor %}
+</div>
+<h3>Por formato</h3>
+<table>
+<thead><tr><th>Formato</th><th class="num">Publicaciones</th><th class="num">Interacción media</th></tr></thead>
+<tbody>{% for x in m.formatos %}<tr><td>{{ x.nombre }}</td><td class="num">{{ x.publicaciones }}</td><td class="num">{{ x.interaccion_media|num(1) }}</td></tr>{% endfor %}</tbody>
+</table>
+<p class="pequeno">De las {{ m.analizadas }} últimas publicaciones. Interacción = «me gusta» + comentarios (los guardados y compartidos no se ven).{% if m.hashtags_medios is not none %} Hashtags por publicación: {{ m.hashtags_medios|num(1) }}.{% endif %}</p>
+</div>
+<div>
+<h3>Con más interacción</h3>
+{% if m.destacadas %}<table>
+<thead><tr><th>Publicación</th><th class="num">«Me gusta»</th><th class="num">Comentarios</th><th class="num">Vistas</th></tr></thead>
+<tbody>{% for p in m.destacadas %}<tr>
+  <td>{% if p.enlace %}<a href="{{ p.enlace }}" target="_blank" rel="noopener noreferrer">{{ p.tipo }} del {{ p.fecha }}</a>{% else %}{{ p.tipo }} del {{ p.fecha }}{% endif %}</td>
+  <td class="num">{{ p.likes|num }}</td><td class="num">{{ p.comentarios|num }}</td><td class="num">{{ p.vistas|num }}</td></tr>{% endfor %}</tbody>
+</table>{% else %}<p class="apagado">Sin datos de interacción.</p>{% endif %}
+{% if m.biografia or m.web %}<h3>Perfil</h3>
+{% if m.biografia %}<p class="evidencia">{{ m.biografia }}</p>{% endif %}
+{% if m.web %}<p class="pequeno">Web en el perfil: {% if m.web.startswith('http') %}<a href="{{ m.web }}" target="_blank" rel="noopener noreferrer">{{ m.web }}</a>{% else %}{{ m.web }}{% endif %}</p>{% endif %}{% endif %}
+</div>
+</div>
+{% endif %}
+
 {% if f.lote %}<p><a href="/lotes/{{ f.lote.id }}/redes/{{ e.id }}">Estudio de redes de esta empresa →</a></p>{% endif %}
 
 <h2>Revisión manual</h2>

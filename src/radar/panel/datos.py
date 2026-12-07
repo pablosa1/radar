@@ -246,8 +246,29 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
         "lote": dict(lote) if lote else None, "lotes": [dict(l) for l in lotes_empresa], "grupo": grupo,
         "excluida": excluida, "senales": senales, "personas": personas, "emails": emails,
         "historial": historial, "revisiones": revisiones, "campos": campos_revision(ficha),
-        "valores": VALORES_REVISION,
+        "valores": VALORES_REVISION, "instagram": instagram_de(con, empresa_id, lote["id"] if lote else None),
     }
+
+
+def instagram_de(con: sqlite3.Connection, empresa_id: int, lote_id: int | None) -> dict | None:
+    """Métricas de Instagram de la última lectura de la extensión (None si nunca se leyó)."""
+    from radar.instagram_metricas import lecturas, medianas_lote, metricas_de, ultima_lectura
+
+    fila = ultima_lectura(con, empresa_id)
+    if fila is None:
+        return None
+    metricas = metricas_de(fila)
+    lote = medianas_lote(con, lote_id) if lote_id is not None and metricas is not None else None
+    if metricas is not None:
+        metricas.lecturas = lecturas(metricas, lote)
+        metricas.url = enlace_seguro(metricas.url)
+        metricas.web = enlace_seguro(metricas.web) or metricas.web
+        for p in metricas.destacadas:
+            p.enlace = enlace_seguro(p.enlace)
+    maximo = max((n for _, n in metricas.meses), default=0) if metricas else 0
+    return {"resultado": fila["resultado"], "usuario": fila["usuario"], "fecha": fecha(fila["leida_en"]),
+            "detalle": fila["detalle"] or "", "m": metricas, "lote": lote if lote and lote.cuentas >= 3 else None,
+            "max_mes": maximo}
 
 
 def revisar(con: sqlite3.Connection, empresa_id: int, campo: str, valor: str, nota: str, campos: list[str]) -> None:

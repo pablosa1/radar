@@ -20,7 +20,8 @@ from radar.db import ahora
 from radar.errores import ErrorRadar
 from radar.senales.catalogo import Observacion, catalogo
 from radar.senales.ejecucion import guardar_observacion
-from radar.senales.estudio import CALIDADES, FASE, NOMBRES_RED, REDES, EstudioRedes, RevisionRed, resumen, umbrales
+from radar.senales.estudio import (CALIDADES, FASE, NOMBRES_RED, REDES, EstudioRedes, RevisionRed, como_se_reviso,
+                                   resumen, umbrales)
 
 if TYPE_CHECKING:
     from radar.puntuacion import Empresa
@@ -61,7 +62,7 @@ def estudio_de(con: sqlite3.Connection, empresa_id: int) -> EstudioRedes:
 def sin_instagram_revisado(ig: RevisionRed) -> Observacion:
     """SIN_INSTAGRAM según lo que vio la persona: manda sobre los enlaces de la web (que pueden no
     enlazar un Instagram que sí existe)."""
-    cuando = f" (revisado a mano el {ig.revisada_en.isoformat()})" if ig.revisada_en else " (revisado a mano)"
+    cuando = como_se_reviso([ig.autor], ig.revisada_en)
     if ig.tiene_perfil:
         return Observacion(False, f"tiene {ig.cuenta()}" + cuando, ig.perfil_url, "alta")
     return Observacion(True, "no tiene Instagram" + cuando, None, "alta")
@@ -215,6 +216,7 @@ class ElementoCola:
     revisada_en: date | None
     enlaces: list[EnlaceRed] = field(default_factory=list)
     resumen: str = ""
+    instagram_no_existe: bool = False  # la extensión no encontró la cuenta que enlaza su web: buscarla a mano
 
 
 def url_de_cuenta(red: str, usuario: str) -> str:
@@ -257,7 +259,9 @@ def enlaces(empresa: "Empresa") -> list[EnlaceRed]:
 
 def cola(con: sqlite3.Connection, lote_id: int, ficha: dict, hoy: date | None = None) -> list[ElementoCola]:
     """Empresas del lote que pueden salir en una campaña (no descartadas y con quien decide): primero las
-    pendientes y caducadas, por grupo y encaje; al final las revisadas."""
+    pendientes y caducadas (antes aquellas cuyo Instagram enlazado no existe), por grupo y encaje; al final las
+    revisadas."""
+    from radar.instagram_extension import no_existen
     from radar.puntuacion import ORDEN_GRUPOS, cargar_empresas, persona_principal, puntuar_empresa
 
     hoy = hoy or date.today()
@@ -271,7 +275,11 @@ def cola(con: sqlite3.Connection, lote_id: int, ficha: dict, hoy: date | None = 
         estado = "pendiente" if cuando is None else "caducada" if (hoy - cuando).days > validez else "revisada"
         elementos.append(ElementoCola(e.id, e.fila.get("nombre") or "", e.fila["dominio"], e.fila.get("municipio") or "",
                                       p.grupo, p.puntos, p.servicio, estado, cuando, enlaces(e), resumen_redes(e.redes)))
-    elementos.sort(key=lambda x: (x.estado == "revisada", ORDEN_GRUPOS.get(x.grupo, 9), -x.puntos, x.dominio or ""))
+    inexistentes = no_existen(con, [x.empresa_id for x in elementos])
+    for x in elementos:
+        x.instagram_no_existe = x.empresa_id in inexistentes and x.estado != "revisada"
+    elementos.sort(key=lambda x: (x.estado == "revisada", not x.instagram_no_existe, ORDEN_GRUPOS.get(x.grupo, 9),
+                                  -x.puntos, x.dominio or ""))
     return elementos
 
 

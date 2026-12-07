@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pruebas de contenido.js</title>
+<style>body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; } .fallo { color: #b00020; font-weight: 600; }</style>
+</head>
+<body>
+<h1>Pruebas de contenido.js (con Chrome simulado)</h1>
+<p id="resumen">Esperando (tarda unos 5 segundos)…</p>
+<ul id="resultados"></ul>
+<script>
+  // Chrome simulado: contenido.js registra su oyente aquí.
+  const oyentes = [];
+  window.chrome = { runtime: { onMessage: { addListener: (f) => oyentes.push(f) } } };
+  function preguntar(usuario) {
+    return new Promise((ok) => oyentes[0]({ tipo: "leer", usuario }, {}, ok));
+  }
+</script>
+<script src="../parser.js"></script>
+<script src="../contenido.js"></script>
+<script>
+  const seg = (iso) => Math.floor(Date.parse(iso) / 1000);
+  const fuera = [];
+  function anotar(ok, texto) {
+    const li = document.createElement("li");
+    li.textContent = `${ok ? "ok" : "FALLO"} · ${texto}`;
+    if (!ok) { li.className = "fallo"; fuera.push(texto); }
+    document.getElementById("resultados").appendChild(li);
+  }
+  // Lo que gancho.js pasaría al cargar el perfil.
+  window.postMessage({ fuente: "radar-ig", datos: { data: { user: { username: "clinicasol", follower_count: 1300,
+    media_count: 2, is_private: false } } } }, location.origin);
+  window.postMessage({ fuente: "radar-ig", datos: { data: { feed: { items: [
+    { code: "AAA", taken_at: seg("2026-12-01T09:00:00Z"), media_type: 2, product_type: "clips", like_count: 5,
+      comment_count: 1, play_count: 100, user: { username: "clinicasol" } },
+    { code: "BBB", taken_at: seg("2026-11-01T09:00:00Z"), media_type: 1, like_count: 3, comment_count: 0,
+      user: { username: "clinicasol" } } ] } } } }, location.origin);
+  // Un mensaje de otra fuente no cuenta.
+  window.postMessage({ fuente: "otra", datos: { data: { user: { username: "clinicasol", follower_count: 1 } } } }, location.origin);
+
+  (async () => {
+    const inicio = Date.now();
+    const r = await preguntar("clinicasol");
+    anotar(r.estado === "leida", `estado ${r.estado}`);
+    anotar(r.datos && r.datos.seguidores === 1300, `seguidores ${r.datos && r.datos.seguidores}`);
+    anotar(r.datos && r.datos.medios.length === 2 && r.datos.parcial === false, "dos publicaciones, completa");
+    anotar(Date.now() - inicio >= 4000, "espera al menos 4 s a que lleguen las publicaciones");
+    const nadie = await preguntar("nadie");
+    anotar(nadie.estado === "error", `perfil sin datos → ${nadie.estado} (${nadie.motivo})`);
+    document.getElementById("resumen").textContent = fuera.length ? `${fuera.length} fallan` : "todas bien";
+    document.title = fuera.length ? "FALLAN" : "OK";
+  })();
+</script>
+</body>
+</html>

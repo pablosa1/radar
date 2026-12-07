@@ -583,8 +583,8 @@ def indexar_borme(
     desde: str = typer.Option("2009-01-01", "--desde", help="Primer día (AAAA-MM-DD). Los datos abiertos empiezan"
                                                             " en 2009."),
     hasta: str = typer.Option(None, "--hasta", help="Último día (AAAA-MM-DD). Por defecto, hoy."),
-    por_segundo: float = typer.Option(1.0, "--por-segundo", min=0.1, max=2.0,
-                                      help="Peticiones por segundo al BOE (1 por defecto, 2 como mucho)."),
+    por_segundo: float = typer.Option(1.0, "--por-segundo", min=0.1, max=4.0,
+                                      help="Peticiones por segundo al BOE (1 por defecto, 4 como mucho)."),
     si: bool = typer.Option(False, "--si", help="No pedir confirmación."),
 ) -> None:
     """Llena el índice propio del BORME (gratis, datos abiertos del BOE): qué sociedades salen cada día."""
@@ -849,6 +849,8 @@ def redes(
         caducada = f" · revisada el {x.revisada_en.isoformat()} (caducada)" if x.estado == "caducada" else ""
         typer.echo(f"\n{i}. {x.nombre or x.dominio} · {x.dominio}{' · ' + x.municipio if x.municipio else ''}"
                    f" · grupo {x.grupo} ({x.puntos} puntos){caducada}")
+        if x.instagram_no_existe:
+            typer.echo("   El Instagram que enlaza su web no existe (lo vio la extensión). Búscalo a mano.")
         for enlace in x.enlaces:
             origen = {"web": "enlazado en su web", "revisión": "anotado antes", "búsqueda": "buscar"}[enlace.origen]
             typer.echo(f"   {enlace.nombre} ({origen}): {enlace.url}")

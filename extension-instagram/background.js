@@ -1,0 +1,220 @@
+// Radar · Instagram — recorre la cola de perfiles de un lote, uno cada 30–40 segundos.
+//
+// Por cada perfil: abre (o reutiliza) una pestaña de Radar con instagram.com/<usuario>/, espera a que cargue,
+// pide a contenido.js que lea las cifras y se las manda al panel de Radar (127.0.0.1) con el token de la
+// extensión. Se para sola si Instagram pide iniciar sesión o verificar la cuenta (no intenta esquivarlo),
+// si el panel rechaza el token o tras 5 errores seguidos.
+"use strict";
+
+const PAUSA_MIN = 30;   // segundos entre perfiles (decidido por el usuario el 2026-12-07)
+const PAUSA_MAX = 40;
+const MAX_ERRORES_SEGUIDOS = 5;
+const ESPERA_CARGA = 30000;
+const ESPERA_LECTURA = 25000;
+const MAX_REGISTRO = 40;
+const ALARMA = "radar-siguiente";
+
+// --- Estado (en chrome.storage: el service worker se duerme entre perfiles) -------------------------
+
+async function leerEstado() {
+  const { estado } = await chrome.storage.local.get("estado");
+  return estado || { corriendo: false, lote: null, cola: [], indice: 0, hechos: 0, errores: 0, seguidos: 0,
+                     pestana: null, registro: [], aviso: null };
+}
+
+async function guardarEstado(estado) {
+  await chrome.storage.local.set({ estado });
+}
+
+async function configuracion() {
+  const { config } = await chrome.storage.local.get("config");
+  return config || { panel: "http://127.0.0.1:8765", token: "" };
+}
+
+function anotar(estado, texto) {
+  const hora = new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  estado.registro.unshift(`${hora} ${texto}`);
+  estado.registro = estado.registro.slice(0, MAX_REGISTRO);
+}
+
+async function insignia(estado) {
+  const texto = estado.aviso ? "!" : estado.corriendo ? String(estado.cola.length - estado.indice) : "";
+  await chrome.action.setBadgeText({ text: texto });
+  await chrome.action.setBadgeBackgroundColor({ color: estado.aviso ? "#b00020" : "#111111" });
+}
+
+// --- Panel de Radar ---------------------------------------------------------------------------------
+
+async function panel(ruta, opciones = {}) {
+  const { panel: base, token } = await configuracion();
+  if (!token) throw new Error("Falta el token: cópialo de la página Extensión del panel");
+  let r;
+  try {
+    r = await fetch(base.replace(/\/+$/, "") + ruta, {
+      ...opciones,
+      headers: { ...(opciones.headers || {}), Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    });
+  } catch (_) {
+    throw new Error("El panel de Radar no responde: ¿está abierto (radar panel)?");
+  }
+  const cuerpo = await r.json().catch(() => ({}));
+  if (r.status === 401) {
+    const error = new Error(cuerpo.error || "Token no válido");
+    error.token = true;
+    throw error;
+  }
+  if (!r.ok) throw new Error(cuerpo.error || `El panel respondió ${r.status}`);
+  return cuerpo;
+}
+
+// --- Pestaña de Instagram ---------------------------------------------------------------------------
+
+function esperarCarga(pestanaId) {
+  return new Promise((resolver, rechazar) => {
+    const plazo = setTimeout(() => {
+      chrome.tabs.onUpdated.removeListener(escuchar);
+      rechazar(new Error("la página tardó demasiado en cargar"));
+    }, ESPERA_CARGA);
+    function escuchar(id, cambio) {
+      if (id === pestanaId && cambio.status === "complete") {
+        clearTimeout(plazo);
+        chrome.tabs.onUpdated.removeListener(escuchar);
+        resolver();
+      }
+    }
+    chrome.tabs.onUpdated.addListener(escuchar);
+  });
+}
+
+async function abrir(estado, url) {
+  if (estado.pestana !== null) {
+    try {
+      await chrome.tabs.get(estado.pestana);
+      const carga = esperarCarga(estado.pestana);
+      await chrome.tabs.update(estado.pestana, { url });
+      await carga;
+      return estado.pestana;
+    } catch (_) {
+      estado.pestana = null;  // la cerraron: se abre otra
+    }
+  }
+  const pestana = await chrome.tabs.create({ url, active: false });
+  estado.pestana = pestana.id;
+  await esperarCarga(pestana.id);
+  return pestana.id;
+}
+
+function leerPerfil(pestanaId, usuario) {
+  return Promise.race([
+    chrome.tabs.sendMessage(pestanaId, { tipo: "leer", usuario }),
+    new Promise((_, rechazar) => setTimeout(() => rechazar(new Error("no se pudo leer a tiempo")), ESPERA_LECTURA)),
+  ]);
+}
+
+// --- Recorrido --------------------------------------------------------------------------------------
+
+async function parar(estado, aviso) {
+  estado.corriendo = false;
+  if (aviso) {
+    estado.aviso = aviso;
+    anotar(estado, `PARADA: ${aviso}`);
+  }
+  await chrome.alarms.clear(ALARMA);
+  await guardarEstado(estado);
+  await insignia(estado);
+}
+
+async function siguiente() {
+  const estado = await leerEstado();
+  if (!estado.corriendo) return;
+  if (estado.indice >= estado.cola.length) {
+    anotar(estado, `Cola terminada: ${estado.hechos} perfiles leídos, ${estado.errores} errores.`);
+    await parar(estado, null);
+    return;
+  }
+  const perfil = estado.cola[estado.indice];
+  estado.indice += 1;
+  let respuesta;
+  try {
+    const pestana = await abrir(estado, `https://www.instagram.com/${encodeURIComponent(perfil.usuario)}/`);
+    await guardarEstado(estado);
+    respuesta = await leerPerfil(pestana, perfil.usuario);
+  } catch (error) {
+    respuesta = { estado: "error", motivo: String(error.message || error) };
+  }
+  if (respuesta.estado === "login") {
+    estado.indice -= 1;
+    await parar(estado, "Instagram pide iniciar sesión. Inicia sesión en instagram.com y pulsa Empezar.");
+    return;
+  }
+  if (respuesta.estado === "verificacion") {
+    estado.indice -= 1;
+    await parar(estado, "Instagram pide verificar la cuenta. Resuélvelo tú en instagram.com y espera unas horas antes de seguir.");
+    return;
+  }
+  if (respuesta.estado === "error") {
+    estado.errores += 1;
+    estado.seguidos += 1;
+    anotar(estado, `@${perfil.usuario}: ${respuesta.motivo}`);
+    if (estado.seguidos >= MAX_ERRORES_SEGUIDOS) {
+      await parar(estado, `${estado.seguidos} errores seguidos. Puede que Instagram haya cambiado: avisa para revisar la extensión.`);
+      return;
+    }
+  } else {
+    try {
+      const r = await panel("/api/extension/instagram", {
+        method: "POST",
+        body: JSON.stringify({ empresa_id: perfil.empresa_id, usuario: perfil.usuario, ...respuesta }),
+      });
+      estado.hechos += 1;
+      estado.seguidos = 0;
+      anotar(estado, `@${perfil.usuario}: ${r.resumen}`);
+    } catch (error) {
+      if (error.token || /no responde/.test(error.message)) {
+        estado.indice -= 1;
+        await parar(estado, error.message);
+        return;
+      }
+      estado.errores += 1;
+      estado.seguidos += 1;
+      anotar(estado, `@${perfil.usuario}: el panel no lo guardó (${error.message})`);
+    }
+  }
+  await guardarEstado(estado);
+  await insignia(estado);
+  const pausa = PAUSA_MIN + Math.random() * (PAUSA_MAX - PAUSA_MIN);
+  await chrome.alarms.create(ALARMA, { delayInMinutes: pausa / 60 });
+}
+
+async function empezar(lote) {
+  const estado = await leerEstado();
+  const { perfiles } = await panel(`/api/extension/cola?lote=${encodeURIComponent(lote)}`);
+  Object.assign(estado, { corriendo: perfiles.length > 0, lote, cola: perfiles, indice: 0, hechos: 0, errores: 0,
+                          seguidos: 0, aviso: null });
+  anotar(estado, perfiles.length ? `Empieza: ${perfiles.length} perfiles en la cola.` : "No hay perfiles por leer en ese lote.");
+  await guardarEstado(estado);
+  await insignia(estado);
+  if (perfiles.length) siguiente();
+  return estado;
+}
+
+chrome.alarms.onAlarm.addListener((alarma) => {
+  if (alarma.name === ALARMA) siguiente();
+});
+
+chrome.runtime.onMessage.addListener((mensaje, remitente, responder) => {
+  if (remitente.id !== chrome.runtime.id || !mensaje) return false;
+  (async () => {
+    if (mensaje.tipo === "estado") return leerEstado();
+    if (mensaje.tipo === "lotes") return panel("/api/extension/lotes");
+    if (mensaje.tipo === "empezar") return empezar(mensaje.lote);
+    if (mensaje.tipo === "parar") {
+      const estado = await leerEstado();
+      anotar(estado, "Parada a mano.");
+      await parar(estado, null);
+      return estado;
+    }
+    return null;
+  })().then((r) => responder({ ok: true, r }), (e) => responder({ ok: false, error: String(e.message || e) }));
+  return true;
+});

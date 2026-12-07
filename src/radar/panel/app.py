@@ -9,11 +9,14 @@ Seguridad, porque el panel enseña datos personales:
   otra web.
 - Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes, las webs encontradas a mano y
   exportar (docs/04).
+- La extensión de Instagram habla con /api/extension/... con su propio token en la cabecera Authorization
+  (no la cookie): un navegador no la manda solo, así que otra web no puede usarla.
 
 Los formularios se leen a mano (application/x-www-form-urlencoded), sin python-multipart: importar
 exclusiones es pegar el CSV en un cuadro de texto.
 """
 
+import json
 import re
 import secrets
 import tempfile
@@ -22,7 +25,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
@@ -34,6 +37,9 @@ from radar.exclusion import TIPOS, anadir, importar_csv
 from radar.panel import datos
 
 CARPETA = Path(__file__).parent
+API_EXTENSION = "/api/extension/"
+MAX_JSON_EXTENSION = 512 * 1024
+CARPETA_EXTENSION = CARPETA.parents[2] / "extension-instagram"
 COOKIE = "radar_panel"
 MAX_FORMULARIO = 2 * 1024 * 1024  # 2 MB: de sobra para pegar un CSV de exclusiones
 GRUPOS = ("A", "B", "C", "descartada")
@@ -82,9 +88,19 @@ async def _formulario(request: Request) -> dict[str, str]:
     return {k: v[-1] for k, v in campos.items()}
 
 
+def numero_es(valor, decimales: int = 0) -> str:
+    """1234.5 → "1.234,5" (sin decimales a cero); "—" si no hay dato."""
+    if valor is None:
+        return "—"
+    from radar.instagram_metricas import _num
+
+    return _num(float(valor), decimales)
+
+
 def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -> FastAPI:
     app = FastAPI(title="Radar", docs_url=None, redoc_url=None, openapi_url=None)
     plantillas = Jinja2Templates(directory=str(CARPETA / "templates"))
+    plantillas.env.filters["num"] = numero_es
     app.mount("/static", StaticFiles(directory=str(CARPETA / "static")), name="static")
     avisos: dict[str, tuple[str, str]] = {}  # id → (tipo, texto): mensajes tras un formulario
 
@@ -103,6 +119,17 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
     async def proteger(request: Request, call_next):
         if _host(request.headers.get("host")) not in hosts:
             return PlainTextResponse("Host no permitido.", status_code=400)
+        if request.url.path.startswith(API_EXTENSION):
+            from radar.instagram_extension import token as token_extension
+
+            cabecera = request.headers.get("authorization", "")
+            if not cabecera.startswith("Bearer ") or not _igual(cabecera[7:].strip(), token_extension()):
+                return JSONResponse({"error": "Token de la extensión no válido: cópialo de la página Extensión"
+                                              " del panel."}, status_code=401)
+            respuesta = await call_next(request)
+            respuesta.headers.setdefault("Cache-Control", "no-store")
+            respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+            return respuesta
         t = request.query_params.get("t")
         if t is not None and _igual(t, token):
             # El token pasa a una cookie y desaparece de la URL (y del historial).
@@ -181,6 +208,51 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
             except ErrorRadar as error:
                 return avisar(volver, str(error), "error")
         return avisar(volver, "Revisión guardada. El grupo ya la tiene en cuenta.")
+
+    # Extensión de Instagram -----------------------------------------------------------------------
+    @app.get("/extension", response_class=HTMLResponse)
+    def ver_extension(request: Request):
+        from radar.instagram_extension import token as token_extension
+
+        with _bd() as con:
+            return pagina(request, "extension.html", token=token_extension(), carpeta=str(CARPETA_EXTENSION),
+                          lotes=datos.lotes(con), panel=str(request.base_url).rstrip("/"), seccion="extension")
+
+    @app.get(API_EXTENSION + "lotes")
+    def extension_lotes():
+        with _bd() as con:
+            return {"lotes": [{"id": f["id"], "nombre": f["nombre"]}
+                              for f in con.execute("SELECT id, nombre FROM lotes ORDER BY creado_en DESC, id DESC")]}
+
+    @app.get(API_EXTENSION + "cola")
+    def extension_cola(lote: int):
+        from radar.instagram_extension import cola
+
+        with _bd() as con:
+            datos.lote_por_id(con, lote)
+            return {"lote": lote, "perfiles": cola(con, lote)}
+
+    @app.post(API_EXTENSION + "instagram")
+    async def extension_guardar(request: Request):
+        longitud = request.headers.get("content-length", "")
+        cuerpo = await request.body()
+        if (longitud.isdigit() and int(longitud) > MAX_JSON_EXTENSION) or len(cuerpo) > MAX_JSON_EXTENSION:
+            return JSONResponse({"error": "Demasiados datos"}, status_code=413)
+        try:
+            leido = json.loads(cuerpo)
+            empresa_id, usuario = int(leido["empresa_id"]), str(leido["usuario"])
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "JSON no válido"}, status_code=400)
+        return await run_in_threadpool(_extension_guardar, empresa_id, usuario, leido)
+
+    def _extension_guardar(empresa_id: int, usuario: str, leido: dict):
+        from radar.instagram_extension import guardar
+
+        try:
+            with _bd() as con:
+                return {"ok": True, "resumen": guardar(con, empresa_id, usuario, leido)}
+        except ErrorRadar as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
 
     # 4. Estudio de redes ------------------------------------------------------------------------
     @app.get("/redes", response_class=HTMLResponse)

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titulo %}Extensión de Instagram{% endblock %}
+{% block contenido %}
+<h1>Extensión de Instagram</h1>
+<p class="sub">Lee automáticamente los perfiles de Instagram de las empresas del lote. Funciona en tu Chrome (o Edge), con tu sesión de Instagram: abre cada perfil de la cola en una
+pestaña, uno cada 30 segundos o más, lee las cifras que carga la página y las manda aquí. Salen en la ficha de
+cada empresa y cuentan en el estudio de redes.</p>
+
+<p class="aviso">Instagram no permite recoger datos de forma automatizada: usarla puede hacer que te pida verificar la
+cuenta o que la bloquee. Si Instagram pide iniciar sesión o verificar algo, la extensión se para y te avisa; no
+intenta esquivarlo. Solo guarda cifras y fechas de la cuenta y de sus publicaciones, nunca sus seguidores ni quién
+comenta. Pendiente de revisar con el abogado (docs/05).</p>
+
+<h2>Instalarla (una vez)</h2>
+<ol>
+  <li>En Chrome, abre <code>chrome://extensions</code> y activa <strong>Modo de desarrollador</strong> (arriba a la derecha).</li>
+  <li>Pulsa <strong>Cargar descomprimida</strong> y elige la carpeta <code>{{ carpeta }}</code>.</li>
+  <li>Abre la extensión (icono del puzle → Radar · Instagram) y pega estos dos datos:</li>
+</ol>
+<dl class="datos">
+  <dt>Panel</dt><dd><code>{{ panel }}</code></dd>
+  <dt>Token</dt><dd><code id="token">{{ token }}</code> <button type="button" class="secundario" onclick="navigator.clipboard.writeText(document.getElementById('token').textContent)">Copiar</button>
+    <div class="pequeno">No cambia al reiniciar el panel. Guárdalo como una contraseña: con él se escribe en Radar.</div></dd>
+</dl>
+<ol start="4">
+  <li>Inicia sesión en instagram.com en ese mismo Chrome.</li>
+  <li>Con el panel abierto (<code>radar panel</code>), elige el lote en la extensión y pulsa <strong>Empezar</strong>.</li>
+</ol>
+
+<h2>Lotes</h2>
+{% if lotes %}<ul>{% for l in lotes %}<li><a href="/lotes/{{ l.id }}/redes">{{ l.nombre }}</a> <span class="pequeno">(cola del estudio de redes)</span></li>{% endfor %}</ul>
+{% else %}<p class="apagado">Aún no hay lotes.</p>{% endif %}
+<p class="pequeno">La extensión recorre las empresas del lote con su Instagram conocido (lo enlaza su web o se anotó),
+sin lectura reciente (60 días) ni revisión a mano reciente.</p>
+{% endblock %}

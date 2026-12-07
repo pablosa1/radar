@@ -47,6 +47,8 @@ Empresas sin web (el CSV sale de Google Maps: sin web en su ficha = señal `SIN_
 
 Estudio de redes (docs/02): `.\.venv\Scripts\python.exe -m radar redes --lote <lote>` lista las empresas por revisar con el enlace a sus perfiles (o una búsqueda que abres tú); se rellena en el panel, en "Estudio de redes". Radar no visita las redes ni busca en Google.
 
+Extensión de Instagram (docs/02; pendiente del abogado, docs/05): lee sola las cuentas de Instagram del lote y sus métricas salen en la ficha de cada empresa. En Chrome o Edge, `chrome://extensions` (o `edge://extensions`) → Modo de desarrollador → Cargar descomprimida → carpeta `extension-instagram`. En la ventana de la extensión pega el panel y el token de la página "Extensión" del panel, inicia sesión en instagram.com, elige el lote y pulsa Empezar (con `radar panel` abierto). Va a un perfil cada 30–40 segundos y se para si Instagram pide iniciar sesión o verificar la cuenta.
+
 Las claves de los verificadores, de LibreBOR (`LIBREBOR_ACCESS_ID` y `LIBREBOR_ACCESS_KEY`) y de Hunter van en `.env` (copia `.env.example`). `.env`, `datos/` y `exportaciones/` no se suben a git.
 
 Buscar a quien decide fuera de la web (docs/03, apartado 1b):
@@ -82,6 +84,7 @@ Plan B (`alternativa_generico: true` en la ficha): `radar verificar` comprueba t
 - [ ] Plan B en Smartlead: crear la campaña aparte para `smartlead_generico.csv`, con un texto para un buzón compartido ("¿podéis hacérselo llegar a…?").
 - [ ] URL de contacto de Crece para el identificador de RadarBot (ahora es un email; docs/05 pide una URL).
 - [x] Estudio de redes (docs/02, hecho el 2026-12-06): `radar redes` y el panel ("Estudio de redes"), señales nuevas y ficha de Mafix cambiada.
+- [x] Extensión de Instagram (docs/02, hecha el 2026-12-07): lee sola las cuentas de Instagram del lote, con métricas en la ficha del panel. Probada con unos pocos perfiles reales el 2026-12-07; falta revisarla con el abogado.
 - [x] Buscar la web de las empresas sin web en Google Maps (docs/01 paso 1b, hecho el 2026-12-07): `radar buscar-web`, panel "Buscar webs" y señal `SIN_WEB_MAPS`. Con SerpApi desde el mismo día (de pago). Falta la primera búsqueda real sobre un lote (la lanza el usuario).
 - [ ] Con el abogado: usar SerpApi, que obtiene los resultados de Google (docs/05, "Buscadores").
 - [ ] Respuesta al instante a los interesados (idea, docs/06 punto 14): decidir si Radar puede provocar envíos (hoy no envía nada), qué se contesta solo y revisarlo con el abogado.
