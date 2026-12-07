@@ -36,6 +36,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from radar.db import ahora
+from radar.direcciones import direcciones_de
 from radar.estudio_redes import cargar_revisiones, sin_instagram_revisado
 from radar.exclusion import email_excluido, empresas_excluidas
 from radar.ficha import PREFIJO_REVISION
@@ -81,6 +82,7 @@ class Empresa:
     personas: dict[int, dict] = field(default_factory=dict)
     emails: list[EmailEmpresa] = field(default_factory=list)
     redes: dict = field(default_factory=dict)  # estudio de redes: red → última RevisionRed
+    direccion: dict | None = None  # dirección de su web (src/radar/direcciones.py)
 
 
 @dataclass
@@ -145,6 +147,8 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
         empresas[f["empresa_id"]].emails.append(EmailEmpresa(
             f["id"], f["email"], f["tipo"], f["origen"], f["estado_verificacion"], f["persona_id"],
             email_excluido(con, f["email"]), f["fuente"]))
+    for empresa_id, direccion in direcciones_de(con, ids).items():
+        empresas[empresa_id].direccion = direccion
     for empresa_id, redes in cargar_revisiones(con, ids).items():
         e = empresas[empresa_id]
         e.redes = redes
@@ -293,8 +297,16 @@ def _empleados_fuera(empresa: Empresa, ficha: dict) -> str | None:
 
 
 def provincia_empresa(empresa: Empresa) -> str | None:
+    """La del CSV (provincia, código postal o municipio); si no la trae, la de la dirección de su web y, si
+    tampoco, la del municipio más cercano a las coordenadas de la lista."""
+    from radar import geo
+
     f = empresa.fila
-    return provincia_de(f.get("provincia"), f.get("codigo_postal"), f.get("municipio"))
+    provincia = (provincia_de(f.get("provincia"), f.get("codigo_postal"), f.get("municipio"))
+                 or (empresa.direccion or {}).get("provincia"))
+    if provincia is None and (c := geo.coordenadas_csv(f)):
+        provincia = geo.provincia_por_coordenadas(*c)
+    return provincia
 
 
 def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
@@ -363,7 +375,7 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
         if len(posibles) > 1:
             detalle_servicio += f" (también {', '.join(sv['nombre'] for sv in posibles if sv is not servicio)})"
         if provincia is None and any(sv["provincias"] for sv in posibles):
-            detalle_servicio += " · zona sin confirmar (el CSV no trae provincia ni código postal reconocible)"
+            detalle_servicio += " · zona sin confirmar (ni el CSV ni su web dan una provincia o un código postal reconocible)"
     resultado = Puntuacion(empresa, "C", "", PUNTOS_CLAVE * len(claves) + puntos_encaje,
                            [s.id for s in claves], [(s.id, p) for s, p in encaje], principal,
                            servicio=servicio["nombre"] if servicio else "",

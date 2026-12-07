@@ -7,8 +7,9 @@ Seguridad, porque el panel enseña datos personales:
   HttpOnly y SameSite=Strict y quita el token de la barra de direcciones.
 - Los formularios (POST) se rechazan si vienen de otro origen; la cookie Strict tampoco viaja desde
   otra web.
-- Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes, las webs encontradas a mano y
-  exportar (docs/04).
+- Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes, las webs encontradas a mano,
+  exportar y el enriquecimiento de un lote (todo el pipeline; lo que gasta créditos, solo con su tope y la casilla
+  de confirmación) (docs/04).
 - La extensión de Instagram habla con /api/extension/... con su propio token en la cabecera Authorization
   (no la cookie): un navegador no la manda solo, así que otra web no puede usarla.
 
@@ -30,10 +31,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from radar.config import cargar_ficha, ruta_bd
+from radar import enriquecimiento
+from radar.config import cargar_ficha, contacto, ruta_bd
 from radar.db import conectar
 from radar.errores import ErrorRadar
 from radar.exclusion import TIPOS, anadir, importar_csv
+from radar.verificadores import VERIFICADORES
 from radar.panel import datos
 
 CARPETA = Path(__file__).parent
@@ -174,13 +177,14 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
     # 2. Empresas del lote ------------------------------------------------------------------------
     @app.get("/lotes/{lote_id}", response_class=HTMLResponse)
     def ver_lote(request: Request, lote_id: int, grupo: str = "", senal: str = "", email: str = "",
-                 municipio: str = "", servicio: str = ""):
+                 municipio: str = "", servicio: str = "", provincia: str = "", zona: str = ""):
         with _bd() as con:
             tabla = datos.tabla_lote(con, lote_id, grupo=grupo, senal=senal, email=email, municipio=municipio,
-                                     servicio=servicio)
+                                     servicio=servicio, provincia=provincia, zona=zona)
         return pagina(request, "lote.html", t=tabla, seccion="lotes", grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
+                      mapa=datos.datos_mapa(tabla),
                       filtro={"grupo": grupo, "senal": senal, "email": email, "municipio": municipio,
-                              "servicio": servicio})
+                              "servicio": servicio, "provincia": provincia, "zona": zona if tabla.zona else ""})
 
     # 3. Ficha de empresa -------------------------------------------------------------------------
     @app.get("/empresas/{empresa_id}", response_class=HTMLResponse)
@@ -466,5 +470,73 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
             raise ErrorRadar("No existe ese archivo")
         return FileResponse(ruta, media_type="text/csv", filename=archivo)
 
-    return app
+    # 7. Enriquecimiento de un lote -----------------------------------------------------------------
+    @app.get("/lotes/{lote_id}/enriquecer", response_class=HTMLResponse)
+    def ver_enriquecer(request: Request, lote_id: int):
+        from radar.perfil import empresas_pendientes
 
+        with _bd() as con:
+            lote = dict(datos.lote_por_id(con, lote_id))
+            filas = enriquecimiento.instantanea(con, lote_id)
+            pendientes = empresas_pendientes(con, lote_id)
+        trabajo = enriquecimiento.trabajo_de(lote_id)
+        otro = enriquecimiento.en_curso()
+        return pagina(request, "enriquecer.html", seccion="lotes", lote=lote, filas=list(filas.values()),
+                      campos=enriquecimiento.CAMPOS, pasos=enriquecimiento.PASOS, hay_contacto=bool(contacto()),
+                      perfil_pendientes=len(pendientes.empresas), perfil_recientes=pendientes.recientes,
+                      con_web=pendientes.con_web, trabajo=trabajo, verificadores=VERIFICADORES,
+                      otro=otro if otro is not None and otro.lote_id != lote_id else None,
+                      ficha=cargar_ficha(lote["cliente"]) is not None)
+
+    @app.post("/lotes/{lote_id}/enriquecer")
+    async def empezar_enriquecer(request: Request, lote_id: int):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_empezar_enriquecer, lote_id, campos)
+
+    def _empezar_enriquecer(lote_id: int, campos: dict[str, str]):
+        destino = f"/lotes/{lote_id}/enriquecer"
+        with _bd() as con:
+            datos.lote_por_id(con, lote_id)  # 404 si no existe
+        limite = campos.get("limite", "").strip()
+        if limite and (not limite.isdigit() or int(limite) < 1):
+            return avisar(destino, "El número de empresas tiene que ser un entero mayor que 0.", "error")
+        topes = {}
+        for servicio in enriquecimiento.SERVICIOS_DE_PAGO:
+            texto = campos.get(f"tope_{servicio}", "").strip().replace(",", ".") or "0"
+            try:
+                topes[servicio] = float(texto)
+            except ValueError:
+                topes[servicio] = -1
+            if not 0 <= topes[servicio] < 1_000_000:
+                return avisar(destino, "Cada tope de créditos tiene que ser un número de 0 en adelante.", "error")
+        if any(topes.values()) and campos.get("gastar") != "1":
+            return avisar(destino, "Has puesto topes de créditos: marca la casilla que confirma que se gastan créditos"
+                          " reales (como mucho esos topes).", "error")
+        try:
+            enriquecimiento.empezar(lote_id, con_red=campos.get("red") == "1", limite=int(limite) if limite else None,
+                                    topes=topes, verificador=campos.get("verificador", "reoon"),
+                                    borme=campos.get("borme") == "1")
+        except ErrorRadar as error:
+            return avisar(destino, str(error), "error")
+        return RedirectResponse(destino, status_code=303)
+
+    @app.get("/lotes/{lote_id}/enriquecer/estado")
+    def estado_enriquecer(lote_id: int, avisos: int = 0, cambios: int = 0):
+        trabajo = enriquecimiento.trabajo_de(lote_id)
+        if trabajo is None:
+            return JSONResponse({"estado": "ninguno"})
+        return JSONResponse(trabajo.estado_desde(max(avisos, 0), max(cambios, 0)),
+                            headers={"Cache-Control": "no-store"})
+
+    @app.post("/lotes/{lote_id}/enriquecer/parar")
+    async def parar_enriquecer(request: Request, lote_id: int):
+        await _formulario(request)
+        trabajo = enriquecimiento.trabajo_de(lote_id)
+        if trabajo is None or trabajo.estado != "en_curso":
+            return avisar(f"/lotes/{lote_id}/enriquecer", "No hay ningún enriquecimiento en marcha en este lote.",
+                          "error")
+        trabajo.parar.set()
+        return avisar(f"/lotes/{lote_id}/enriquecer", "Se para al terminar el paso que está en marcha (una fase"
+                      " a medias dejaría datos a medias).")
+
+    return app

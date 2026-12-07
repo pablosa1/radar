@@ -83,12 +83,16 @@ def avance_lote(con: sqlite3.Connection, lote_id: int) -> dict:
         ).fetchall()
     )
     exportados = contar("SELECT COUNT(*) FROM exportaciones WHERE lote_id = ?")
+    direcciones = contar(
+        "SELECT COUNT(*) FROM direcciones d JOIN lote_empresas le ON le.empresa_id = d.empresa_id WHERE le.lote_id = ?"
+    )
     return {
         "total": total, "sin_web": sin_web, "con_web": con_web, "excluidas": len(excluidas),
         "a_procesar": a_procesar, "perfil_hecho": perfil_hecho, "por_estado": por_estado,
         "desglose_perfil": desglose_perfil, "con_senales": con_senales, "personas": personas, "emails": emails,
         "verificados": verificados, "creditos": creditos, "grupos": grupos, "exportados": exportados,
         "creditos_por_servicio": creditos_por_servicio, "personas_por_fuente": personas_por_fuente,
+        "direcciones": direcciones,
     }
 
 
@@ -136,6 +140,7 @@ def resumen_lote(con: sqlite3.Connection, nombre: str) -> list[str]:
         f"Perfil:      {perfil_hecho} / {a_procesar}" + (f"  ({desglose_perfil})" if desglose_perfil else ""),
         f"Señales:     {con_senales} empresas con señales",
         f"Decisores:   {personas} personas" + (f"  ({_por_fuente(a['personas_por_fuente'])})" if personas else ""),
+        f"Direcciones: {a['direcciones']} empresas con dirección de su web",
         f"Emails:      {emails} ({verificados} verificados)",
         f"Créditos:    {creditos:g}" + (f"  ({' · '.join(f'{s} {n:g}' for s, n in a['creditos_por_servicio'].items())})"
                                         if creditos else ""),

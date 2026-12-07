@@ -1,0 +1,49 @@
+# Otros nombres de municipios, sobre todo en castellano, con el nombre oficial del INE que usa
+# municipios.csv (que solo trae uno: "Alacant", "Elx", "València"). Una web o un CSV pueden traer
+# cualquiera de los dos. Ampliable: nombre que llega → nombre oficial, tal como está en municipios.csv.
+Alicante: Alacant
+Elche: Elx
+Alcoy: Alcoi
+Calpe: Calp
+Crevillente: Crevillent
+Muchamiel: Mutxamel
+San Juan de Alicante: Sant Joan d'Alacant
+San Vicente del Raspeig: Sant Vicent del Raspeig
+Villajoyosa: la Vila Joiosa
+Jávea: Xàbia
+Denia: Dénia
+Alfaz del Pi: l'Alfàs del Pi
+Valencia: València
+Sagunto: Sagunt
+Torrente: Torrent
+Játiva: Xàtiva
+Onteniente: Ontinyent
+Liria: Llíria
+Alboraya: Alboraia
+Puzol: Puçol
+Algemesí: Algemesí
+Chirivella: Xirivella
+Alacuás: Alaquàs
+Ribarroja del Turia: Riba-roja de Túria
+Castellón de la Plana: Castelló de la Plana
+Castellón: Castelló de la Plana
+Villarreal: Vila-real
+Burriana: Borriana
+Vall de Uxó: la Vall d'Uixó
+Vinaroz: Vinaròs
+Benicasim: Benicàssim
+Palma de Mallorca: Palma
+Ibiza: Eivissa
+Mahón: Maó
+San Antonio Abad: Sant Antoni de Portmany
+San Sebastián: Donostia
+Vitoria: Vitoria-Gasteiz
+Rentería: Errenteria
+Fuenterrabía: Hondarribia
+Guecho: Getxo
+Gerona: Girona
+Lérida: Lleida
+La Coruña: A Coruña
+Orense: Ourense
+Sangenjo: Sanxenxo
+Hospitalet de Llobregat: L'Hospitalet de Llobregat
