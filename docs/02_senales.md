@@ -18,6 +18,7 @@ Sellbird recoge 29 señales. Radar implementa las que se pueden sacar **de la pr
 | id | Qué indica | Cómo se detecta | Valor |
 | --- | --- | --- | --- |
 | `NO_WEBSITE` | No tiene web utilizable | Estado del perfil: `sin_web`, `no_encontrada`, `caida`, `aparcada` | sí/no |
+| `SIN_WEB_MAPS` | Sin web en Google Maps | La fila del CSV (sacado de Google Maps) no trae web, o trae una red social o un directorio. Sigue siendo cierta aunque después se le encuentre la web (docs/01, paso 1b): su ficha de Maps no lleva a nadie a esa web | sí/no |
 | `SITE_PAGE_COUNT` | Tamaño de la web | Número de URLs en el sitemap. Si es un índice, se leen sus sub-sitemaps (primero el del blog o las entradas) hasta contar 300 páginas o leer 3 sub-sitemaps. El perfil los descarga; la señal solo cuenta | número exacto si hay menos de 300 y se leyó todo; `300+`; o `al menos N` si se acabó el tope |
 | `TECH_STACK` | Herramientas que usa | Huellas en HTML, cabeceras y scripts: CMS (WordPress, Wix, Shopify, Squarespace, Webflow, PrestaShop, Joomla), analítica (GA4, GTM, Hotjar), marketing (HubSpot, Mailchimp, Klaviyo), reservas (TheFork, CoverManager, OpenTable, Booksy, Treatwell, Calendly), pedidos (Glovo, Just Eat, Uber Eats), chat (WhatsApp, Tidio) | lista |
 | `NO_SCHEMA_MARKUP` | SEO técnico descuidado | Ningún `<script type="application/ld+json">` ni microdatos en la portada | sí/no |

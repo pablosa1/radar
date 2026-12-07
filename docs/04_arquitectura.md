@@ -141,13 +141,16 @@ redes_revisadas(id, empresa_id, red,                -- instagram | facebook | ti
                 videos_90d, seguidores, calidad,    -- buena | mejorable | pobre
                 nota, autor, revisada_en)           -- estudio de redes a mano (docs/02); cuenta la última de cada red
 
+webs_buscadas(id, empresa_id, dominio, resultado,   -- encontrada | por_confirmar | no_coincide | no_existe | ...
+              confianza, detalle, metodo, buscada_en)  -- metodo: nombre (radar buscar-web) o manual (panel)
+
 exportaciones(id, lote_id, archivo, email_id, exportada_en,
               persona_id)                            -- a quién iba (también con el genérico del plan B)
 
 ejecuciones(id, fase, lote_id, inicio, fin, procesadas, errores, resumen_json)
 ```
 
-Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`.
+Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_buscar_web.sql`, `empresas.sin_web_origen` (por qué la fila no traía web: señal `SIN_WEB_MAPS`), `empresas.web_encontrada` y la tabla `webs_buscadas`.
 
 ## Ficha del cliente
 
@@ -198,6 +201,7 @@ radar iniciar                               # crea datos/radar.db y aplica migra
 radar importar empresas.csv --cliente mafix --lote murcia-clinicas-01
 radar exclusiones importar exclusiones.csv  # columnas: tipo, valor, motivo
 radar exclusiones anadir dominio ejemplo.es --motivo "pidió baja"
+radar buscar-web --lote murcia-clinicas-01                # web de las empresas sin web, por su nombre (gratis)
 radar perfil --lote murcia-clinicas-01
 radar senales --lote murcia-clinicas-01
 radar decisores --lote murcia-clinicas-01
@@ -224,7 +228,7 @@ Todas las fases admiten `--limite N` (procesar solo N empresas) y `--forzar` (ig
 ## Panel local
 
 - Solo escucha en `127.0.0.1`, con un token aleatorio en la URL, como Sellbird.
-- Solo lectura, salvo exclusiones, revisiones manuales y el estudio de redes.
+- Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes y las webs encontradas a mano.
 
 Pantallas:
 
@@ -232,9 +236,10 @@ Pantallas:
 2. **Empresas del lote**: tabla con filtros por grupo, señal, estado del email y municipio. Columnas: nombre, dominio, grupo, señales clave (etiquetas), persona, email y estado.
 3. **Ficha de empresa**: todas las señales con su evidencia y un enlace a la URL de origen, personas, emails, historial, formulario de revisión manual (anuncios activos, apertura reciente) y enlace a su estudio de redes.
 4. **Estudio de redes**: la cola de cada lote (primero las pendientes y caducadas, por grupo y encaje), con el enlace a cada perfil (el anotado, el que enlaza su web o una búsqueda ya preparada que abre la persona) y un formulario corto por red (perfil, última publicación, publicaciones y reels en 90 días, seguidores, calidad y nota). Al guardar pasa a la siguiente; si hay un error, vuelve con lo escrito.
-5. **Exclusiones**: buscar, añadir e importar.
-6. **Créditos**: gasto por verificador y por lote.
-7. **Exportar**: botón por lote que genera los CSV (tres, y el del plan B si la ficha lo activa).
+5. **Buscar webs** (en cada lote): las empresas que llegaron sin web, con las webs por confirmar (botón "Es su web"), un campo para pegar la web y la búsqueda ya preparada que abre la persona.
+6. **Exclusiones**: buscar, añadir e importar.
+7. **Créditos**: gasto por verificador y por lote.
+8. **Exportar**: botón por lote que genera los CSV (tres, y el del plan B si la ficha lo activa).
 
 Diseño: sobrio, en blanco, negro y grises, en la línea de la web de Crece. Tablas legibles, sin adornos.
 

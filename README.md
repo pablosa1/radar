@@ -43,6 +43,8 @@ Se ejecuta siempre con `.\.venv\Scripts\python.exe -m radar <comando>`. El lanza
 
 Panel: `.\.venv\Scripts\python.exe -m radar panel` abre el navegador en 127.0.0.1 con un token nuevo (Ctrl+C para cerrarlo).
 
+Empresas sin web (el CSV sale de Google Maps: sin web en su ficha = señal `SIN_WEB_MAPS`): `.\.venv\Scripts\python.exe -m radar buscar-web --lote <lote>` prueba dominios formados con su nombre y asigna la web donde sale su teléfono; las demás se confirman o se pegan a mano en el panel ("Buscar webs"). Después, `radar perfil`.
+
 Estudio de redes (docs/02): `.\.venv\Scripts\python.exe -m radar redes --lote <lote>` lista las empresas por revisar con el enlace a sus perfiles (o una búsqueda que abres tú); se rellena en el panel, en "Estudio de redes". Radar no visita las redes ni busca en Google.
 
 Las claves de los verificadores, de LibreBOR (`LIBREBOR_ACCESS_ID` y `LIBREBOR_ACCESS_KEY`) y de Hunter van en `.env` (copia `.env.example`). `.env`, `datos/` y `exportaciones/` no se suben a git.
@@ -80,6 +82,7 @@ Plan B (`alternativa_generico: true` en la ficha): `radar verificar` comprueba t
 - [ ] Plan B en Smartlead: crear la campaña aparte para `smartlead_generico.csv`, con un texto para un buzón compartido ("¿podéis hacérselo llegar a…?").
 - [ ] URL de contacto de Crece para el identificador de RadarBot (ahora es un email; docs/05 pide una URL).
 - [x] Estudio de redes (docs/02, hecho el 2026-12-06): `radar redes` y el panel ("Estudio de redes"), señales nuevas y ficha de Mafix cambiada.
+- [x] Buscar la web de las empresas sin web en Google Maps (docs/01 paso 1b, hecho el 2026-12-07): `radar buscar-web`, panel "Buscar webs" y señal `SIN_WEB_MAPS`. Falta la primera búsqueda real sobre un lote.
 - [ ] Respuesta al instante a los interesados (idea, docs/06 punto 14): decidir si Radar puede provocar envíos (hoy no envía nada), qué se contesta solo y revisarlo con el abogado.
 - [ ] Calendario de llamadas compartido con el cliente (idea, docs/06 punto 13): elegir cómo compartirlo (calendario por API, suscripción `.ics` o página propia).
 - [ ] Primer estudio de redes real sobre un lote: revisar unas 20 empresas, comprobar que los umbrales (90 días, 6 publicaciones) separan bien y que la columna `redes` sirve para el primer email.

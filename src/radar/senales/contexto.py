@@ -81,6 +81,8 @@ class Contexto:
     cliente: str | None = None
     hoy: date = field(default_factory=date.today)
     memo: dict = field(default_factory=dict)  # resultados compartidos entre señales (p. ej. tecnologías)
+    sin_web_origen: str | None = None  # por qué el CSV (Google Maps) no traía web; None si la traía
+    web_encontrada: str | None = None  # nombre o manual, si se encontró después (radar buscar-web)
 
     # --- disponibilidad -------------------------------------------------------------
 
@@ -173,9 +175,10 @@ class Contexto:
 def cargar_contexto(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: int, *,
                     ficha: dict | None = None, cliente: str | None = None, hoy: date | None = None) -> Contexto:
     empresa = con.execute(
-        "SELECT dominio, estado_perfil, perfil_detalle FROM empresas WHERE id = ?", (empresa_id,)
-    ).fetchone()
+        "SELECT dominio, estado_perfil, perfil_detalle, sin_web_origen, web_encontrada FROM empresas WHERE id = ?",
+        (empresa_id,)).fetchone()
     ctx = Contexto(empresa["dominio"], empresa["estado_perfil"], empresa["perfil_detalle"],
+                   sin_web_origen=empresa["sin_web_origen"], web_encontrada=empresa["web_encontrada"],
                    ficha=ficha, cliente=cliente, hoy=hoy or date.today())
     filas = con.execute(
         "SELECT id, tipo, url, estado_http, ruta_cache, cabeceras_json FROM paginas"

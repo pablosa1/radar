@@ -29,6 +29,11 @@ Cada fase se puede ejecutar por separado, repetir sin duplicar datos y reanudar 
 CSV de empresas
   │
   1. IMPORTAR      normaliza dominios, quita duplicados, crea el lote
+  │                fila sin web = sin web en Google Maps (señal SIN_WEB_MAPS)
+  │
+  1b. BUSCAR WEB   dominios formados con el nombre; se asigna si su teléfono    (gratis)
+  │                está en la portada; si no, se confirma o se pega a mano en
+  │                el panel (la búsqueda la abre una persona, nunca Radar)
   │
   2. EXCLUIR       cruza con la lista de exclusión central (dominio y email)
   │
@@ -68,8 +73,18 @@ CSV de empresas
 - Si el CSV trae quién decide (`decisor`, `persona_contacto`, `propietario`, `gerente`…, y su `cargo`), ese nombre se guarda aparte como candidato y `radar decisores` lo junta con lo que encuentre en la web. Ver [03_decisores_y_emails.md](03_decisores_y_emails.md), apartado 1b.
 - Normalización: quitar `http(s)://`, `www.`, rutas y parámetros. `https://www.bar-ejemplo.es/carta?x=1` → `bar-ejemplo.es`.
 - Duplicados: mismo dominio en el mismo lote = una empresa. Mismo dominio ya analizado en otro lote = se reutiliza su perfil si es reciente (caché, por defecto 90 días).
-- Filas sin web o con web inválida: se guardan con estado `sin_web` y aparecen en el CSV de descartes.
+- Filas sin web o con web inválida: se guardan con estado `sin_web` y el motivo (`sin_web_origen`). El CSV sale de Google Maps: una fila sin web es un negocio que no tiene web en su ficha de Maps, y eso es la señal `SIN_WEB_MAPS`. Si no se le encuentra la web (paso 1b), aparece en el CSV de descartes.
 - Cada importación crea un **lote** con nombre, cliente, fecha y archivo de origen.
+
+### 1b. Buscar la web
+
+Para las filas sin web, con nombre y no excluidas (`radar buscar-web --lote <lote>`; también es el primer paso de `radar todo`):
+
+- Con el nombre se forman hasta 6 dominios probables, sin la forma jurídica: "Clínica Dental Sonrisa S.L." → `clinicadentalsonrisa.es`, `clinicadentalsonrisa.com`, `clinica-dental-sonrisa.es`… (también sin "de", "la", "y"…).
+- De cada uno: si existe (DNS), robots.txt y, si lo permite, la portada, con el mismo cliente y ritmo del perfil. Nunca redes sociales, directorios ni dominios excluidos o que ya son de otra empresa.
+- Solo vale si la web es de ese negocio: con su **teléfono** del CSV en la portada se asigna sola (confianza alta). Con su **nombre y su municipio** queda **por confirmar** en el panel (confianza media). Si no, no se asigna.
+- El resto, a mano en el panel ("Buscar webs" en cada lote): la búsqueda ya preparada la abre una persona en su navegador y pega la web. Radar no busca en Google ni en ningún buscador.
+- Al asignar una web, la empresa queda pendiente de perfil y sigue el pipeline (`radar perfil`…). Cada dominio probado se guarda en `webs_buscadas` con su resultado. Sin `--forzar` no se repite la búsqueda.
 
 ### 2. Excluir
 

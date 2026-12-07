@@ -70,6 +70,18 @@ def no_website(ctx: Contexto) -> Observacion:
     return Observacion(False, f"perfil: {ctx.estado_perfil}", url, confianza)
 
 
+@senal("SIN_WEB_MAPS", "Sin web en Google Maps",
+       "El CSV (sacado de Google Maps) no trae web: su ficha de Maps no enlaza ninguna web propia.")
+def sin_web_maps(ctx: Contexto) -> Observacion:
+    if ctx.sin_web_origen is None:
+        return Observacion(False, "el CSV trae su web", None, "alta")
+    evidencia = f"el CSV no trae web ({ctx.sin_web_origen})"
+    if ctx.dominio and ctx.web_encontrada:
+        como = "por su nombre" if ctx.web_encontrada == "nombre" else "a mano"
+        evidencia += f"; su web, encontrada después {como}: {ctx.dominio}"
+    return Observacion(True, evidencia, f"https://{ctx.dominio}/" if ctx.dominio else None, "alta")
+
+
 @senal("WEB_JS", "Web pintada con JavaScript",
        "La portada casi no tiene texto en el HTML: las demás señales ven menos de lo que hay.")
 def web_pintada_con_js(ctx: Contexto) -> Observacion:

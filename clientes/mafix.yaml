@@ -62,6 +62,7 @@ senales_apoyo:            # se muestran y se exportan
   - SIN_INSTAGRAM
   - NO_ONLINE_BOOKING
   - INCUMBENT_AGENCY
+  - SIN_WEB_MAPS          # su ficha de Google Maps no enlaza web: pierde a quien le busca
 
 # Encaje: decide entre B y C y ordena dentro de cada grupo.
 pesos:
@@ -76,6 +77,7 @@ pesos:
   OPEN_ROLES: 1           # está contratando: crece
   WHATSAPP_CONTACTO: 1    # trato directo: encaja con el embudo de WhatsApp de captación
   NO_ONLINE_BOOKING: 1    # los anuncios pueden llevar reservas o citas
+  SIN_WEB_MAPS: 1         # sin web en Google Maps (solo cuenta si después se le encontró la web)
   INCUMBENT_AGENCY: -1    # ya tiene agencia: puede estar contento (no interesa) o no (su mejor cliente)
 umbral_b: 3
 

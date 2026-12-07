@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %}Buscar webs · {{ c.lote.nombre }}{% endblock %}
+{% block contenido %}
+<p class="pequeno"><a href="/lotes/{{ c.lote.id }}">← {{ c.lote.nombre }}</a></p>
+<h1>Buscar webs · {{ c.lote.nombre }}</h1>
+<p class="sub">Empresas que llegaron sin web en el CSV: en su ficha de Google Maps no hay web (señal «Sin web en Google
+Maps»). <code>radar buscar-web</code> prueba dominios formados con su nombre y asigna solo la web donde aparece su
+teléfono; si solo coinciden nombre y municipio, la deja aquí para que la confirmes. Para el resto, abre la búsqueda en
+tu navegador y pega la web: Radar no busca en Google.</p>
+<p><strong>{{ c.cuenta.propuestas }}</strong> por confirmar · <strong>{{ c.cuenta.sin_web }}</strong> sin web ·
+<strong>{{ c.cuenta.encontradas }}</strong> con web encontrada</p>
+<table>
+<thead><tr><th>Empresa</th><th>Por qué no traía web</th><th>Web</th></tr></thead>
+<tbody>
+{% for x in c.elementos %}
+<tr class="{{ 'apagado' if x.dominio }}">
+  <td><strong>{{ x.nombre or 'Sin nombre' }}</strong>
+    <div class="pequeno">{% if x.municipio %}{{ x.municipio }}{% endif %}{% if x.telefono %} · {{ x.telefono }}{% endif %}</div></td>
+  <td>{{ x.motivo or 'sin web' }}</td>
+  <td>{% if x.dominio %}{{ x.dominio }} <span class="pequeno">(encontrada {{ 'por su nombre' if x.web_encontrada == 'nombre' else 'a mano' }})</span>
+    {% else %}
+    {% for p in x.propuestas %}
+    <form method="post" action="/lotes/{{ c.lote.id }}/webs/{{ x.empresa_id }}" class="fila-formulario">
+      <input type="hidden" name="web" value="{{ p.dominio }}">
+      <div><a href="https://{{ p.dominio }}/" target="_blank" rel="noopener noreferrer">{{ p.dominio }}</a>
+        <div class="evidencia">{{ p.detalle }}</div></div>
+      <div><button type="submit">Es su web</button></div>
+    </form>
+    {% endfor %}
+    <form method="post" action="/lotes/{{ c.lote.id }}/webs/{{ x.empresa_id }}" class="fila-formulario">
+      <div><label for="web{{ x.empresa_id }}">Web</label><input type="text" id="web{{ x.empresa_id }}" name="web" placeholder="ejemplo.es"></div>
+      <div><button type="submit">Guardar</button></div>
+    </form>
+    {% if x.nombre %}<a class="pequeno" href="{{ x.busqueda }}" target="_blank" rel="noopener noreferrer">Buscar en el navegador</a>{% endif %}
+    {% if x.buscada and not x.propuestas %}<span class="pequeno"> · no la encontró por el nombre</span>{% endif %}
+    {% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="3" class="apagado">Todas las empresas del lote llegaron con web.</td></tr>{% endfor %}
+</tbody>
+</table>
+{% endblock %}

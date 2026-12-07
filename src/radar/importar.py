@@ -9,7 +9,8 @@
   candidatos (fuente csv) y `radar decisores` lo junta con lo que encuentre en la web. No se guarda
   en extra_json ni en la fila original. Si no lo parece, se guarda tal cual como cualquier otra columna.
 - Mismo dominio dos veces en el archivo = una empresa. Dominio ya conocido de otro lote = se reutiliza.
-- Filas sin web, con web inválida o con una red social como web: estado `sin_web`.
+- Filas sin web, con web inválida o con una red social como web: estado `sin_web`, con el motivo en
+  sin_web_origen (señal SIN_WEB_MAPS). `radar buscar-web` intenta encontrar su web por el nombre.
 - Importar dos veces el mismo archivo en el mismo lote no duplica nada.
 """
 
@@ -140,7 +141,7 @@ def importar_csv(con: sqlite3.Connection, ruta: Path, cliente: str, nombre_lote:
                 dominio = None
 
             if dominio is None:
-                if _guardar_sin_web(con, lote_id, datos, extra, fila_json):
+                if _guardar_sin_web(con, lote_id, datos, extra, fila_json, motivo):
                     resumen.sin_web += 1
                     resumen.motivos_sin_web[motivo] = resumen.motivos_sin_web.get(motivo, 0) + 1
                 else:
@@ -197,22 +198,25 @@ def _guardar_empresa(con, dominio, datos, extra) -> tuple[int, bool]:
     return fila["id"], False
 
 
-def _guardar_sin_web(con, lote_id, datos, extra, fila_json) -> bool:
+def _guardar_sin_web(con, lote_id, datos, extra, fila_json, motivo) -> bool:
     """Las filas sin web no tienen dominio con que identificarlas: se reconocen por la fila original.
 
-    Devuelve False si esa misma fila ya estaba en el lote (reimportación o fila repetida).
+    Devuelve False si esa misma fila ya estaba en el lote (reimportación o fila repetida), también si
+    después se le encontró la web (radar buscar-web). `motivo` queda en sin_web_origen: es la señal
+    SIN_WEB_MAPS (el CSV sale de Google Maps).
     """
     ya = con.execute(
         "SELECT 1 FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
-        " WHERE le.lote_id = ? AND e.dominio IS NULL AND le.fila_original_json = ?",
+        " WHERE le.lote_id = ? AND e.sin_web_origen IS NOT NULL AND le.fila_original_json = ?",
         (lote_id, fila_json),
     ).fetchone()
     if ya:
         return False
     cursor = con.execute(
         "INSERT INTO empresas (dominio, nombre, municipio, sector, telefono, fuente, provincia, codigo_postal,"
-        " empleados, extra_json, estado_perfil, creado_en) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sin_web', ?)",
-        (*_campos(datos), _json_o_nulo(extra), ahora()),
+        " empleados, extra_json, estado_perfil, sin_web_origen, creado_en)"
+        " VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sin_web', ?, ?)",
+        (*_campos(datos), _json_o_nulo(extra), motivo, ahora()),
     )
     con.execute(
         "INSERT INTO lote_empresas (lote_id, empresa_id, fila_original_json) VALUES (?, ?, ?)",

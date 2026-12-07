@@ -7,7 +7,8 @@ Seguridad, porque el panel enseña datos personales:
   HttpOnly y SameSite=Strict y quita el token de la barra de direcciones.
 - Los formularios (POST) se rechazan si vienen de otro origen; la cookie Strict tampoco viaja desde
   otra web.
-- Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes y exportar (docs/04).
+- Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes, las webs encontradas a mano y
+  exportar (docs/04).
 
 Los formularios se leen a mano (application/x-www-form-urlencoded), sin python-multipart: importar
 exclusiones es pegar el CSV en un cuadro de texto.
@@ -223,6 +224,26 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
                           " puede puntuar y exportar.")
         return avisar(f"/lotes/{lote_id}/redes/{siguiente.empresa_id}", hecho + " Siguiente:"
                       f" {siguiente.nombre or siguiente.dominio}.")
+
+    # 4b. Webs que no venían en el CSV ------------------------------------------------------------
+    @app.get("/lotes/{lote_id}/webs", response_class=HTMLResponse)
+    def ver_webs(request: Request, lote_id: int):
+        with _bd() as con:
+            return pagina(request, "webs.html", c=datos.cola_webs(con, lote_id), seccion="lotes")
+
+    @app.post("/lotes/{lote_id}/webs/{empresa_id}")
+    async def guardar_web(request: Request, lote_id: int, empresa_id: int):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_guardar_web, lote_id, empresa_id, campos)
+
+    def _guardar_web(lote_id: int, empresa_id: int, campos: dict[str, str]):
+        volver = f"/lotes/{lote_id}/webs"
+        with _bd() as con:
+            try:
+                dominio = datos.guardar_web(con, lote_id, empresa_id, campos.get("web", ""))
+            except ErrorRadar as error:
+                return avisar(volver, str(error), "error")
+        return avisar(volver, f"Web guardada: {dominio}. Queda pendiente de perfil (radar perfil).")
 
     # 5. Exclusiones ------------------------------------------------------------------------------
     @app.get("/exclusiones", response_class=HTMLResponse)

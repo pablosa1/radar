@@ -246,12 +246,13 @@ def test_cli_todo_ejecuta_las_fases_en_orden(monkeypatch):
     import radar.cli as cli
 
     llamadas = []
-    for nombre in ("perfil", "senales", "decisores", "verificar", "exportar"):
+    for nombre in ("buscar_web", "perfil", "senales", "decisores", "verificar", "exportar"):
         monkeypatch.setattr(cli, nombre, lambda _n=nombre, **opciones: llamadas.append((_n, opciones)))
     resultado = runner.invoke(app, ["todo", "--lote", "l1", "--max-creditos", "50", "--si"])
     assert resultado.exit_code == 0, resultado.output
-    assert [n for n, _o in llamadas] == ["perfil", "senales", "decisores", "senales", "verificar", "exportar"]
-    assert llamadas[4][1]["max_creditos"] == 50 and llamadas[4][1]["si"] is True
+    assert [n for n, _o in llamadas] == ["buscar_web", "perfil", "senales", "decisores", "senales", "verificar",
+                                         "exportar"]
+    assert llamadas[5][1]["max_creditos"] == 50 and llamadas[5][1]["si"] is True
     assert json.dumps(llamadas[0][1]["lote"]) == '"l1"'
 
 
