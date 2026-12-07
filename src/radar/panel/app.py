@@ -145,13 +145,14 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
     # 2. Empresas del lote ------------------------------------------------------------------------
     @app.get("/lotes/{lote_id}", response_class=HTMLResponse)
     def ver_lote(request: Request, lote_id: int, grupo: str = "", senal: str = "", email: str = "",
-                 municipio: str = "", servicio: str = ""):
+                 municipio: str = "", servicio: str = "", provincia: str = "", zona: str = ""):
         with _bd() as con:
             tabla = datos.tabla_lote(con, lote_id, grupo=grupo, senal=senal, email=email, municipio=municipio,
-                                     servicio=servicio)
+                                     servicio=servicio, provincia=provincia, zona=zona)
         return pagina(request, "lote.html", t=tabla, seccion="lotes", grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
+                      mapa=datos.datos_mapa(tabla),
                       filtro={"grupo": grupo, "senal": senal, "email": email, "municipio": municipio,
-                              "servicio": servicio})
+                              "servicio": servicio, "provincia": provincia, "zona": zona if tabla.zona else ""})
 
     # 3. Ficha de empresa -------------------------------------------------------------------------
     @app.get("/empresas/{empresa_id}", response_class=HTMLResponse)

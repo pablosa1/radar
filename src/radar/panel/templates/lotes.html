@@ -9,7 +9,7 @@
 <table>
 <thead><tr>
   <th>Lote</th><th>Cliente</th><th class="num">Empresas</th><th class="num">Perfil</th><th class="num">Señales</th>
-  <th class="num">Personas</th><th class="num">Emails verif.</th><th class="num">Créditos</th>
+  <th class="num">Personas</th><th class="num">Direcciones</th><th class="num">Emails verif.</th><th class="num">Créditos</th>
   <th>Grupos</th><th class="num">Exportados</th>
 </tr></thead>
 <tbody>
@@ -21,6 +21,7 @@
   <td class="num">{{ a.perfil_hecho }} / {{ a.a_procesar }}</td>
   <td class="num">{{ a.con_senales }}</td>
   <td class="num">{{ a.personas }}</td>
+  <td class="num">{{ a.direcciones }}</td>
   <td class="num">{{ a.verificados }} / {{ a.emails }}</td>
   <td class="num">{{ '%g' % a.creditos }}</td>
   <td>{% for g in ['A', 'B', 'C', 'descartada'] %}{% if a.grupos.get(g) %}<span class="grupo grupo-{{ g }}">{{ g if g != 'descartada' else 'desc.' }}</span> {{ a.grupos[g] }}&nbsp; {% endif %}{% else %}{% endfor %}{% if not a.grupos %}<span class="apagado">sin puntuar</span>{% endif %}</td>

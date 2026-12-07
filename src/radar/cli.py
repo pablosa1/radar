@@ -279,6 +279,35 @@ def decisores(
 
 
 @app.command()
+def direcciones(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
+) -> None:
+    """Saca la dirección física de cada empresa de las páginas ya descargadas (no descarga nada)."""
+    from radar.descarga.cache import Cache
+    from radar.direcciones import ejecutar_direcciones
+    from radar.importar import id_de_lote
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id = id_de_lote(con, lote)
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo(f"Lote {lote}: se buscan direcciones en las páginas ya descargadas (portada, contacto, aviso legal);"
+               " ninguna petición nueva.")
+
+    def avisar(dominio, mensaje):
+        typer.echo(f"  {dominio}: {mensaje}")
+
+    r = ejecutar_direcciones(con, lote_id, Cache(carpeta_datos()), limite=limite, avisar=avisar)
+    typer.echo(f"Hecho: {r.procesadas} empresas · {r.con_direccion} con dirección ({r.con_calle} con calle,"
+               f" {r.exactas} con coordenadas de su web) · {r.sin_web} sin web analizable.")
+    if r.errores:
+        typer.echo(f"Aviso: {r.errores} errores internos de Radar. Revísalos arriba.")
+    typer.echo("Para tener más páginas donde buscar (contacto, aviso legal): radar decisores antes que esto.")
+
+
+@app.command()
 def verificar(
     lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
     max_creditos: float = typer.Option(..., "--max-creditos", min=0,
@@ -770,7 +799,8 @@ def todo(
                                               help="Búsquedas de Hunter para las que sigan sin persona (0 = no)."),
     si: bool = typer.Option(False, "--si", help="No pedir confirmación antes de gastar créditos."),
 ) -> None:
-    """Ejecuta todas las fases en orden: perfil, señales, decisores, [borme], [hunter], verificar y exportar."""
+    """Ejecuta todas las fases en orden: perfil, señales, decisores, direcciones, [borme], [hunter], verificar y
+    exportar."""
     if borme_propio and max_creditos_borme:
         _fallar(ErrorRadar("Elige una forma de buscar en el BORME: --borme (índice propio) o --max-creditos-borme"
                            " (LibreBOR)."))
@@ -780,6 +810,7 @@ def todo(
         ("decisores", lambda: decisores(lote=lote, limite=limite, forzar=False, max_candidatos=1)),
         # Otra vez: HIRING_ROLE lee la página de empleo que descarga `decisores`.
         ("señales (con la página de empleo)", lambda: senales(lote=lote, limite=limite, forzar=False)),
+        ("direcciones", lambda: direcciones(lote=lote, limite=limite)),
     ]
     if borme_propio:
         pasos.append(("borme (índice propio)", lambda: _borme_propio(lote, limite, False, False)))

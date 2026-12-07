@@ -20,11 +20,40 @@
   <div><label for="municipio">Municipio</label>
     <select id="municipio" name="municipio"><option value="">Todos</option>
     {% for m in t.municipios %}<option value="{{ m }}" {{ 'selected' if filtro.municipio == m }}>{{ m }}</option>{% endfor %}</select></div>
+  {% if t.provincias %}<div><label for="provincia">Provincia</label>
+    <select id="provincia" name="provincia"><option value="">Todas</option>
+    {% for p in t.provincias %}<option value="{{ p }}" {{ 'selected' if filtro.provincia == p }}>{{ p }}</option>{% endfor %}</select></div>{% endif %}
   {% if t.servicios %}<div><label for="servicio">Servicio</label>
     <select id="servicio" name="servicio"><option value="">Cualquiera</option>
     {% for s in t.servicios %}<option value="{{ s }}" {{ 'selected' if filtro.servicio == s }}>{{ s }}</option>{% endfor %}</select></div>{% endif %}
+  {% if filtro.zona %}<input type="hidden" name="zona" value="{{ filtro.zona }}">{% endif %}
   <div><button type="submit">Filtrar</button> <a href="/lotes/{{ t.lote.id }}">Quitar filtros</a></div>
 </form>
+
+<section class="mapa-bloque" aria-label="Mapa">
+  <div class="mapa-cabecera">
+    <div><strong>Mapa</strong>
+      <span class="pequeno">{{ t.filas|length - t.sin_ubicar }} de {{ t.filas|length }} empresas situadas{% if t.sin_ubicar %} · {{ t.sin_ubicar }} sin ubicar (ni dirección en su web ni municipio reconocible){% endif %}{% if t.zona %} · <strong>filtrado por la zona del mapa</strong>{% endif %}</span></div>
+    <div class="mapa-botones">
+      <button type="button" class="secundario" data-mapa="mas" aria-label="Acercar">+</button>
+      <button type="button" class="secundario" data-mapa="menos" aria-label="Alejar">−</button>
+      <button type="button" class="secundario" data-mapa="todas">Ver todas</button>
+      <button type="button" class="secundario" data-mapa="espana">España</button>
+      <button type="button" data-mapa="zona">Filtrar por esta zona</button>
+      {% if t.zona %}<button type="button" class="secundario" data-mapa="quitar-zona">Quitar zona</button>{% endif %}
+    </div>
+  </div>
+  <div id="mapa" class="mapa"></div>
+  <p class="leyenda pequeno">
+    <span class="muestra punto-A"></span> A <span class="muestra punto-B"></span> B <span class="muestra punto-C"></span> C
+    <span class="muestra punto-descartada"></span> descartada ·
+    <span class="muestra punto-A aprox"></span> en el centro de su municipio (posición aproximada) ·
+    clic en una provincia para filtrar; rueda o botones para acercar, arrastrar para moverse.
+    Mapa: IGN (CC BY 4.0).</p>
+</section>
+<script type="application/json" id="datos-mapa">{{ mapa|tojson }}</script>
+<script src="/static/mapa.js" defer></script>
+
 <p class="pequeno">{{ t.filas|length }} de {{ t.total }} empresas.</p>
 <table>
 <thead><tr><th>Empresa</th><th>Grupo</th><th>Señales clave</th><th>Persona</th><th>Email</th><th>Estado</th></tr></thead>
@@ -32,7 +61,8 @@
 {% for f in t.filas %}
 <tr>
   <td><a href="/empresas/{{ f.id }}?lote={{ t.lote.id }}"><strong>{{ f.nombre or f.dominio or '(sin nombre)' }}</strong></a>
-    <div class="pequeno">{{ f.dominio or 'sin web' }}{% if f.municipio %} · {{ f.municipio }}{% endif %}{% if f.provincia and f.provincia != f.municipio %} ({{ f.provincia }}){% endif %}</div></td>
+    <div class="pequeno">{{ f.dominio or 'sin web' }}{% if f.municipio %} · {{ f.municipio }}{% endif %}{% if f.provincia and f.provincia != f.municipio %} ({{ f.provincia }}){% endif %}</div>
+    {% if f.direccion %}<div class="pequeno">{{ f.direccion }}</div>{% endif %}</td>
   <td class="col-grupo"><span class="grupo grupo-{{ f.grupo.split()[0] }}">{{ f.grupo }}</span>{% if f.servicio %} <strong class="pequeno">{{ f.servicio }}</strong>{% endif %}<div class="motivo">{{ f.motivo }}</div></td>
   <td>{% for c in f.claves %}<span class="etiqueta clave">{{ c }}</span>{% endfor %}{% for c in f.apoyo %}<span class="etiqueta">{{ c }}</span>{% endfor %}</td>
   <td>{{ f.persona }}{% if f.cargo %}<div class="pequeno">{{ f.cargo }}</div>{% endif %}</td>

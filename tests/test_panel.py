@@ -4,6 +4,9 @@ Criterio de la fase: recorrer un lote, filtrar por señal y grupo, ver la eviden
 añadir una exclusión y una revisión manual, y exportar.
 """
 
+import json
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from test_fase6 import CASOS, lote  # noqa: F401  (fixture con 12 empresas de prueba)
@@ -215,3 +218,59 @@ def test_cargar_solo_algunas_empresas(con, lote):  # noqa: F811
     assert [e.id for e in cargar_empresas(con, lote, [a])] == [a]
     assert cargar_empresas(con, lote, []) == []
     assert len(cargar_empresas(con, lote)) == len(CASOS) + 1
+
+
+# --- Mapa: provincia, zona y dirección ---------------------------------------------------------------
+
+def _datos_mapa(html: str) -> dict:
+    return json.loads(re.search(r'<script type="application/json" id="datos-mapa">(.*?)</script>', html, re.S)[1])
+
+
+def test_mapa_con_un_punto_por_empresa_situada(cliente, lote):  # noqa: F811
+    html = cliente.get(f"/lotes/{lote}").text
+    datos = _datos_mapa(html)
+    por_nombre = {p["nombre"]: p for p in datos["puntos"]}
+    assert "Empresa j.es" in por_nombre and "Empresa a.es" in por_nombre
+    assert "Empresa l.es" not in por_nombre  # sin municipio: no se puede situar
+    j = por_nombre["Empresa j.es"]
+    assert j["precision"] == "municipio" and j["provincia"] == "Madrid" and 40 < j["lat"] < 41
+    assert datos["provincias"]["30"] == "Murcia" and datos["zona"] is None
+    assert "@" not in json.dumps(datos, ensure_ascii=False)  # el mapa no lleva emails ni personas
+    assert "/static/mapa.js" in html and "IGN" in html
+
+
+def test_filtrar_por_provincia_y_por_zona(cliente, lote):  # noqa: F811
+    assert _empresas_en(cliente.get(f"/lotes/{lote}?provincia=Madrid").text) == {"j.es"}
+    assert _empresas_en(cliente.get(f"/lotes/{lote}?provincia=28").text) == {"j.es"}  # también por código
+    murcia = _empresas_en(cliente.get(f"/lotes/{lote}?provincia=Murcia").text)
+    assert "j.es" not in murcia and "l.es" not in murcia and "a.es" in murcia
+    # Zona del mapa (sur,oeste,norte,este) alrededor de Madrid.
+    html = cliente.get(f"/lotes/{lote}?zona=40.0,-4.2,40.8,-3.2").text
+    assert _empresas_en(html) == {"j.es"} and "filtrado por la zona del mapa" in html
+    assert _datos_mapa(html)["zona"] == [40.0, -4.2, 40.8, -3.2]
+    # Una zona mal escrita no filtra nada ni rompe la página.
+    assert _empresas_en(cliente.get(f"/lotes/{lote}?zona=hola").text) == set(CASOS)
+
+
+def test_la_direccion_de_la_web_situa_la_empresa(cliente, con, lote):  # noqa: F811
+    from radar.direcciones import Direccion, guardar
+
+    a = _id(con, "a.es")
+    with con:  # el CSV dice Murcia, pero su web dice Lorca, con coordenadas
+        guardar(con, a, Direccion("Calle Corredera 25", "30800", "Lorca", "Murcia", 37.6772, -1.6996, "exacta",
+                                  metodo="schema", confianza="alta", evidencia="schema.org de su portada",
+                                  url="https://a.es/"))
+    datos = _datos_mapa(cliente.get(f"/lotes/{lote}").text)
+    [punto] = [p for p in datos["puntos"] if p["nombre"] == "Empresa a.es"]
+    assert (punto["lat"], punto["lon"], punto["precision"]) == (37.6772, -1.6996, "exacta")
+    assert _empresas_en(cliente.get(f"/lotes/{lote}?zona=37.5,-1.8,37.8,-1.5").text) == {"a.es"}
+    ficha = cliente.get(f"/empresas/{a}?lote={lote}").text
+    assert "Calle Corredera 25, 30800 Lorca" in ficha and "schema.org de su portada" in ficha
+
+
+def test_leer_zona():
+    from radar.panel.datos import en_zona, leer_zona
+
+    assert leer_zona("40,-3,41,-4") == (40.0, -4.0, 41.0, -3.0)  # se ordena sola
+    assert leer_zona("1,2,3") is None and leer_zona("a,b,c,d") is None and leer_zona("100,0,0,0") is None
+    assert en_zona(40.5, -3.5, (40.0, -4.0, 41.0, -3.0)) and not en_zona(None, -3.5, (40.0, -4.0, 41.0, -3.0))

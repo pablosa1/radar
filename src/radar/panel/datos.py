@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
+from radar import geo
 from radar.config import cargar_ficha
 from radar.db import ahora
 from radar.decisores import ETIQUETAS_FUENTE
@@ -24,6 +25,7 @@ from radar.puntuacion import (ORDEN_GRUPOS, Empresa, EmailEmpresa, Puntuacion, c
 from radar.senales.catalogo import catalogo
 from radar.senales.estudio import CALIDADES, FASE, NOMBRES_RED, REDES, RevisionRed, umbrales
 from radar.senales.informe import formatear_valor
+from radar.zonas import nombre_provincia, provincia_por_codigo
 
 # Campos de revisión manual de docs/04; la ficha puede añadir otros con `revision_manual:<campo>`.
 # Las redes ya no van aquí: tienen su propio estudio (estudio de redes).
@@ -101,6 +103,11 @@ class FilaEmpresa:
     estado: str = "sin_email"
     excluida: bool = False
     servicio: str = ""
+    direccion: str = ""  # dirección de su web, en texto
+    lat: float | None = None
+    lon: float | None = None
+    precision: str = ""  # exacta | municipio | "" (sin ubicar)
+    ubicacion: str = ""  # cómo se ha situado en el mapa
 
 
 @dataclass
@@ -113,6 +120,36 @@ class TablaLote:
     senales: list[tuple[str, str]]  # (id, nombre) que aparecen en el lote, para el filtro
     municipios: list[str]
     servicios: list[str]
+    provincias: list[str] = field(default_factory=list)
+    zona: tuple[float, float, float, float] | None = None  # sur, oeste, norte, este
+    sin_ubicar: int = 0  # de las filas que se enseñan
+
+
+def leer_zona(texto: str) -> tuple[float, float, float, float] | None:
+    """'sur,oeste,norte,este' (grados) → tupla ordenada; None si no es una zona válida."""
+    try:
+        sur, oeste, norte, este = (float(x) for x in texto.split(","))
+    except ValueError:
+        return None
+    sur, norte = sorted((sur, norte))
+    oeste, este = sorted((oeste, este))
+    if not (-90 <= sur <= 90 and -90 <= norte <= 90 and -180 <= oeste <= 180 and -180 <= este <= 180):
+        return None
+    return sur, oeste, norte, este
+
+
+def en_zona(lat: float | None, lon: float | None, zona: tuple[float, float, float, float]) -> bool:
+    return lat is not None and lon is not None and zona[0] <= lat <= zona[2] and zona[1] <= lon <= zona[3]
+
+
+def datos_mapa(tabla: "TablaLote") -> dict:
+    """Lo que necesita el mapa del panel (va en la página como JSON, sin datos de personas)."""
+    puntos = [{"id": f.id, "nombre": f.nombre or f.dominio or "(sin nombre)", "grupo": f.grupo.split()[0],
+               "lat": f.lat, "lon": f.lon, "precision": f.precision, "ubicacion": f.ubicacion,
+               "municipio": f.municipio, "provincia": f.provincia}
+              for f in tabla.filas if f.lat is not None]
+    return {"puntos": puntos, "lote": tabla.lote["id"], "zona": tabla.zona,
+            "provincias": {str(c).zfill(2): provincia_por_codigo(c) for c in range(1, 53)}}
 
 
 def _puntuar(empresas: list[Empresa], ficha: dict | None) -> list[Puntuacion]:
@@ -122,7 +159,7 @@ def _puntuar(empresas: list[Empresa], ficha: dict | None) -> list[Puntuacion]:
 
 
 def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal: str = "", email: str = "",
-               municipio: str = "", servicio: str = "") -> TablaLote:
+               municipio: str = "", servicio: str = "", provincia: str = "", zona: str = "") -> TablaLote:
     lote = lote_por_id(con, lote_id)
     ficha = cargar_ficha(lote["cliente"])
     nombres = {k: d.nombre for k, d in catalogo().items()}
@@ -130,8 +167,13 @@ def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal:
 
     presentes: set[str] = set()
     municipios: set[str] = set()
+    provincias: set[str] = set()
     grupos: dict[str, int] = {}
+    caja = leer_zona(zona) if zona else None
+    provincia = nombre_provincia(provincia) or provincia_por_codigo(provincia) or provincia.strip()
     for r in resultados:
+        if r.provincia:
+            provincias.add(r.provincia)
         grupos[r.grupo] = grupos.get(r.grupo, 0) + 1
         presentes |= {k for k, s in r.empresa.senales.items() if presente(s.valor)}
         if (r.empresa.fila.get("municipio") or "").strip():
@@ -156,6 +198,11 @@ def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal:
             continue
         if servicio and r.servicio != servicio:
             continue
+        if provincia and r.provincia != provincia:
+            continue
+        sitio = geo.ubicar(e.fila, e.direccion)
+        if caja and not en_zona(sitio.lat if sitio else None, sitio.lon if sitio else None, caja):
+            continue
         persona = e.personas.get(m.persona_id) if m and m.persona_id else None
         if persona is None and e.personas:
             persona = min(e.personas.values(), key=lambda p: (p["prioridad_cargo"] or 99, p["id"]))
@@ -166,10 +213,23 @@ def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal:
             claves=[s.nombre for s in (senal_presente(e, k) for k in r.claves) if s],
             apoyo=[s.nombre for s in (senal_presente(e, k) for k, p in r.encaje if p > 0) if s],
             persona=persona["nombre_completo"] if persona else "", cargo=(persona["cargo"] or "") if persona else "",
-            email=m.email if m else "", estado=estado_email(m), excluida=e.excluida))
+            email=m.email if m else "", estado=estado_email(m), excluida=e.excluida,
+            direccion=texto_direccion(e.direccion), lat=sitio.lat if sitio else None,
+            lon=sitio.lon if sitio else None, precision=sitio.precision if sitio else "",
+            ubicacion=sitio.texto if sitio else ""))
     return TablaLote(lote=dict(lote), ficha=ficha is not None, filas=filas, total=len(resultados), grupos=grupos,
                      senales=opciones, municipios=sorted(municipios, key=str.lower),
-                     servicios=[sv["nombre"] for sv in (ficha or {}).get("servicios") or []])
+                     servicios=[sv["nombre"] for sv in (ficha or {}).get("servicios") or []],
+                     provincias=sorted(provincias, key=str.lower), zona=caja,
+                     sin_ubicar=sum(f.lat is None for f in filas))
+
+
+def texto_direccion(d: dict | None) -> str:
+    """'Avda. Libertad 12, 30009 Murcia' a partir de la fila de direcciones."""
+    if not d:
+        return ""
+    lugar = " ".join(p for p in (d.get("codigo_postal"), d.get("municipio")) if p)
+    return ", ".join(p for p in (d.get("calle"), lugar) if p)
 
 
 # --- Ficha de empresa ------------------------------------------------------------------------------
@@ -237,6 +297,12 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
                   "evidencia": f["evidencia"] or "", "fecha": fecha(f["observada_en"])}
                  for f in con.execute("SELECT * FROM observaciones WHERE empresa_id = ?"
                                       " ORDER BY observada_en DESC, id DESC LIMIT 200", (empresa_id,))]
+    fila_dir = con.execute("SELECT * FROM direcciones WHERE empresa_id = ?", (empresa_id,)).fetchone()
+    direccion = None
+    if fila_dir is not None:
+        direccion = dict(fila_dir) | {"texto": texto_direccion(dict(fila_dir)), "url": enlace_seguro(fila_dir["url_origen"]),
+                                      "fecha": fecha(fila_dir["obtenida_en"])}
+    sitio = geo.ubicar(dict(empresa), dict(fila_dir) if fila_dir else None)
     revisiones = [dict(f) | {"fecha": fecha(f["revisada_en"])}
                   for f in con.execute("SELECT * FROM revisiones_manuales WHERE empresa_id = ?"
                                        " ORDER BY revisada_en DESC, id DESC", (empresa_id,))]
@@ -246,6 +312,7 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
         "lote": dict(lote) if lote else None, "lotes": [dict(l) for l in lotes_empresa], "grupo": grupo,
         "excluida": excluida, "senales": senales, "personas": personas, "emails": emails,
         "historial": historial, "revisiones": revisiones, "campos": campos_revision(ficha),
+        "direccion": direccion, "ubicacion": sitio,
         "valores": VALORES_REVISION,
     }
 

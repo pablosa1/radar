@@ -15,6 +15,12 @@
 
 <dl class="datos">
   <dt>Perfil</dt><dd>{{ e.estado_perfil or 'sin perfil' }}{% if e.perfil_detalle %} ({{ e.perfil_detalle }}){% endif %}{% if e.perfil_fecha %} <span class="pequeno">· {{ e.perfil_fecha }}</span>{% endif %}</dd>
+  <dt>Dirección</dt><dd>{% if f.direccion %}{{ f.direccion.texto or 'sin calle ni código postal' }}
+    <div class="evidencia">{{ {'schema': 'datos estructurados', 'mapa': 'mapa de su web', 'texto': 'texto de su web'}[f.direccion.metodo] }} · {{ f.direccion.confianza }}{% if f.direccion.url %} · <a href="{{ f.direccion.url }}" target="_blank" rel="noopener noreferrer">{{ f.direccion.url_origen }}</a>{% endif %}
+      {% if f.direccion.evidencia %}<br>«{{ f.direccion.evidencia }}»{% endif %}{% if f.direccion.notas %}<br>{{ f.direccion.notas }}{% endif %}
+      <span class="pequeno">· {{ f.direccion.fecha }}</span></div>
+    {% else %}<span class="apagado">sin dirección de su web (radar direcciones)</span>{% endif %}
+    {% if f.ubicacion %}<div class="pequeno">En el mapa: {{ 'posición exacta' if f.ubicacion.precision == 'exacta' else 'posición aproximada' }}, {{ f.ubicacion.texto }}.</div>{% endif %}</dd>
   {% if e.telefono %}<dt>Teléfono</dt><dd>{{ e.telefono }}</dd>{% endif %}
   {% if e.fuente %}<dt>Fuente</dt><dd>{{ e.fuente }}</dd>{% endif %}
   <dt>Lotes</dt><dd>{% for l in f.lotes %}<a href="/empresas/{{ e.id }}?lote={{ l.id }}">{{ l.nombre }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>

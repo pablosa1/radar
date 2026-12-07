@@ -51,4 +51,27 @@ fieldset.red legend { font-weight: 700; padding: 0 6px; }
 fieldset.red input.corto { width: 110px; }
 fieldset.red input.largo { width: 340px; max-width: 100%; }
 .enlaces-red a { margin-right: 14px; white-space: nowrap; }
+/* Mapa del lote (mapa.js) */
+.mapa-bloque { margin: 8px 0 20px; border: 1px solid var(--gris-claro); }
+.mapa-cabecera { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--gris-claro); }
+.mapa-botones { display: flex; gap: 6px; flex-wrap: wrap; }
+.mapa-botones button { padding: 3px 10px; font-size: 13px; }
+.mapa { position: relative; height: 440px; background: #fafafa; }
+.mapa-svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
+.mapa-svg:active { cursor: grabbing; }
+.provincia { fill: #fff; stroke: #b5b5b5; stroke-width: .8; vector-effect: non-scaling-stroke; cursor: pointer; }
+.provincia.con-empresas { fill: #eeeeee; }
+.provincia.elegida { fill: #dcdcdc; stroke: var(--negro); stroke-width: 1.4; }
+.provincia:hover { fill: #e4e4e4; }
+.recuadro-canarias { fill: none; stroke: #b5b5b5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.punto { stroke: #fff; cursor: pointer; }
+.punto-A { fill: var(--negro); } .punto-B { fill: #555; } .punto-C { fill: #a3a3a3; }
+.punto-descartada, .punto-sin { fill: #fff; stroke: #8a8a8a; }
+.punto.aprox { fill-opacity: .55; }
+.punto:hover, .punto:focus { stroke: var(--negro); outline: none; }
+.mapa-ficha { position: absolute; left: 12px; bottom: 12px; max-width: 360px; background: #fff; border: 1px solid var(--negro); padding: 8px 12px; font-size: 13px; pointer-events: none; }
+.leyenda { margin: 0; padding: 6px 12px; border-top: 1px solid var(--gris-claro); }
+.muestra { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; margin-left: 6px; border: 1px solid #fff; }
+.muestra.punto-A { background: var(--negro); } .muestra.punto-B { background: #555; } .muestra.punto-C { background: #a3a3a3; }
+.muestra.punto-descartada { background: #fff; border-color: #8a8a8a; } .muestra.aprox { opacity: .55; }
 @media (max-width: 900px) { .dos-columnas { grid-template-columns: 1fr; } main, header { padding-left: 16px; padding-right: 16px; } }
