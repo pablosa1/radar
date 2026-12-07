@@ -155,6 +155,24 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
 @media(max-width:720px){.rejilla.tres,.grupo{grid-template-columns:minmax(0,1fr)}.calc{grid-template-columns:minmax(0,1fr)}.resultado{border-left:0;border-top:1px solid var(--ink);padding:24px 0 0}}
 @media(max-width:600px){.seg.cuatro{grid-template-columns:repeat(2,minmax(0,1fr))}.seg.cuatro label:nth-child(3) span{border-left:0}.seg.cuatro label:nth-child(n+3) span{border-top:1px solid var(--ink)}.marcas{flex-direction:column;gap:6px}.datos{grid-template-columns:minmax(0,1fr)}.datos>div+div{border-left:0;border-top:1px solid var(--line)}.rejilla,.ruta{grid-template-columns:minmax(0,1fr)}.barra{grid-template-columns:minmax(0,1fr) 5.5em;gap:6px 12px}.barra .pista{grid-column:1/-1;grid-row:2}.ficha{grid-template-columns:minmax(0,1fr);gap:2px}.ficha dd{margin-bottom:10px}.plan li{grid-template-columns:minmax(0,1fr)}.cinco>div:last-child{grid-column:auto}.fila{grid-template-columns:minmax(0,1fr);gap:6px}.fila i{display:none}}
 @media(max-width:520px){.hitos{grid-template-columns:minmax(0,1fr);text-align:left;gap:8px}.hitos li{display:flex;gap:10px;padding:0}.hitos b{min-width:7.5em}}
+.ruta-v{position:relative;margin-top:48px;padding-left:64px}
+.ruta-v .via{position:absolute;left:20px;top:0;bottom:0;width:2px;background:var(--line)}
+.ruta-v .avance{position:absolute;left:0;top:0;width:2px;height:0;background:var(--ink)}
+.ruta-v .avatar{position:absolute;left:50%;top:0;transform:translate(-50%,-50%);width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:var(--card);border:1px solid var(--ink);font-size:20px}
+.ruta-v ol{list-style:none;margin:0;padding:0}
+.etapa{padding:0 0 56px;opacity:.25;transform:translateY(16px);transition:opacity .5s,transform .5s}
+.etapa.vista{opacity:1;transform:none}
+.etapa time{font:400 15px Inter,sans-serif;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+.etapa h3{font:400 30px/1.15 Newsreader,Georgia,serif;margin:6px 0 8px}
+.etapa p{color:var(--soft);max-width:560px;margin:0}
+.datos{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0;padding:0}
+.datos li{border:1px solid var(--line);border-radius:999px;padding:5px 14px;font-size:14px;color:var(--ink);opacity:0;transform:scale(.9);transition:opacity .4s,transform .4s}
+.etapa.vista .datos li{opacity:1;transform:none}
+.etapa.vista .datos li:nth-child(2){transition-delay:.12s}.etapa.vista .datos li:nth-child(3){transition-delay:.24s}.etapa.vista .datos li:nth-child(4){transition-delay:.36s}
+.ruta-v .meta{border-top:1px solid var(--ink);padding-top:20px}
+.ruta-v .meta b{display:block;font:400 34px Newsreader,Georgia,serif}
+.ruta-v .meta span{color:var(--soft)}
+@media(prefers-reduced-motion:reduce){.etapa,.datos li{opacity:1!important;transform:none!important;transition:none}}
 @media(prefers-reduced-motion:reduce){.curva>svg{animation:none}}
 </style>
 </head>
@@ -164,7 +182,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
     <a class="logo" href="#inicio" aria-label="Quórum, inicio"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M4 40 C 18 39, 26 34, 32 22 S 38 9, 40 8"/><circle cx="40" cy="8" r="5" fill="currentColor" stroke="none"/></svg>Quórum</a>
     <span class="para">Para Mafix Studios</span>
     <nav aria-label="Secciones">
-      <a href="#dolor">Lo que os cuesta</a><a href="#sistema">El sistema</a><a href="#situacion">Cliente ideal</a><a href="#donde">Dónde vais a estar</a><a href="#plan">Plan</a><a href="#garantias">Garantías</a><a href="#inversion">Inversión</a><a href="#siguiente">Empezar</a>
+      <a href="#dolor">Lo que os cuesta</a><a href="#recorrido">Cómo funciona</a><a href="#situacion">Cliente ideal</a><a href="#garantias">Garantías</a><a href="#inversion">Inversión</a><a href="#siguiente">Empezar</a>
     </nav>
   </div>
 </header>
@@ -229,34 +247,29 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
         <strong id="vPerdida">26.400 €</strong>
         <p id="tPerdida">de facturación que no entra por cada mes en que no llegan esos 2 clientes</p>
         <p class="horas"><b id="vHoras">208 horas</b> al año buscando clientes en vez de grabar o llevar campañas.</p>
-        <p><a href="#sistema">Así lo resolvemos →</a></p>
+        <p><a href="#recorrido">Así lo resolvemos →</a></p>
       </div>
     </div>
   </div>
 </section>
 
 
-<section class="band" id="sistema">
+<section class="band" id="recorrido">
   <div class="wrap">
-    <h2>Un sistema que encuentra, filtra y contacta por vosotros</h2>
-    <p class="intro">Cada mes repasa los negocios de vuestros sectores y zonas, se queda con los que encajan y os trae la conversación con quien decide. Vosotros solo vais a las reuniones: <span id="tRecupera">recuperáis esas horas y trabajamos para llenar los huecos que podéis atender</span>.</p>
-    <ol class="ruta">
-      <li><h3>Encuentra</h3><p>Analiza cada negocio de vuestros sectores y zonas, y descarta lo que no encaja: hostelería, competidores, tamaño fuera de rango o vuestros propios clientes.</p></li>
-      <li><h3>Detecta el momento</h3><p>Busca señales de que os necesitan ahora: ya pagan anuncios en Meta o Google, buscan un community manager o no tienen vídeo en su web. Y estudiamos sus redes una a una: si tienen perfil, cuándo publicaron por última vez, si hacen reels y cómo es su contenido.</p></li>
-      <li><h3>Llega al dueño</h3><p>Sabemos quién decide (el dueño, el fundador o el gerente) y le escribimos a él, por su nombre.</p></li>
-      <li><h3>Escribe y agenda</h3><p>Le escribimos de forma personalizada: partimos de lo que le duele, le ofrecemos una solución y la respaldamos con la garantía de Mafix. Respondemos a los interesados en menos de 4 horas laborables y la reunión cae en un calendario de llamadas que compartimos con vosotros, donde cada una lleva la ficha de la empresa.</p></li>
-    </ol>
-    <div class="redes" id="redes">
-      <h3 class="titulo">Antes de escribirle, miramos sus redes</h3>
-      <p class="intro">La falta de presencia en redes es lo que más dice de si un negocio necesita vuestro Sistema de contenido. Por eso revisamos sus perfiles uno a uno, a mano, antes de escribir a nadie.</p>
-      <div class="rejilla">
-        <div><h3>Qué miramos</h3><p>En Instagram, Facebook y TikTok: si tiene perfil, cuándo publicó por última vez, cuánto publica, si hace reels, cuántos seguidores tiene y cómo es su contenido.</p></div>
-        <div><h3>Primero, los que os necesitan</h3><p>Sin redes, más de tres meses sin publicar o un contenido pobre: esas empresas pasan delante. Las que no hacen reels o publican poco también suben.</p></div>
-        <div><h3>Sin perder el tiempo</h3><p>Si un negocio ya publica bien, no le hablamos de contenido: baja en la lista o le ofrecemos captación. Si hace más de dos meses que lo miramos, lo revisamos otra vez.</p></div>
-        <div><h3>Un email sobre sus propias redes</h3><p>El primer mensaje no es genérico: le decimos desde cuándo no publica o que no tiene ni un reel. Es difícil no contestar a eso.</p></div>
-        <div><h3>La auditoría, ya empezada</h3><p>Cuando llegáis a la reunión ya sabéis cómo están sus redes. Vuestra auditoría gratis parte de datos reales, no de una impresión.</p></div>
-        <div><h3>Sin datos personales</h3><p>Solo cifras y fechas de la cuenta del negocio. Nada de sus seguidores, sus comentarios ni sus cuentas personales.</p></div>
-      </div>
+    <h2>Del primer vistazo a vuestra agenda</h2>
+    <p class="intro">Así llega un negocio hasta vosotros. Vosotros solo vais a las reuniones: <span id="tRecupera">recuperáis esas horas y trabajamos para llenar los huecos que podéis atender</span>.</p>
+    <div class="ruta-v">
+      <div class="via" aria-hidden="true"><i class="avance"></i><span class="avatar">👤</span></div>
+      <ol>
+      <li class="etapa"><time>Semana 0</time><h3>Encontramos el negocio</h3><p>Repasamos los negocios de vuestros sectores y zonas y descartamos lo que no encaja: hostelería, competidores, vuestros clientes.</p><ul class="datos"><li>Sector</li><li>Zona</li><li>Tamaño</li><li>Web</li></ul></li>
+      <li class="etapa"><time>Semana 0</time><h3>Vemos si os necesita ahora</h3><p>Señales en su web de que está listo para invertir.</p><ul class="datos"><li>Anuncios en Meta o Google</li><li>Sin vídeo</li><li>Busca community manager</li></ul></li>
+      <li class="etapa"><time>Semana 0</time><h3>Miramos sus redes, una a una</h3><p>Los que no publican o lo hacen mal pasan delante.</p><ul class="datos"><li>Última publicación</li><li>Reels en 90 días</li><li>Seguidores</li><li>Calidad del contenido</li></ul></li>
+      <li class="etapa"><time>Semana 0</time><h3>Llegamos a quien decide</h3><p>El dueño, el fundador o el gerente, por su nombre.</p><ul class="datos"><li>Nombre y cargo</li><li>Email comprobado</li></ul></li>
+      <li class="etapa"><time>Semanas 1 y 2</time><h3>Preparamos los buzones</h3><p>Ganan reputación poco a poco para llegar a la bandeja de entrada. Aún no se escribe a nadie.</p></li>
+      <li class="etapa"><time>Desde el día 14</time><h3>Le escribimos sobre sus propias redes</h3><p>Un mensaje que solo puede ser para él. Respondemos a los interesados en menos de 4 horas laborables.</p></li>
+      <li class="etapa"><time>Semanas 3 a 5</time><h3>Llega a vuestro calendario</h3><p>Una reunión con quien firma, con todo lo que hemos recogido y lo que respondió. Vuestra auditoría gratis ya empieza hecha.</p></li>
+      </ol>
+      <div class="meta"><b>Mafix</b><span>Cada semana, una nota de qué ha pasado y qué cambiamos. Cada mes, un informe con reuniones válidas y coste por reunión.</span></div>
     </div>
   </div>
 </section>
@@ -282,53 +295,11 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band" id="ejemplo">
-  <div class="wrap">
-    <h2>Cada reunión llega con su ficha: por qué encaja y qué ofrecerle</h2>
-    <div class="ejemplo">
-      <article class="tarjeta" aria-label="Ficha de ejemplo">
-        <div class="cab">
-          <div><strong>Clínica Dental Ejemplo</strong><span>Clínica dental · Molina de Segura · 12 empleados</span></div>
-          <span class="sello">Prioridad alta: ya invierte</span>
-        </div>
-        <dl class="ficha">
-          <dt>Por qué ahora</dt><dd>Anuncios en Meta<small>El píxel de Meta está en su portada</small></dd>
-          <dt>Sus redes</dt><dd>Instagram parado desde junio<small>Última publicación el 12 de junio · ningún reel en 90 días · 1.240 seguidores</small></dd>
-          <dt>Qué le falta</dt><dd>Vídeo y contenido propio<small>Ningún vídeo en la web; última entrada del blog, marzo de 2024</small></dd>
-          <dt>Quién decide</dt><dd>Laura Martínez, directora médica y dueña<small>De la página de equipo de su web</small></dd>
-          <dt>Email</dt><dd>laura@clinicadentalejemplo.es</dd>
-          <dt>Qué ofrecerle</dt><dd>Auditoría gratis de sus redes<small>Con el planning del próximo mes (Sistema de contenido)</small></dd>
-        </dl>
-      </article>
-    </div>
-    <p class="nota">Ejemplo ilustrativo: la empresa, la persona y el email son inventados.</p>
-  </div>
-</section>
-
-<section class="band gris" id="donde">
-  <div class="wrap">
-    <h2>Dónde vais a estar</h2>
-    <p class="intro">De esperar a que lleguen clientes a elegir con quién trabajar.</p>
-    <div class="donde" id="grupos"></div>
-  </div>
-</section>
 
 
-<section class="band" id="plan">
-  <div class="wrap">
-    <h2>Primeras reuniones entre las semanas 3 y 5</h2>
-    <p class="intro">Las primeras semanas son para preparar los buzones para que los emails lleguen a la bandeja de entrada. Desde fuera no se ve, así que os contamos cada semana en qué punto estamos.</p>
-    <ol class="plan">
-      <li><time>Semana 0</time><div><h3>Alta y preparación</h3><p>La ficha ya está hecha con vuestra entrevista. Recogemos vuestra lista de clientes y qué cuenta como reunión válida, preparamos los dominios y buzones de la campaña, analizamos la primera lista de empresas y revisamos sus redes.</p></div></li>
-      <li><time>Desde la segunda semana</time><div><h3>Calentamiento</h3><p>Los buzones ganan reputación poco a poco, hasta el día 14. Todavía no se escribe a nadie.</p></div></li>
-      <li><time>Desde el día 14</time><div><h3>Primeros envíos</h3><p>El volumen sube de forma gradual, vigilando rebotes y quejas.</p></div></li>
-      <li><time>Semanas 3 a 5</time><div><h3>Primeras reuniones</h3><p>En el calendario que compartimos con vosotros: cada llamada con la ficha de la empresa, cómo están sus redes y lo que respondió. Después de cada llamada, un clic para decirnos cómo fue.</p></div></li>
-      <li><time>Cada semana</time><div><h3>Una nota y una decisión</h3><p>Qué ha pasado, qué cambiamos y por qué. Cada mes, un informe con respuestas, reuniones válidas y coste por reunión.</p></div></li>
-    </ol>
-  </div>
-</section>
 
-<section class="band gris" id="garantias">
+
+<section class="band" id="garantias">
   <div class="wrap">
     <h2>Nuestras garantías</h2>
     <p class="intro">El riesgo lo asumimos nosotros: si no funciona, no seguís pagando por ello.</p>
@@ -343,7 +314,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band" id="inversion">
+<section class="band gris" id="inversion">
   <div class="wrap final">
     <div>
       <h2>La inversión</h2>
@@ -370,7 +341,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band gris" id="siguiente">
+<section class="band" id="siguiente">
   <div class="wrap final">
     <div>
       <h2>Empezamos: una llamada de 20 minutos</h2>
@@ -412,22 +383,18 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   document.getElementById('barras').innerHTML = mercado.map(([t, n, d]) =>
     `<div class="barra"><span>${t}${d ? `<small>${d}</small>` : ''}</span><div class="pista"><i style="width:${(n / max * 100).toFixed(1)}%"></i></div><b>${miles(n)}</b></div>`).join('');
 
-  const grupos = [
-    ['Vuestro tiempo', [
-      ['Cada hora buscando clientes es una hora sin grabar ni llevar campañas', 'Solo vais a las reuniones', 'La búsqueda y el primer contacto los hacemos nosotros'],
-      ['Conversaciones con quien no decide', 'Cada reunión, con el dueño, el fundador o el gerente', 'Quien firma está en la llamada'],
-      ['Llamadas con negocios que ya tienen las redes al día', 'Reuniones con quien de verdad necesita contenido', 'Antes de escribirle, revisamos sus redes una a una']
-    ]],
-    ['Vuestro crecimiento', [
-      ['Los clientes nuevos llegan cuando llegan', 'Reuniones cada mes, al ritmo que podéis atender', ''],
-      ['Elegir a ciegas en qué sector crecer', 'Datos de cada campaña', 'Qué sector y qué oferta responden mejor'],
-      ['Emails que podrían ser para cualquiera', 'Un primer mensaje sobre sus propias redes', 'Desde cuándo no publica, si hace reels, cómo es su contenido']
-    ]]
-  ];
-  document.getElementById('grupos').innerHTML = grupos.map(([g, fs]) =>
-    `<div class="grupo"><h3>${g}</h3><div>${fs.map(([a, b, c]) =>
-      `<div class="fila"><span class="antes">${a}</span><i aria-hidden="true">→</i><span class="despues">${b}${c ? `<small>${c}</small>` : ''}</span></div>`).join('')}</div></div>`).join('');
 
+  const ruta = document.querySelector('.ruta-v');
+  const etapasEl = [...ruta.querySelectorAll('.etapa')];
+  const avance = ruta.querySelector('.avance'), avatar = ruta.querySelector('.avatar');
+  const mover = () => {
+    const r = ruta.getBoundingClientRect(), y = innerHeight * 0.55;
+    const k = Math.min(1, Math.max(0, (y - r.top) / r.height));
+    avance.style.height = (k * 100) + '%'; avatar.style.top = (k * 100) + '%';
+    avatar.textContent = k > 0.97 ? '🤝' : '👤';
+    etapasEl.forEach(e => e.classList.toggle('vista', e.getBoundingClientRect().top < y));
+  };
+  addEventListener('scroll', mover, {passive: true}); addEventListener('resize', mover); mover();
   const box = document.getElementById('curva');
   const svg = document.getElementById('curvaSvg');
   const dibujar = () => {
