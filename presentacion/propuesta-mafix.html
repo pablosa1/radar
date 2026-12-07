@@ -194,18 +194,9 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
 <section class="band gris" id="dolor">
   <div class="wrap">
     <h2>Primero, lo que os está costando hoy</h2>
-    <p class="intro">Cuatro respuestas rápidas. Con ellas calculamos lo que se queda por el camino cada mes.</p>
+    <p class="intro">Unas respuestas rápidas. Con ellas calculamos lo que se queda por el camino cada mes.</p>
     <div class="calc">
       <div class="ctrl">
-        <fieldset>
-          <legend>¿De dónde salen hoy vuestros clientes nuevos?</legend>
-          <div class="seg cuatro">
-            <label><input type="radio" name="origen" value="boca"><span>Recomendaciones</span></label>
-            <label><input type="radio" name="origen" value="hosteleria"><span>Hostelería</span></label>
-            <label><input type="radio" name="origen" value="redes"><span>Nos escriben<small>redes o anuncios</small></span></label>
-            <label><input type="radio" name="origen" value="nada" checked><span>Sin un canal fijo</span></label>
-          </div>
-        </fieldset>
         <fieldset>
           <legend>¿Cuántas horas a la semana se van en buscar clientes?</legend>
           <div class="seg cuatro">
@@ -238,7 +229,6 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
         <strong id="vPerdida">26.400 €</strong>
         <p id="tPerdida">de facturación que no entra por cada mes en que no llegan esos 2 clientes</p>
         <p class="horas"><b id="vHoras">208 horas</b> al año buscando clientes en vez de grabar o llevar campañas.</p>
-        <p class="diagnostico" id="tDiagnostico"></p>
         <p><a href="#sistema">Así lo resolvemos →</a></p>
       </div>
     </div>
@@ -467,12 +457,6 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   const euros = n => miles(Math.round(n)) + ' €';
   const meses = document.getElementById('meses');
   const valor = n => document.querySelector(`input[name=${n}]:checked`);
-  const diagnosticos = {
-    boca: 'Dependéis de que alguien hable de vosotros: no elegís ni cuándo llega el próximo cliente ni de qué sector.',
-    hosteleria: 'Vuestro portfolio sigue atado al sector que peor paga y más exige.',
-    redes: 'Os llegan clientes, pero no elegís a cuáles: quien escribe no siempre es quien puede pagar.',
-    nada: 'Los clientes llegan cuando llegan: así no se puede planificar ni contratar ni grabar.'
-  };
   const calcular = () => {
     const tarifa = valor('tarifa'), m = +meses.value, huecos = +valor('huecos').value, horas = +valor('horas').value * 52;
     const n = huecos === 4 ? '4 o más' : huecos;
@@ -480,7 +464,6 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
     document.getElementById('vPerdida').textContent = euros(huecos * +tarifa.value * m);
     document.getElementById('tPerdida').textContent = `de facturación que no entra por cada mes en que no llegan esos ${n} ${huecos === 1 ? 'cliente' : 'clientes'} ${tarifa.dataset.n} (${m} ${m === 1 ? 'mes' : 'meses'} cada uno)`;
     document.getElementById('vHoras').textContent = miles(horas) + ' horas';
-    document.getElementById('tDiagnostico').textContent = diagnosticos[valor('origen').value];
     document.getElementById('tRecupera').textContent = `recuperáis esas ${miles(horas)} horas al año y trabajamos para llenar los ${n} ${huecos === 1 ? 'hueco' : 'huecos'} al mes que podéis atender`;
   };
   document.querySelectorAll('.ctrl input').forEach(el => el.addEventListener('input', calcular));
