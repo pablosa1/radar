@@ -583,6 +583,8 @@ def indexar_borme(
     desde: str = typer.Option("2009-01-01", "--desde", help="Primer día (AAAA-MM-DD). Los datos abiertos empiezan"
                                                             " en 2009."),
     hasta: str = typer.Option(None, "--hasta", help="Último día (AAAA-MM-DD). Por defecto, hoy."),
+    por_segundo: float = typer.Option(1.0, "--por-segundo", min=0.1, max=2.0,
+                                      help="Peticiones por segundo al BOE (1 por defecto, 2 como mucho)."),
     si: bool = typer.Option(False, "--si", help="No pedir confirmación."),
 ) -> None:
     """Llena el índice propio del BORME (gratis, datos abiertos del BOE): qué sociedades salen cada día."""
@@ -605,7 +607,7 @@ def indexar_borme(
             elegidas = sorted({p for e in cargar_empresas(con, lote_id) if (p := provincia_empresa(e))})
         else:
             raise ErrorRadar("Di qué provincias indexar: --provincias Murcia,Alicante (o --lote para las del lote).")
-        cliente = ClienteDescarga(contacto(), max_bytes=MAX_BYTES)
+        cliente = ClienteDescarga(contacto(), max_bytes=MAX_BYTES, intervalo_minimo=1 / por_segundo)
     except ValueError as error:
         _fallar(ErrorRadar(f"{error}. Escríbela como en la ficha: Murcia, Alicante, Valencia..."))
     except ErrorRadar as error:
@@ -626,12 +628,12 @@ def indexar_borme(
         typer.echo("Nada que indexar: esos días ya están revisados.")
         return
     peticiones = plan.peticiones()
-    horas = peticiones / 3600
-    minutos = round(peticiones / 60)
+    horas = peticiones / por_segundo / 3600
+    minutos = round(peticiones / por_segundo / 60)
     duracion = (f"unas {horas:.1f} horas" if horas >= 1 else f"unos {minutos} minutos" if minutos > 1
                 else "un minuto o menos")
     typer.echo(f"Días laborables por revisar: {len(plan.pendientes)} (del más reciente al más antiguo)."
-               f" Peticiones al BOE: hasta {peticiones} a 1 por segundo, {duracion}. Gratis.")
+               f" Peticiones al BOE: hasta {peticiones} a {por_segundo:g} por segundo, {duracion}. Gratis.")
     typer.echo("Solo se guarda qué sociedades salen (hoja registral, razón social, anuncios con cargos), ningún"
                " nombre de persona. Se puede cortar con Ctrl+C y seguir otro día.")
     typer.echo(f"Identificador: {cliente.user_agent}")
