@@ -297,10 +297,16 @@ def _empleados_fuera(empresa: Empresa, ficha: dict) -> str | None:
 
 
 def provincia_empresa(empresa: Empresa) -> str | None:
-    """La del CSV (provincia, código postal o municipio) y, si no la trae, la de la dirección de su web."""
+    """La del CSV (provincia, código postal o municipio); si no la trae, la de la dirección de su web y, si
+    tampoco, la del municipio más cercano a las coordenadas de la lista."""
+    from radar import geo
+
     f = empresa.fila
-    return (provincia_de(f.get("provincia"), f.get("codigo_postal"), f.get("municipio"))
-            or (empresa.direccion or {}).get("provincia"))
+    provincia = (provincia_de(f.get("provincia"), f.get("codigo_postal"), f.get("municipio"))
+                 or (empresa.direccion or {}).get("provincia"))
+    if provincia is None and (c := geo.coordenadas_csv(f)):
+        provincia = geo.provincia_por_coordenadas(*c)
+    return provincia
 
 
 def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:

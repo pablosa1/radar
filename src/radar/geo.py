@@ -138,6 +138,11 @@ def provincia_por_cp(cp: str | None) -> str | None:
 
 def municipio_cercano(lat: float, lon: float, max_km: float = 20) -> Municipio | None:
     """El municipio con el centroide más cerca de unas coordenadas (aproximado cerca de los límites)."""
+    return _municipio_cercano(round(lat, 3), round(lon, 3), max_km)  # ~100 m: el panel repite las mismas
+
+
+@cache
+def _municipio_cercano(lat: float, lon: float, max_km: float) -> Municipio | None:
     import math
 
     mejor, distancia = None, max_km
@@ -154,12 +159,64 @@ def en_espana(lat: float | None, lon: float | None) -> bool:
     return lat is not None and lon is not None and LAT_MIN <= lat <= LAT_MAX and LON_MIN <= lon <= LON_MAX
 
 
+# Columnas del CSV con coordenadas (clave_columna del nombre). Un enlace de mapa vale si su columna
+# lleva "maps" o "mapa" en el nombre: se leen las coordenadas escritas en el enlace, sin abrirlo.
+_COLUMNAS_LAT = ("latitud", "latitude", "lat")
+_COLUMNAS_LON = ("longitud", "longitude", "lon", "lng")
+
+
+def coordenadas_csv(fila: dict) -> tuple[float, float] | None:
+    """Coordenadas que trae la lista de entrada (columnas extra del CSV), o None."""
+    import json
+
+    from radar.csv_entrada import clave_columna
+
+    if not fila.get("extra_json"):
+        return None
+    try:
+        extra = {clave_columna(k): str(v).strip() for k, v in json.loads(fila["extra_json"]).items() if v}
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+    def numero(claves):
+        for clave, valor in extra.items():
+            if clave in claves or clave.removeprefix("csv_") in claves:
+                try:
+                    return float(valor.replace(",", "."))
+                except ValueError:
+                    return None
+        return None
+
+    def valida(c):  # dentro de España y cerca de algún municipio: fuera el mar o Marruecos (a veces vienen mal)
+        return c if c and en_espana(*c) and municipio_cercano(*c) is not None else None
+
+    lat, lon = numero(_COLUMNAS_LAT), numero(_COLUMNAS_LON)
+    if lat is not None and lon is not None:
+        return valida((lat, lon))
+    from radar.direcciones import coordenadas_de_url
+
+    for clave, valor in extra.items():
+        if ("maps" in clave or "mapa" in clave) and valor.startswith(("http://", "https://")):
+            if c := valida(coordenadas_de_url(valor)):
+                return c
+    return None
+
+
+def provincia_por_coordenadas(lat: float, lon: float) -> str | None:
+    m = municipio_cercano(lat, lon)
+    return m.provincia if m else None
+
+
 def ubicar(fila: dict, direccion: dict | None = None) -> Ubicacion | None:
-    """Dónde poner una empresa en el mapa. Por orden: coordenadas de su web, municipio de la dirección de
-    su web y municipio (o código postal) del CSV. None si no hay forma de saberlo."""
+    """Dónde poner una empresa en el mapa. Por orden: coordenadas de su web, coordenadas de la lista (CSV),
+    municipio de la dirección de su web y municipio (o código postal) del CSV. None si no hay forma de saberlo."""
+    if direccion and direccion.get("precision") == "exacta" and en_espana(direccion.get("lat"), direccion.get("lon")):
+        return Ubicacion(direccion["lat"], direccion["lon"], "exacta", "web", "coordenadas de su web")
+    if c := coordenadas_csv(fila):
+        m = municipio_cercano(*c)
+        return Ubicacion(c[0], c[1], "exacta", "csv",
+                         "coordenadas de la lista" + (f" ({m.nombre})" if m else ""))
     if direccion:
-        if direccion.get("precision") == "exacta" and en_espana(direccion.get("lat"), direccion.get("lon")):
-            return Ubicacion(direccion["lat"], direccion["lon"], "exacta", "web", "coordenadas de su web")
         m = municipio_de(direccion.get("codigo_postal"), direccion.get("municipio"), direccion.get("provincia"))
         if m:
             return Ubicacion(m.lat, m.lon, "municipio", "web", f"centro de {m.nombre} (dirección de su web)")

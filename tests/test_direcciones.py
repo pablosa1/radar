@@ -3,6 +3,8 @@
 Páginas inventadas que imitan casos reales. Sin internet: las direcciones se sacan de lo ya descargado.
 """
 
+import json
+
 import respx
 from typer.testing import CliRunner
 
@@ -217,3 +219,19 @@ def test_guardar_y_borrar(con, tmp_path):
     with con:
         guardar(con, empresa, None)
     assert con.execute("SELECT COUNT(*) FROM direcciones").fetchone()[0] == 0
+
+
+def test_coordenadas_de_la_lista():
+    url = ("https://www.google.com/maps/place/X/data=!4m7!3m6!1s0xd6:0x29!8m2!3d37.9757126!4d-0.6839484!16s"
+           "?authuser=0&hl=es")
+    fila = {"extra_json": '{"csv_Google Maps URL": "%s"}' % url}
+    assert geo.coordenadas_csv(fila) == (37.975713, -0.683948)
+    u = geo.ubicar(fila)
+    assert (u.precision, u.origen) == ("exacta", "csv") and "Torrevieja" in u.texto
+    assert geo.coordenadas_csv({"extra_json": '{"Latitud": "38,3452", "Longitud": "-0,481"}'}) == (38.3452, -0.481)
+    assert geo.coordenadas_csv({"extra_json": '{"lat": "48.85", "lon": "2.35"}'}) is None  # París
+    mar = "https://www.google.com/maps/place/X/data=!3d35.67445!4d-6.8143"  # en el mar, frente a Marruecos
+    assert geo.coordenadas_csv({"extra_json": json.dumps({"Google Maps URL": mar})}) is None
+    assert geo.coordenadas_csv({"extra_json": '{"web": "https://www.google.com/maps/@37.6,-0.98,12z"}'}) is None
+    # La de la web manda sobre la de la lista.
+    assert geo.ubicar(fila, {"precision": "exacta", "lat": 37.99, "lon": -1.13}).origen == "web"
