@@ -165,15 +165,36 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
 .etapa time{font:400 15px Inter,sans-serif;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
 .etapa h3{font:400 30px/1.15 Newsreader,Georgia,serif;margin:6px 0 8px}
 .etapa p{color:var(--soft);max-width:560px;margin:0}
-.datos{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0;padding:0}
-.datos li{border:1px solid var(--line);border-radius:999px;padding:5px 14px;font-size:14px;color:var(--ink);opacity:0;transform:scale(.9);transition:opacity .4s,transform .4s}
-.etapa.vista .datos li{opacity:1;transform:none}
-.etapa.vista .datos li:nth-child(2){transition-delay:.12s}.etapa.vista .datos li:nth-child(3){transition-delay:.24s}.etapa.vista .datos li:nth-child(4){transition-delay:.36s}
+.recoge{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0;padding:0}
+.recoge li{border:1px solid var(--line);border-radius:999px;padding:5px 14px;font-size:14px;color:var(--ink);opacity:0;transform:scale(.9);transition:opacity .4s,transform .4s}
+.etapa.vista .recoge li{opacity:1;transform:none}
+.etapa.vista .recoge li:nth-child(2){transition-delay:.12s}.etapa.vista .recoge li:nth-child(3){transition-delay:.24s}.etapa.vista .recoge li:nth-child(4){transition-delay:.36s}
 .ruta-v .meta{border-top:1px solid var(--ink);padding-top:20px}
 .ruta-v .meta b{display:block;font:400 34px Newsreader,Georgia,serif}
 .ruta-v .meta span{color:var(--soft)}
-@media(prefers-reduced-motion:reduce){.etapa,.datos li{opacity:1!important;transform:none!important;transition:none}}
+@media(prefers-reduced-motion:reduce){.etapa,.recoge li{opacity:1!important;transform:none!important;transition:none}}
 @media(prefers-reduced-motion:reduce){.curva>svg{animation:none}}
+
+/* Ideas de la propuesta de referencia: etiquetas en píldora, títulos centrados, tarjetas, puntos de navegación */
+.band{padding-block:clamp(64px,9vw,128px)}
+.band>.wrap>h2,.band>.wrap>.intro,.band>.wrap>.pill{margin-inline:auto;text-align:center}
+.band>.wrap>.intro{text-wrap:balance}
+.final>div>h2,.final>div>.intro{text-align:left;margin-inline:0}
+.pill{display:flex;width:max-content;align-items:center;gap:8px;margin-bottom:22px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);font:600 11px/1 Inter,sans-serif;letter-spacing:.16em;text-transform:uppercase;box-shadow:0 1px 2px rgb(0 0 0/.04)}
+.pill i{width:6px;height:6px;border-radius:50%;background:var(--ink)}
+.calc,.rejilla>div,.final>div{border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:0 1px 2px rgb(0 0 0/.03),0 12px 32px -18px rgb(0 0 0/.12)}
+.calc{padding:clamp(20px,3vw,36px)}
+.rejilla>div,.final>div{padding:24px}
+.rejilla{gap:16px}
+#vPerdida{display:inline-block;padding:6px 18px;border-radius:999px;background:var(--ink);color:var(--bg)}
+.desliza{display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;margin:28px auto 0;font:600 11px/1 Inter,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);text-decoration:none}
+.desliza span{display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--line);border-radius:50%;color:var(--ink);font-size:14px;letter-spacing:0}
+.seccion-actual{font:600 12px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--soft);flex:none}
+.seccion-actual b{color:var(--ink);margin-right:6px}
+.puntos{position:fixed;right:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:10px;z-index:6}
+.puntos a{width:6px;height:6px;border-radius:50%;background:var(--line);transition:height .3s,background .3s}
+.puntos a.activo{height:22px;border-radius:4px;background:var(--ink)}
+@media(max-width:900px){.puntos,.seccion-actual{display:none}}
 </style>
 </head>
 <body>
@@ -181,6 +202,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   <div class="wrap">
     <a class="logo" href="#inicio" aria-label="Quórum, inicio"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M4 40 C 18 39, 26 34, 32 22 S 38 9, 40 8"/><circle cx="40" cy="8" r="5" fill="currentColor" stroke="none"/></svg>Quórum</a>
     <span class="para">Para Mafix Studios</span>
+    <span class="seccion-actual" id="seccionActual" aria-hidden="true"></span>
     <nav aria-label="Secciones">
       <a href="#dolor">Lo que os cuesta</a><a href="#recorrido">Cómo funciona</a><a href="#situacion">Cliente ideal</a><a href="#garantias">Garantías</a><a href="#inversion">Inversión</a><a href="#siguiente">Empezar</a>
     </nav>
@@ -200,6 +222,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
       </div>
     </div>
     <div class="fig curva" id="curva" role="img" aria-label="Curva del plan: alta y preparación en la semana 0, calentamiento desde la segunda semana hasta el día 14, primeros envíos desde el día 14 y primeras reuniones entre las semanas 3 y 5"><svg id="curvaSvg" aria-hidden="true"></svg></div>
+    <a class="desliza" href="#dolor">Desliza<span>↓</span></a>
     <ol class="hitos">
       <li><b>Semana 0</b><span>Alta y preparación</span></li>
       <li><b>Desde la segunda semana</b><span>Calentamiento</span></li>
@@ -209,8 +232,9 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band gris" id="dolor">
+<section class="band gris" data-n="01" data-etiqueta="Situación actual" id="dolor">
   <div class="wrap">
+    <p class="pill"><i></i>Situación actual</p>
     <h2>Primero, lo que os está costando hoy</h2>
     <p class="intro">Unas respuestas rápidas. Con ellas calculamos lo que se queda por el camino cada mes.</p>
     <div class="calc">
@@ -254,17 +278,18 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
 </section>
 
 
-<section class="band" id="recorrido">
+<section class="band" data-n="02" data-etiqueta="El sistema" id="recorrido">
   <div class="wrap">
+    <p class="pill"><i></i>El sistema</p>
     <h2>Del primer vistazo a vuestra agenda</h2>
     <p class="intro">Así llega un negocio hasta vosotros. Vosotros solo vais a las reuniones: <span id="tRecupera">recuperáis esas horas y trabajamos para llenar los huecos que podéis atender</span>.</p>
     <div class="ruta-v">
       <div class="via" aria-hidden="true"><i class="avance"></i><span class="avatar">👤</span></div>
       <ol>
-      <li class="etapa"><time>Semana 0</time><h3>Encontramos el negocio</h3><p>Repasamos los negocios de vuestros sectores y zonas y descartamos lo que no encaja: hostelería, competidores, vuestros clientes.</p><ul class="datos"><li>Sector</li><li>Zona</li><li>Tamaño</li><li>Web</li></ul></li>
-      <li class="etapa"><time>Semana 0</time><h3>Vemos si os necesita ahora</h3><p>Señales en su web de que está listo para invertir.</p><ul class="datos"><li>Anuncios en Meta o Google</li><li>Sin vídeo</li><li>Busca community manager</li></ul></li>
-      <li class="etapa"><time>Semana 0</time><h3>Miramos sus redes, una a una</h3><p>Los que no publican o lo hacen mal pasan delante.</p><ul class="datos"><li>Última publicación</li><li>Reels en 90 días</li><li>Seguidores</li><li>Calidad del contenido</li></ul></li>
-      <li class="etapa"><time>Semana 0</time><h3>Llegamos a quien decide</h3><p>El dueño, el fundador o el gerente, por su nombre.</p><ul class="datos"><li>Nombre y cargo</li><li>Email comprobado</li></ul></li>
+      <li class="etapa"><time>Semana 0</time><h3>Encontramos el negocio</h3><p>Repasamos los negocios de vuestros sectores y zonas y descartamos lo que no encaja: hostelería, competidores, vuestros clientes.</p><ul class="recoge"><li>Sector</li><li>Zona</li><li>Tamaño</li><li>Web</li></ul></li>
+      <li class="etapa"><time>Semana 0</time><h3>Vemos si os necesita ahora</h3><p>Señales en su web de que está listo para invertir.</p><ul class="recoge"><li>Anuncios en Meta o Google</li><li>Sin vídeo</li><li>Busca community manager</li></ul></li>
+      <li class="etapa"><time>Semana 0</time><h3>Miramos sus redes, una a una</h3><p>Los que no publican o lo hacen mal pasan delante.</p><ul class="recoge"><li>Última publicación</li><li>Reels en 90 días</li><li>Seguidores</li><li>Calidad del contenido</li></ul></li>
+      <li class="etapa"><time>Semana 0</time><h3>Llegamos a quien decide</h3><p>El dueño, el fundador o el gerente, por su nombre.</p><ul class="recoge"><li>Nombre y cargo</li><li>Email comprobado</li></ul></li>
       <li class="etapa"><time>Semanas 1 y 2</time><h3>Preparamos los buzones</h3><p>Ganan reputación poco a poco para llegar a la bandeja de entrada. Aún no se escribe a nadie.</p></li>
       <li class="etapa"><time>Desde el día 14</time><h3>Le escribimos sobre sus propias redes</h3><p>Un mensaje que solo puede ser para él. Respondemos a los interesados en menos de 4 horas laborables.</p></li>
       <li class="etapa"><time>Semanas 3 a 5</time><h3>Llega a vuestro calendario</h3><p>Una reunión con quien firma, con todo lo que hemos recogido y lo que respondió. Vuestra auditoría gratis ya empieza hecha.</p></li>
@@ -274,8 +299,9 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band gris" id="situacion">
+<section class="band gris" data-n="03" data-etiqueta="Cliente ideal" id="situacion">
   <div class="wrap">
+    <p class="pill"><i></i>Cliente ideal</p>
     <h2>Vuestro cliente ideal</h2>
     <div class="rejilla cinco">
       <div><h3>Perfil</h3><p>Alto ticket, de 5 a 50 empleados, lo lleva el dueño y puede invertir entre 500 y 1.800 € al mes.</p></div>
@@ -299,8 +325,9 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
 
 
 
-<section class="band" id="garantias">
+<section class="band" data-n="04" data-etiqueta="Garantías" id="garantias">
   <div class="wrap">
+    <p class="pill"><i></i>Garantías</p>
     <h2>Nuestras garantías</h2>
     <p class="intro">El riesgo lo asumimos nosotros: si no funciona, no seguís pagando por ello.</p>
     <div class="rejilla">
@@ -314,10 +341,11 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band gris" id="inversion">
+<section class="band gris" data-n="05" data-etiqueta="La inversión" id="inversion">
   <div class="wrap final">
     <div>
-      <h2>La inversión</h2>
+      <p class="pill"><i></i>La inversión</p>
+    <h2>La inversión</h2>
       <p class="intro">Una cuota mensual, sin permanencia. La cifra la cerramos en la llamada, ajustada a los clientes que podéis atender cada mes.</p>
       <h3 style="margin-top:28px">Qué incluye</h3>
       <ul class="incluye">
@@ -341,10 +369,11 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band" id="siguiente">
+<section class="band" data-n="06" data-etiqueta="Siguiente paso" id="siguiente">
   <div class="wrap final">
     <div>
-      <h2>Empezamos: una llamada de 20 minutos</h2>
+      <p class="pill"><i></i>Siguiente paso</p>
+    <h2>Empezamos: una llamada de 20 minutos</h2>
       <p class="intro">En la llamada cerramos la cuota, qué cuenta como reunión válida y el mínimo de la garantía, y ponemos fecha al arranque. Desde ese día, las primeras reuniones llegan entre las semanas 3 y 5.</p>
     </div>
     <div>
@@ -361,6 +390,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
 
 
 </main>
+<nav class="puntos" aria-label="Ir a sección"><a href="#dolor" title="Situación actual"></a><a href="#recorrido" title="El sistema"></a><a href="#situacion" title="Cliente ideal"></a><a href="#garantias" title="Garantías"></a><a href="#inversion" title="La inversión"></a><a href="#siguiente" title="Siguiente paso"></a></nav>
 
 <footer class="band pie">
   <div class="wrap">
@@ -384,6 +414,14 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
     `<div class="barra"><span>${t}${d ? `<small>${d}</small>` : ''}</span><div class="pista"><i style="width:${(n / max * 100).toFixed(1)}%"></i></div><b>${miles(n)}</b></div>`).join('');
 
 
+  const secciones = [...document.querySelectorAll('section[data-n]')], puntos = [...document.querySelectorAll('.puntos a')];
+  const actual = document.getElementById('seccionActual');
+  const marcar = () => {
+    let i = -1; secciones.forEach((s, k) => { if (s.getBoundingClientRect().top < innerHeight * 0.4) i = k; });
+    puntos.forEach((a, k) => a.classList.toggle('activo', k === i));
+    actual.innerHTML = i < 0 ? '' : `<b>${secciones[i].dataset.n}</b>${secciones[i].dataset.etiqueta}`;
+  };
+  addEventListener('scroll', marcar, {passive: true}); marcar();
   const ruta = document.querySelector('.ruta-v');
   const etapasEl = [...ruta.querySelectorAll('.etapa')];
   const avance = ruta.querySelector('.avance'), avatar = ruta.querySelector('.avatar');
