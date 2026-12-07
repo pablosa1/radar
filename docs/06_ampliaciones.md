@@ -17,7 +17,7 @@ Ideas para después de la versión 1. **Ninguna está hecha**: cada una se decid
 | 9 | IA para casos difíciles | Nombres y cargos en párrafos libres | Por uso | Clave de API y visto bueno del abogado | Medio |
 | 10 | Subir a Smartlead por API | Quitar la importación a mano | 0 € | Clave de Smartlead | Pequeño |
 | 11 | Instagram por API oficial | Estudio de redes automático en cuentas profesionales | 0 € | App de desarrollador de Meta y cuenta profesional de Instagram | Medio |
-| 12 | Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | Elegir servicio, clave en `.env` y aprobarlo | Pequeño |
+| 12 | Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | SerpApi ya se usa para encontrar webs (`radar buscar-web --buscador`); falta usarlo para las redes | Pequeño |
 | 13 | Calendario de llamadas compartido | Crece y el cliente ven las mismas llamadas, cada una con su ficha, y el cliente marca cómo fue | 0 € o el del calendario/hosting | Elegir cómo compartirlo (calendario por API, `.ics` o página propia) y aprobarlo | Medio |
 | 14 | Respuesta al instante a los interesados | Contestar en segundos y no en horas a quien responde con interés, con el enlace para reservar la llamada | Por uso (IA) y lo que cobre el servicio de envío | Webhook o API de Smartlead, decidir qué se contesta solo y visto bueno del abogado | Medio |
 

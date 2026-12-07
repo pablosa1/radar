@@ -5,8 +5,9 @@ import respx
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from radar.buscar_web import (asignar_web, busqueda_manual, candidatos, coincide, cola, ejecutar_busqueda,
-                              sin_web)
+from radar.buscar_web import (EmpresaSinWeb, asignar_web, busqueda_manual, candidatos, coincide, cola,
+                              dominios_propuestos, ejecutar_buscador, ejecutar_busqueda, sin_web)
+from radar.fuentes.serpapi import SerpApi
 from radar.cli import app
 from radar.descarga.cache import Cache
 from radar.errores import ErrorRadar
@@ -52,15 +53,28 @@ def test_candidatos_desde_el_nombre():
     assert candidatos("") == [] and candidatos(None) == [] and candidatos("de la") == []
 
 
+def _e(nombre="X", municipio=None, telefono=None, cp=None, direccion=None):
+    return EmpresaSinWeb(1, nombre, municipio, telefono, cp, direccion)
+
+
 def test_coincide_por_telefono_o_por_nombre_y_municipio():
-    assert coincide("<p>Llámanos: +34 968 12 34 56</p>", "X", None, "968123456")[0] == "alta"
-    assert coincide("<p>Ref. 1968123456 · 968-12-34-560</p>", "X", None, "968123456") is None
-    assert coincide("<p>Precio 968 €</p><p>123456</p>", "X", None, "968123456") is None
-    assert coincide("<a href='tel:+34968123456'>(968) 123.456</a>", "X", None, "+34 968 123 456")[0] == "alta"
+    assert coincide("<p>Llámanos: +34 968 12 34 56</p>", _e(telefono="968123456"))[0] == "alta"
+    assert coincide("<p>Ref. 1968123456 · 968-12-34-560</p>", _e(telefono="968123456")) is None
+    assert coincide("<p>Precio 968 €</p><p>123456</p>", _e(telefono="968123456")) is None
+    assert coincide("<a href='tel:+34968123456'>(968) 123.456</a>", _e(telefono="+34 968 123 456"))[0] == "alta"
     html = "<h1>Clínica Dental Sonrisa</h1><p>Avda. de Molina de Segura</p>"
-    assert coincide(html, "Clínica Dental Sonrisa S.L.", "Molina de Segura", None)[0] == "media"
-    assert coincide(html, "Clínica Dental Sonrisa", "Murcia", None) is None  # otro municipio
-    assert coincide("<h1>Sonrisa</h1> Molina de Segura", "Clínica Dental Sonrisa", "Molina de Segura", None) is None
+    assert coincide(html, _e("Clínica Dental Sonrisa S.L.", "Molina de Segura"))[0] == "media"
+    assert coincide(html, _e("Clínica Dental Sonrisa", "Murcia")) is None  # otro municipio
+    assert coincide("<h1>Sonrisa</h1> Molina de Segura", _e("Clínica Dental Sonrisa", "Molina de Segura")) is None
+
+
+def test_coincide_cruza_codigo_postal_y_calle():
+    html = "<h1>Inmobiliaria Sol</h1><p>C/ Mayor, 3 · 30500 Molina de Segura</p>"
+    alta = coincide(html, _e("Inmobiliaria Sol", cp="30500"))
+    assert alta[0] == "alta" and "código postal 30500" in alta[1]
+    assert coincide(html, _e("Inmobiliaria Sol", direccion="Calle Mayor, 3, Molina de Segura"))[0] == "alta"
+    assert coincide(html, _e("Otra Cosa", cp="30500", direccion="Calle Mayor 3"))[0] == "media"  # sin el nombre
+    assert coincide(html, _e("Inmobiliaria Sol", cp="30005")) is None
 
 
 def test_busqueda_manual_la_abre_una_persona():
@@ -214,3 +228,68 @@ def test_mismo_dominio_para_dos_empresas_no_es_error_interno(con, tmp_path):
     pruebas = [Prueba("sonrisa-ejemplo.es", "encontrada", "alta", "su teléfono")]
     _guardar(con, EmpresaSinWeb(e["id"], e["nombre"], None, None), pruebas)
     assert pruebas[0].resultado == "rechazada" and empresa(con, "Clínica Dental Sonrisa S.L.")["dominio"] is None
+
+
+
+# --- buscador (SerpApi, respuestas simuladas) ------------------------------------------------------
+
+SERP = {"search_metadata": {"status": "Success"},
+        "organic_results": [
+            {"position": 1, "title": "Sonrisa en Facebook", "link": "https://www.facebook.com/sonrisa"},
+            {"position": 2, "title": "Otra clínica", "link": "https://otra-clinica-ejemplo.es/"},
+            {"position": 3, "title": "Clínica Sonrisa Molina", "link": "https://www.sonrisamolina-ejemplo.es/contacto"}]}
+
+
+def test_dominios_propuestos_sin_redes_ni_repetidos():
+    enlaces = [{"link": "https://www.facebook.com/x"}, {"link": "https://a-ejemplo.es/1"},
+               {"link": "https://a-ejemplo.es/2"}, {"link": "https://b-ejemplo.es/"}]
+    propuestos, rechazados = dominios_propuestos(enlaces, lambda d: "excluida" if d == "b-ejemplo.es" else
+                                                 ("red" if d == "facebook.com" else None))
+    assert propuestos == ["a-ejemplo.es"] and [r.dominio for r in rechazados] == ["b-ejemplo.es"]
+
+
+@respx.mock
+def test_buscador_propone_y_cruza_con_la_fila(con, tmp_path):
+    lote_id = preparar(con, tmp_path)
+    con.execute("INSERT INTO webs_buscadas (empresa_id, dominio, resultado, metodo, buscada_en)"
+                " SELECT id, '-', 'no_coincide', 'nombre', 'x' FROM empresas WHERE dominio IS NULL")
+    con.commit()
+    busqueda = respx.get("https://serpapi.com/search").respond(200, json=SERP)
+    respx.get("https://otra-clinica-ejemplo.es/robots.txt").respond(404)
+    respx.get("https://otra-clinica-ejemplo.es/").respond(200, text="<h1>Otra</h1>", headers={"content-type": HTML})
+    respx.get("https://sonrisamolina-ejemplo.es/robots.txt").respond(404)
+    respx.get("https://sonrisamolina-ejemplo.es/").respond(200, text="<p>Tel. 968 123 456</p>",
+                                                          headers={"content-type": HTML})
+    api = SerpApi("clave-de-prueba", esperar=lambda _s: None)
+    empresas = sin_web(con, lote_id, metodo="buscador")
+    assert len(empresas) == 2 and sin_web(con, lote_id) == []  # ya buscadas por el nombre, no con el buscador
+    r = ejecutar_buscador(con, lote_id, empresas[:1], api, nuevo_cliente(), max_creditos=5)
+    assert (r.consultas, r.creditos, r.encontradas) == (1, 1.0, 1)
+    assert busqueda.calls[0].request.url.params["q"] == "Clínica Dental Sonrisa S.L. Molina de Segura"
+    e = empresa(con, "Clínica Dental Sonrisa S.L.")
+    assert (e["dominio"], e["web_encontrada"]) == ("sonrisamolina-ejemplo.es", "buscador")
+    assert con.execute("SELECT SUM(cantidad) FROM creditos WHERE verificador = 'serpapi'").fetchone()[0] == 1
+    assert [x.nombre for x in sin_web(con, lote_id, metodo="buscador")] == ["Reformas Pérez"]
+
+
+@respx.mock
+def test_buscador_respeta_el_limite_y_para_sin_creditos(con, tmp_path):
+    lote_id = preparar(con, tmp_path)
+    respx.get("https://serpapi.com/search").respond(429, json={"error": "Your account has run out of searches."})
+    api = SerpApi("clave-de-prueba", esperar=lambda _s: None)
+    r = ejecutar_buscador(con, lote_id, sin_web(con, lote_id, metodo="buscador"), api, nuevo_cliente(), max_creditos=5)
+    assert r.consultas == 0 and "sin créditos" in r.parada and r.sin_hacer == 2
+    r = ejecutar_buscador(con, lote_id, sin_web(con, lote_id, metodo="buscador"), api, nuevo_cliente(), max_creditos=0)
+    assert r.consultas == 0 and "límite" in r.parada
+
+
+def test_importa_las_columnas_de_google_maps(con, tmp_path):
+    ruta = tmp_path / "maps.csv"
+    ruta.write_text("Business,Category,Phone,Website,Email,Address\n"
+                    "Inmobiliaria Sol,Agencia inmobiliaria,968 11 22 33,,,\"Calle Mayor, 3, Murcia\"\n",
+                    encoding="utf-8")
+    importar_csv(con, ruta, "mafix", "l2")
+    e = empresa(con, "Inmobiliaria Sol")
+    assert (e["telefono"], e["sector"], e["sin_web_origen"]) == ("968 11 22 33", "Agencia inmobiliaria", "sin web")
+    lote_id = con.execute("SELECT id FROM lotes WHERE nombre = 'l2'").fetchone()[0]
+    assert sin_web(con, lote_id)[0].direccion == "Calle Mayor, 3, Murcia"

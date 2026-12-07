@@ -33,3 +33,12 @@ def crear_hunter(**opciones):
     if not clave:
         raise ErrorRadar("Falta HUNTER_API_KEY en .env (ver .env.example).")
     return HunterDominio(clave, **opciones)
+
+
+def crear_serpapi(**opciones):
+    from radar.fuentes.serpapi import SerpApi
+
+    clave = os.environ.get("SERPAPI_API_KEY", "").strip()
+    if not clave:
+        raise ErrorRadar("Falta SERPAPI_API_KEY en .env (ver .env.example). Se crea en serpapi.com/manage-api-key.")
+    return SerpApi(clave, **opciones)

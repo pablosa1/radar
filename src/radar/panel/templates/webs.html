@@ -4,8 +4,9 @@
 <p class="pequeno"><a href="/lotes/{{ c.lote.id }}">← {{ c.lote.nombre }}</a></p>
 <h1>Buscar webs · {{ c.lote.nombre }}</h1>
 <p class="sub">Empresas que llegaron sin web en el CSV: en su ficha de Google Maps no hay web (señal «Sin web en Google
-Maps»). <code>radar buscar-web</code> prueba dominios formados con su nombre y asigna solo la web donde aparece su
-teléfono; si solo coinciden nombre y municipio, la deja aquí para que la confirmes. Para el resto, abre la búsqueda en
+Maps»). <code>radar buscar-web</code> prueba dominios formados con su nombre y, con <code>--buscador serpapi</code>, las
+webs que propone el buscador. Cada web se cruza con los datos de su fila: se asigna sola con su teléfono, o con su
+nombre y su código postal o su calle; si solo coinciden nombre y municipio, la deja aquí para que la confirmes. Para el resto, abre la búsqueda en
 tu navegador y pega la web: Radar no busca en Google.</p>
 <p><strong>{{ c.cuenta.propuestas }}</strong> por confirmar · <strong>{{ c.cuenta.sin_web }}</strong> sin web ·
 <strong>{{ c.cuenta.encontradas }}</strong> con web encontrada</p>
@@ -17,7 +18,7 @@ tu navegador y pega la web: Radar no busca en Google.</p>
   <td><strong>{{ x.nombre or 'Sin nombre' }}</strong>
     <div class="pequeno">{% if x.municipio %}{{ x.municipio }}{% endif %}{% if x.telefono %} · {{ x.telefono }}{% endif %}</div></td>
   <td>{{ x.motivo or 'sin web' }}</td>
-  <td>{% if x.dominio %}{{ x.dominio }} <span class="pequeno">(encontrada {{ 'por su nombre' if x.web_encontrada == 'nombre' else 'a mano' }})</span>
+  <td>{% if x.dominio %}{{ x.dominio }} <span class="pequeno">(encontrada {{ {'nombre': 'por su nombre', 'buscador': 'con el buscador'}.get(x.web_encontrada, 'a mano') }})</span>
     {% else %}
     {% for p in x.propuestas %}
     <form method="post" action="/lotes/{{ c.lote.id }}/webs/{{ x.empresa_id }}" class="fila-formulario">
@@ -32,7 +33,7 @@ tu navegador y pega la web: Radar no busca en Google.</p>
       <div><button type="submit">Guardar</button></div>
     </form>
     {% if x.nombre %}<a class="pequeno" href="{{ x.busqueda }}" target="_blank" rel="noopener noreferrer">Buscar en el navegador</a>{% endif %}
-    {% if x.buscada and not x.propuestas %}<span class="pequeno"> · no la encontró por el nombre</span>{% endif %}
+    {% if x.buscada and not x.propuestas %}<span class="pequeno"> · la búsqueda automática no la encontró</span>{% endif %}
     {% endif %}</td>
 </tr>
 {% else %}<tr><td colspan="3" class="apagado">Todas las empresas del lote llegaron con web.</td></tr>{% endfor %}

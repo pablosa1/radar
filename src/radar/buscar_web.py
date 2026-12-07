@@ -77,18 +77,53 @@ def _digitos(texto: str) -> str:
     return re.sub(r"\D", "", texto)
 
 
-def coincide(html: str, nombre: str | None, municipio: str | None, telefono: str | None) -> tuple[str, str] | None:
-    """(confianza, por qué) si la portada es de ese negocio; None si no hay pruebas suficientes."""
-    tel = _digitos(telefono or "")[-9:]
+_TIPOS_VIA = {"calle", "c", "avenida", "avda", "av", "plaza", "pza", "paseo", "camino", "carretera", "ctra",
+              "ronda", "travesia", "glorieta", "poligono", "pol", "industrial", "urbanizacion", "urb", "partida",
+              "paraje", "pasaje", "carrer", "local", "bajo", "nave", "num", "km"}
+
+
+def _calle(direccion: str | None) -> list[str]:
+    """Las palabras del nombre de la calle ("Av. Gran Vía Escultor Salzillo, 12, Murcia" → gran, via, escultor...)."""
+    if not direccion:
+        return []
+    primera = sin_tildes(direccion).lower().split(",")[0]
+    return [p for p in re.findall(r"[a-z]+", primera) if len(p) >= 3 and p not in _TIPOS_VIA and p not in _VACIAS]
+
+
+def coincide(html: str, e: "EmpresaSinWeb") -> tuple[str, str] | None:
+    """(confianza, qué coincide) si la portada es de ese negocio, cruzándola con los datos de su fila;
+    None si no hay pruebas suficientes.
+
+    - alta (se asigna sola): su teléfono, o su nombre con su código postal o su calle.
+    - media (por confirmar): su nombre con su municipio, o su código postal con su calle sin el nombre.
+    """
+    vistos = []
+    tel = _digitos(e.telefono or "")[-9:]
     # Sus 9 cifras seguidas, separadas solo por espacios, puntos, guiones o paréntesis, y no dentro de otro número.
-    patron = r"(?<!\d)" + r"[\s.\-()]{0,3}".join(tel) + r"(?!\d)"
-    if len(tel) == 9 and re.search(patron, html.replace("&nbsp;", " ")):
-        return "alta", f"su teléfono ({tel}) aparece en la portada"
+    if len(tel) == 9 and re.search(r"(?<!\d)" + r"[\s.\-()]{0,3}".join(tel) + r"(?!\d)", html.replace("&nbsp;", " ")):
+        vistos.append(f"teléfono {tel}")
     texto = _texto(html)
-    utiles = [p for p in _palabras(nombre or "") if p not in _VACIAS and len(p) >= 3]
-    lugar = sin_tildes(municipio or "").lower().strip()
-    if utiles and all(re.search(rf"\b{re.escape(p)}\b", texto) for p in utiles) and lugar and lugar in texto:
-        return "media", f"aparecen su nombre y {municipio.strip()} en la portada"
+    utiles = [p for p in _palabras(e.nombre or "") if p not in _VACIAS and len(p) >= 3]
+    nombre = bool(utiles) and all(re.search(rf"\b{re.escape(p)}\b", texto) for p in utiles)
+    if nombre:
+        vistos.append("nombre")
+    lugar = " ".join(sin_tildes(e.municipio or "").lower().split())
+    municipio = bool(lugar) and re.search(rf"\b{re.escape(lugar)}\b", texto) is not None
+    if municipio:
+        vistos.append("municipio")
+    cp = _digitos(e.codigo_postal or "")
+    postal = len(cp) == 5 and re.search(rf"(?<!\d){cp}(?!\d)", texto) is not None
+    if postal:
+        vistos.append(f"código postal {cp}")
+    calle_palabras = _calle(e.direccion)
+    calle = bool(calle_palabras) and all(re.search(rf"\b{re.escape(p)}\b", texto) for p in calle_palabras)
+    if calle:
+        vistos.append("calle")
+    motivo = "coinciden con su fila: " + ", ".join(vistos)
+    if vistos and vistos[0].startswith("teléfono") or (nombre and (postal or calle)):
+        return "alta", motivo
+    if (nombre and municipio) or (postal and calle):
+        return "media", motivo
     return None
 
 
@@ -106,6 +141,8 @@ class EmpresaSinWeb:
     nombre: str | None
     municipio: str | None
     telefono: str | None
+    codigo_postal: str | None = None
+    direccion: str | None = None  # de una columna dirección, address, domicilio o calle del CSV
 
 
 async def _probar(cliente: ClienteDescarga, dominio: str, e: EmpresaSinWeb) -> Prueba:
@@ -144,9 +181,9 @@ async def _probar(cliente: ClienteDescarga, dominio: str, e: EmpresaSinWeb) -> P
     html = portada.texto
     if huella := detectar_aparcada(html):
         return Prueba(dominio, "aparcada", detalle=huella)
-    encaje = coincide(html, e.nombre, e.municipio, e.telefono)
+    encaje = coincide(html, e)
     if encaje is None:
-        return Prueba(dominio, "no_coincide", detalle="la portada no tiene su teléfono ni su nombre y municipio")
+        return Prueba(dominio, "no_coincide", detalle="la portada no coincide con los datos de su fila")
     confianza, motivo = encaje
     return Prueba(dominio, "encontrada" if confianza == "alta" else "por_confirmar", confianza, motivo)
 
@@ -205,17 +242,33 @@ def asignar_web(con: sqlite3.Connection, empresa_id: int, valor: str, metodo: st
     return dominio
 
 
-def sin_web(con: sqlite3.Connection, lote_id: int, *, forzar: bool = False) -> list[EmpresaSinWeb]:
-    """Empresas del lote sin web, con nombre y no excluidas. Sin `forzar`, solo las que no se buscaron."""
+COLUMNAS_DIRECCION = ("direccion", "address", "domicilio", "calle", "direccion_completa", "full_address")
+
+
+def _direccion(extra_json: str | None) -> str | None:
+    from radar.csv_entrada import clave_columna
+
+    extra = json.loads(extra_json) if extra_json else {}
+    for columna, valor in extra.items():
+        if clave_columna(columna) in COLUMNAS_DIRECCION and isinstance(valor, str) and valor.strip():
+            return valor.strip()
+    return None
+
+
+def sin_web(con: sqlite3.Connection, lote_id: int, *, forzar: bool = False, metodo: str = "nombre") -> list[EmpresaSinWeb]:
+    """Empresas del lote sin web, con nombre y no excluidas. Sin `forzar`, solo las que no se buscaron
+    con ese método (nombre: dominios formados con el nombre; buscador: SerpApi)."""
     excluidas = set(empresas_excluidas(con, lote_id))
     filas = con.execute(
-        "SELECT e.id, e.nombre, e.municipio, e.telefono,"
-        " EXISTS (SELECT 1 FROM webs_buscadas w WHERE w.empresa_id = e.id AND w.metodo = 'nombre') AS buscada"
+        "SELECT e.id, e.nombre, e.municipio, e.telefono, e.codigo_postal, e.extra_json,"
+        " EXISTS (SELECT 1 FROM webs_buscadas w WHERE w.empresa_id = e.id AND w.metodo = ?"
+        "         AND w.resultado != 'error') AS buscada"
         " FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
         " WHERE le.lote_id = ? AND e.dominio IS NULL AND e.nombre IS NOT NULL AND TRIM(e.nombre) != ''"
-        " ORDER BY e.id", (lote_id,)).fetchall()
-    return [EmpresaSinWeb(f["id"], f["nombre"], f["municipio"], f["telefono"]) for f in filas
-            if f["id"] not in excluidas and (forzar or not f["buscada"])]
+        " ORDER BY e.id", (metodo, lote_id)).fetchall()
+    return [EmpresaSinWeb(f["id"], f["nombre"], f["municipio"], f["telefono"], f["codigo_postal"],
+                          _direccion(f["extra_json"]))
+            for f in filas if f["id"] not in excluidas and (forzar or not f["buscada"])]
 
 
 @dataclass
@@ -270,29 +323,29 @@ async def _ejecutar(con, empresas, cliente, avisar) -> ResumenBusqueda:
     return resumen
 
 
-def _guardar(con: sqlite3.Connection, e: EmpresaSinWeb, pruebas: list[Prueba]) -> None:
+def _guardar(con: sqlite3.Connection, e: EmpresaSinWeb, pruebas: list[Prueba], metodo: str = "nombre") -> None:
     """Guarda cada empresa en cuanto termina; la web con confianza alta se asigna sola."""
     with con:
         for p in pruebas:
             if p.resultado == "encontrada":
                 continue  # la guarda asignar_web
             con.execute("INSERT INTO webs_buscadas (empresa_id, dominio, resultado, confianza, detalle, metodo,"
-                        " buscada_en) VALUES (?, ?, ?, ?, ?, 'nombre', ?)",
-                        (e.id, p.dominio, p.resultado, p.confianza, p.detalle, ahora()))
-        if not pruebas:
+                        " buscada_en) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (e.id, p.dominio, p.resultado, p.confianza, p.detalle, metodo, ahora()))
+        if not pruebas and metodo == "nombre":
             con.execute("INSERT INTO webs_buscadas (empresa_id, dominio, resultado, detalle, metodo, buscada_en)"
                         " VALUES (?, '-', 'no_coincide', 'el nombre no da ningún dominio probable', 'nombre', ?)",
                         (e.id, ahora()))
     for p in pruebas:
         if p.resultado == "encontrada":
             try:
-                asignar_web(con, e.id, p.dominio, "nombre", p.detalle)
+                asignar_web(con, e.id, p.dominio, metodo, p.detalle)
             except ErrorRadar as error:  # p. ej. otra empresa de la misma tanda se quedó antes ese dominio
                 p.resultado, p.detalle = "rechazada", str(error)[:200]
                 with con:
                     con.execute("INSERT INTO webs_buscadas (empresa_id, dominio, resultado, detalle, metodo,"
-                                " buscada_en) VALUES (?, ?, 'rechazada', ?, 'nombre', ?)",
-                                (e.id, p.dominio, p.detalle, ahora()))
+                                " buscada_en) VALUES (?, ?, 'rechazada', ?, ?, ?)",
+                                (e.id, p.dominio, p.detalle, metodo, ahora()))
 
 
 # --- cola del panel --------------------------------------------------------------------------------
@@ -328,7 +381,122 @@ def cola(con: sqlite3.Connection, lote_id: int) -> list[PorBuscar]:
         propuestas = [] if f["dominio"] else [
             {"dominio": p["dominio"], "detalle": p["detalle"]} for p in pruebas if p["resultado"] == "por_confirmar"]
         salida.append(PorBuscar(f["id"], f["nombre"], f["municipio"], f["telefono"], f["sin_web_origen"], f["dominio"],
-                                f["web_encontrada"], propuestas, any(p["metodo"] == "nombre" for p in pruebas),
+                                f["web_encontrada"], propuestas, any(p["metodo"] in ("nombre", "buscador") for p in pruebas),
                                 busqueda_manual(f["nombre"] or "", f["municipio"])))
     orden = lambda x: (x.dominio is not None, not x.propuestas, x.buscada)  # noqa: E731
     return sorted(salida, key=orden)
+
+
+# --- con un buscador (SerpApi) ---------------------------------------------------------------------
+
+def consulta_buscador(e: EmpresaSinWeb) -> str:
+    """Lo que se busca: el nombre y el municipio (nada de la persona)."""
+    return " ".join(x.strip() for x in (e.nombre or "", e.municipio or "") if x and x.strip())
+
+
+def dominios_propuestos(enlaces: list[dict], ocupado: Callable[[str], str | None], maximo: int = 5) -> tuple[list[str], list[Prueba]]:
+    """Dominios de los resultados (en su orden), sin redes, directorios, excluidos ni de otras empresas."""
+    propuestos, rechazados = [], []
+    for enlace in enlaces:
+        dominio = normalizar_dominio(enlace.get("link"))
+        if dominio is None or dominio in propuestos or any(r.dominio == dominio for r in rechazados):
+            continue
+        if motivo := ocupado(dominio):
+            if not plataforma_de(dominio):  # redes y directorios salen siempre: no merece la pena anotarlos
+                rechazados.append(Prueba(dominio, "rechazada", detalle=motivo))
+            continue
+        propuestos.append(dominio)
+        if len(propuestos) >= maximo:
+            break
+    return propuestos, rechazados
+
+
+@dataclass
+class ResumenBuscador(ResumenBusqueda):
+    consultas: int = 0
+    creditos: float = 0.0
+    parada: str | None = None
+    sin_hacer: int = 0
+
+
+def ejecutar_buscador(con: sqlite3.Connection, lote_id: int, empresas: list[EmpresaSinWeb], api, cliente: ClienteDescarga,
+                      *, max_creditos: float,
+                      avisar: Callable[[EmpresaSinWeb, list[Prueba]], None] = lambda *_: None) -> ResumenBuscador:
+    """Para cada empresa: una búsqueda en SerpApi (1 crédito) y, de los resultados, se visita la portada de
+    hasta 5 webs y se cruza con su fila (`coincide`). Se para al llegar a `max_creditos`."""
+    from radar.fuentes.cliente import ErrorFuente, SinCreditos, TiempoAgotado
+
+    inicio = ahora()
+    resumen = ResumenBuscador()
+    propuestas: list[tuple[EmpresaSinWeb, list[str], list[Prueba]]] = []
+    for i, e in enumerate(empresas):
+        if resumen.creditos + 1 > max_creditos:
+            resumen.parada = f"se alcanzó el límite de {max_creditos:g} créditos"
+            resumen.sin_hacer = len(empresas) - i
+            break
+        consulta = consulta_buscador(e)
+        try:
+            resultado = api.buscar(consulta)
+            creditos, estado, detalle = resultado.creditos, "consulta", f"{consulta} → {len(resultado.enlaces)} resultados"
+        except TiempoAgotado as error:  # pudo cobrarse
+            resultado, creditos, estado, detalle = None, 1.0, "error", str(error)
+            resumen.errores += 1
+        except ErrorFuente as error:
+            resumen.parada = f"sin créditos: {error}" if isinstance(error, SinCreditos) else str(error)
+            resumen.errores += not isinstance(error, SinCreditos)
+            resumen.sin_hacer = len(empresas) - i
+            break
+        resumen.consultas += 1
+        resumen.creditos += creditos
+        with con:
+            con.execute("INSERT INTO webs_buscadas (empresa_id, dominio, resultado, detalle, metodo, buscada_en)"
+                        " VALUES (?, '-', ?, ?, 'buscador', ?)", (e.id, estado, detalle[:200], ahora()))
+            if creditos:
+                con.execute("INSERT INTO creditos (verificador, email_id, cantidad, lote_id, gastado_en)"
+                            " VALUES ('serpapi', NULL, ?, ?, ?)", (creditos, lote_id, ahora()))
+        if resultado is not None:
+            dominios, rechazados = dominios_propuestos(resultado.enlaces, lambda d: motivo_no_valido(con, d, e.id))
+            propuestas.append((e, dominios, rechazados))
+
+    resumen_web = asyncio.run(_comprobar_propuestas(con, propuestas, cliente, avisar))
+    for campo in ("procesadas", "encontradas", "por_confirmar", "sin_resultado", "dominios_probados", "peticiones"):
+        setattr(resumen, campo, getattr(resumen_web, campo))
+    resumen.errores += resumen_web.errores
+    with con:
+        con.execute("INSERT INTO ejecuciones (fase, lote_id, inicio, fin, procesadas, errores, resumen_json)"
+                    " VALUES ('buscar_web_buscador', ?, ?, ?, ?, ?, ?)",
+                    (lote_id, inicio, ahora(), resumen.procesadas, resumen.errores,
+                     json.dumps({k: v for k, v in asdict(resumen).items() if k != "por_empresa"}, ensure_ascii=False)))
+    return resumen
+
+
+async def _comprobar_propuestas(con, propuestas, cliente, avisar) -> ResumenBusqueda:
+    resumen = ResumenBusqueda()
+    semaforo = asyncio.Semaphore(EMPRESAS_EN_PARALELO)
+    async with cliente:
+        async def una(e: EmpresaSinWeb, dominios: list[str], rechazados: list[Prueba]) -> None:
+            pruebas = list(rechazados)
+            try:
+                async with semaforo:
+                    for dominio in dominios:
+                        prueba = await _probar(cliente, dominio, e)
+                        pruebas.append(prueba)
+                        if prueba.resultado == "encontrada":
+                            break
+                _guardar(con, e, pruebas, "buscador")
+            except Exception as error:
+                resumen.errores += 1
+                pruebas = [Prueba("-", "sin_respuesta", detalle=f"error interno: {type(error).__name__}: {error}")]
+            resumen.procesadas += 1
+            resumen.dominios_probados += len(dominios)
+            if any(p.resultado == "encontrada" for p in pruebas):
+                resumen.encontradas += 1
+            elif any(p.resultado == "por_confirmar" for p in pruebas):
+                resumen.por_confirmar += 1
+            else:
+                resumen.sin_resultado += 1
+            avisar(e, pruebas)
+
+        await asyncio.gather(*(una(*p) for p in propuestas))
+        resumen.peticiones = cliente.peticiones
+    return resumen

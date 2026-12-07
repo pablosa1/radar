@@ -77,7 +77,7 @@ def sin_web_maps(ctx: Contexto) -> Observacion:
         return Observacion(False, "el CSV trae su web", None, "alta")
     evidencia = f"el CSV no trae web ({ctx.sin_web_origen})"
     if ctx.dominio and ctx.web_encontrada:
-        como = "por su nombre" if ctx.web_encontrada == "nombre" else "a mano"
+        como = {"nombre": "por su nombre", "buscador": "con el buscador"}.get(ctx.web_encontrada, "a mano")
         evidencia += f"; su web, encontrada después {como}: {ctx.dominio}"
     return Observacion(True, evidencia, f"https://{ctx.dominio}/" if ctx.dominio else None, "alta")
 

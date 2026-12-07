@@ -31,11 +31,13 @@ COLUMNAS_RECONOCIDAS = ("nombre", "municipio", "sector", "telefono", "fuente", "
                         "empleados")
 # Otros nombres de columna (ya pasados por clave_columna: minúsculas, sin tildes, "_" por espacios).
 ALIAS = {
+    "nombre": ("business", "empresa", "nombre_empresa", "nombre_comercial", "negocio", "name"),
+    "sector": ("category", "categoria", "actividad"),
     "codigo_postal": ("cp", "c.p.", "c_p", "cod_postal", "postal"),
     "empleados": ("n_empleados", "no_empleados", "num_empleados", "numero_de_empleados", "n.o_empleados",
                   "trabajadores", "plantilla"),
     "municipio": ("localidad", "poblacion", "ciudad"),
-    "telefono": ("tel", "tlf", "movil"),
+    "telefono": ("tel", "tlf", "movil", "phone", "telephone"),
 }
 ALIAS_WEB = ("web", "pagina_web", "sitio_web", "website", "url")
 # Columnas con el nombre de quien decide, por orden de preferencia (se usa la primera que haya).

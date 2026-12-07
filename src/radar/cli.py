@@ -186,44 +186,102 @@ def buscar_web(
     lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
     limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
     forzar: bool = typer.Option(False, "--forzar", help="Volver a buscar aunque ya se buscara."),
+    buscador: str = typer.Option(None, "--buscador", help="Además, buscar con una API de búsqueda: serpapi."),
+    max_creditos: float = typer.Option(0, "--max-creditos", min=0, help="Búsquedas de pago como mucho (con --buscador)."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación antes de gastar créditos."),
 ) -> None:
-    """Busca la web de las empresas que llegaron sin ella, a partir de su nombre (sin buscadores)."""
+    """Busca la web de las empresas que llegaron sin ella: dominios formados con su nombre (gratis) y, con
+    --buscador serpapi, las webs que propone el buscador. Cada web se cruza con los datos de su fila."""
     from radar.buscar_web import MAX_CANDIDATOS, ejecutar_busqueda, sin_web
     from radar.descarga.cliente import ClienteDescarga
     from radar.importar import id_de_lote
 
+    if buscador is not None and buscador != "serpapi":
+        _fallar(ErrorRadar(f"Buscador desconocido: {buscador}. Por ahora solo serpapi."))
+    if buscador and not max_creditos:
+        _fallar(ErrorRadar("Con --buscador hace falta --max-creditos N (búsquedas de pago como mucho)."))
     con = conectar(ruta_bd())
     try:
         cliente = ClienteDescarga(contacto())
         lote_id = id_de_lote(con, lote)
     except ErrorRadar as error:
         _fallar(error)
-    empresas = sin_web(con, lote_id, forzar=forzar)
-    if limite is not None:
-        empresas = empresas[:limite]
-    if not empresas:
-        typer.echo(f"Lote {lote}: no hay empresas sin web por buscar (con nombre y no excluidas).")
-        return
-    n = len(empresas)
-    typer.echo(f"Lote {lote}: se busca la web de {n} empresas sin web, probando como mucho {MAX_CANDIDATOS}"
-               f" dominios formados con su nombre (hasta {MAX_CANDIDATOS * 3 * n} peticiones, gratis)."
-               f" Identificador: {cliente.user_agent}")
 
     def avisar(e, pruebas):
-        final = next((p for p in pruebas if p.resultado == "encontrada"), None)             or next((p for p in pruebas if p.resultado == "por_confirmar"), None)
-        texto = f"{final.dominio} ({'asignada' if final.resultado == 'encontrada' else 'por confirmar'}:"                 f" {final.detalle})" if final else "no encontrada"
+        final = next((p for p in pruebas if p.resultado == "encontrada"), None) \
+            or next((p for p in pruebas if p.resultado == "por_confirmar"), None)
+        texto = f"{final.dominio} ({'asignada' if final.resultado == 'encontrada' else 'por confirmar'}:" \
+                f" {final.detalle})" if final else "no encontrada"
         typer.echo(f"  {e.nombre}: {texto}")
 
-    r = ejecutar_busqueda(con, lote_id, empresas, cliente, avisar=avisar)
-    typer.echo(f"Hecho: {r.procesadas} empresas · {r.encontradas} con web asignada · {r.por_confirmar} por confirmar"
-               f" · {r.sin_resultado} sin encontrar. {r.dominios_probados} dominios probados, {r.peticiones} peticiones.")
-    if r.por_confirmar or r.sin_resultado:
-        typer.echo("Las que faltan, a mano: radar panel → el lote → Buscar webs (Radar no busca en Google: la búsqueda"
-                   " la abres tú).")
-    if r.encontradas:
-        typer.echo(f"Las webs asignadas quedan pendientes de perfil: radar perfil --lote {lote}")
-    if r.errores:
-        typer.echo(f"Aviso: {r.errores} empresas dieron un error interno de Radar. Revísalo.")
+    def informar(r):
+        typer.echo(f"Hecho: {r.procesadas} empresas · {r.encontradas} con web asignada · {r.por_confirmar} por"
+                   f" confirmar · {r.sin_resultado} sin encontrar. {r.dominios_probados} dominios probados,"
+                   f" {r.peticiones} peticiones a webs.")
+        if r.errores:
+            typer.echo(f"Aviso: {r.errores} empresas dieron un error interno de Radar. Revísalo.")
+
+    empresas = sin_web(con, lote_id, forzar=forzar)[:limite] if limite else sin_web(con, lote_id, forzar=forzar)
+    if empresas:
+        n = len(empresas)
+        typer.echo(f"Lote {lote}: se busca la web de {n} empresas sin web, probando como mucho {MAX_CANDIDATOS}"
+                   f" dominios formados con su nombre (hasta {MAX_CANDIDATOS * 3 * n} peticiones, gratis)."
+                   f" Identificador: {cliente.user_agent}")
+        informar(ejecutar_busqueda(con, lote_id, empresas, cliente, avisar=avisar))
+    else:
+        typer.echo(f"Lote {lote}: no hay empresas sin web por buscar con su nombre (con nombre y no excluidas).")
+
+    if buscador:
+        _buscar_web_con_buscador(con, lote, lote_id, limite, forzar, max_creditos, si, avisar, informar)
+
+    quedan = len(sin_web(con, lote_id, forzar=True))
+    if quedan:
+        typer.echo(f"Siguen sin web {quedan} empresas: confírmalas o pégalas a mano en radar panel → el lote → Buscar"
+                   " webs.")
+    typer.echo(f"Las webs asignadas quedan pendientes de perfil: radar perfil --lote {lote}")
+
+
+def _buscar_web_con_buscador(con, lote, lote_id, limite, forzar, max_creditos, si, avisar, informar) -> None:
+    from radar.buscar_web import ejecutar_buscador, sin_web
+    from radar.descarga.cliente import ClienteDescarga
+    from radar.fuentes import crear_serpapi
+    from radar.fuentes.cliente import ErrorFuente
+
+    empresas = sin_web(con, lote_id, forzar=forzar, metodo="buscador")
+    if limite:
+        empresas = empresas[:limite]
+    typer.echo(f"\nBuscador (SerpApi): {len(empresas)} empresas siguen sin web y no se han buscado con el buscador.")
+    if not empresas:
+        typer.echo("Nada que buscar. No se ha gastado ningún crédito.")
+        return
+    typer.echo(f"Créditos estimados: {len(empresas)} (una búsqueda por empresa: nombre y municipio)"
+               f" · límite de esta ejecución: {max_creditos:g}")
+    if len(empresas) > max_creditos:
+        typer.echo(f"Aviso: con ese límite se buscan como mucho {int(max_creditos)} empresas.")
+    try:
+        api = crear_serpapi()
+    except ErrorRadar as error:
+        _fallar(error)
+    try:
+        try:
+            saldo = api.saldo()
+        except ErrorFuente as error:
+            _fallar(error)
+        if saldo is not None:
+            typer.echo(f"Saldo en SerpApi: {saldo:g} búsquedas.")
+        if not si and not typer.confirm("¿Buscar ahora? Gasta créditos reales", default=False):
+            typer.echo("Cancelado. No se ha gastado ningún crédito.")
+            return
+        r = ejecutar_buscador(con, lote_id, empresas, api, ClienteDescarga(contacto()), max_creditos=max_creditos,
+                              avisar=avisar)
+    finally:
+        api.cerrar()
+    typer.echo(f"Búsquedas: {r.consultas} · créditos gastados: {r.creditos:g}.")
+    informar(r)
+    if r.parada:
+        typer.echo(f"Parada: {r.parada}. Quedan {r.sin_hacer} sin buscar.")
+        if r.errores or "sin créditos" in r.parada:
+            raise typer.Exit(code=1)
 
 
 @app.command()
@@ -813,6 +871,8 @@ def todo(
                                              help="Créditos de LibreBOR para buscar administradores (0 = no se busca)."),
     max_creditos_hunter: float = typer.Option(0, "--max-creditos-hunter", min=0,
                                               help="Búsquedas de Hunter para las que sigan sin persona (0 = no)."),
+    max_creditos_buscador: float = typer.Option(0, "--max-creditos-buscador", min=0,
+                                                help="Búsquedas de SerpApi para encontrar webs (0 = no se busca)."),
     si: bool = typer.Option(False, "--si", help="No pedir confirmación antes de gastar créditos."),
 ) -> None:
     """Ejecuta todas las fases en orden: buscar web, perfil, señales, decisores, [borme], [hunter], verificar y exportar."""
@@ -820,7 +880,9 @@ def todo(
         _fallar(ErrorRadar("Elige una forma de buscar en el BORME: --borme (índice propio) o --max-creditos-borme"
                            " (LibreBOR)."))
     pasos = [
-        ("buscar web", lambda: buscar_web(lote=lote, limite=limite, forzar=False)),
+        ("buscar web", lambda: buscar_web(lote=lote, limite=limite, forzar=False,
+                                          buscador="serpapi" if max_creditos_buscador else None,
+                                          max_creditos=max_creditos_buscador, si=si)),
         ("perfil", lambda: perfil(lote=lote, limite=limite, forzar=False, sin_gtm=sin_gtm)),
         ("señales", lambda: senales(lote=lote, limite=limite, forzar=False)),
         ("decisores", lambda: decisores(lote=lote, limite=limite, forzar=False, max_candidatos=1)),

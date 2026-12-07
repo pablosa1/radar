@@ -46,3 +46,24 @@ plataformas:
   - covermanager.com
   - booksy.com
   - treatwell.es
+  # Directorios de empresas y portales que salen en los buscadores (radar buscar-web --buscador)
+  - einforma.com
+  - infocif.es
+  - axesor.es
+  - empresite.eleconomista.es
+  - eleconomista.es
+  - cylex.es
+  - infoisinfo.es
+  - qdq.com
+  - foursquare.com
+  - doctoralia.es
+  - top-doctors.es
+  - wikipedia.org
+  # Portales inmobiliarios
+  - idealista.com
+  - fotocasa.es
+  - habitaclia.com
+  - pisos.com
+  - yaencontre.com
+  - milanuncios.com
+  - wallapop.com

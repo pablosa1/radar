@@ -142,7 +142,7 @@ redes_revisadas(id, empresa_id, red,                -- instagram | facebook | ti
                 nota, autor, revisada_en)           -- estudio de redes a mano (docs/02); cuenta la última de cada red
 
 webs_buscadas(id, empresa_id, dominio, resultado,   -- encontrada | por_confirmar | no_coincide | no_existe | ...
-              confianza, detalle, metodo, buscada_en)  -- metodo: nombre (radar buscar-web) o manual (panel)
+              confianza, detalle, metodo, buscada_en)  -- metodo: nombre, buscador (SerpApi) o manual (panel)
 
 exportaciones(id, lote_id, archivo, email_id, exportada_en,
               persona_id)                            -- a quién iba (también con el genérico del plan B)
@@ -150,7 +150,7 @@ exportaciones(id, lote_id, archivo, email_id, exportada_en,
 ejecuciones(id, fase, lote_id, inicio, fin, procesadas, errores, resumen_json)
 ```
 
-Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_buscar_web.sql`, `empresas.sin_web_origen` (por qué la fila no traía web: señal `SIN_WEB_MAPS`), `empresas.web_encontrada` y la tabla `webs_buscadas`.
+Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_buscar_web.sql`, `empresas.sin_web_origen` (por qué la fila no traía web: señal `SIN_WEB_MAPS`), `empresas.web_encontrada` y la tabla `webs_buscadas`; la `010_buscador.sql` admite el método `buscador` (SerpApi; su gasto va a `creditos` como `serpapi`).
 
 ## Ficha del cliente
 
@@ -202,6 +202,7 @@ radar importar empresas.csv --cliente mafix --lote murcia-clinicas-01
 radar exclusiones importar exclusiones.csv  # columnas: tipo, valor, motivo
 radar exclusiones anadir dominio ejemplo.es --motivo "pidió baja"
 radar buscar-web --lote murcia-clinicas-01                # web de las empresas sin web, por su nombre (gratis)
+radar buscar-web --lote murcia-clinicas-01 --buscador serpapi --max-creditos 50   # y con SerpApi (de pago)
 radar perfil --lote murcia-clinicas-01
 radar senales --lote murcia-clinicas-01
 radar decisores --lote murcia-clinicas-01
@@ -216,7 +217,7 @@ radar redes --lote murcia-clinicas-01 [--limite 20]       # cola del estudio de 
 radar puntuar --lote murcia-clinicas-01
 radar exportar --lote murcia-clinicas-01
 radar todo --lote murcia-clinicas-01 --max-creditos 100   # todas las fases en orden
-           [--borme | --max-creditos-borme 20] [--max-creditos-hunter 10]
+           [--borme | --max-creditos-borme 20] [--max-creditos-hunter 10] [--max-creditos-buscador 50]
            # borme (índice propio o LibreBOR) y hunter solo si se dan
 radar estado --lote murcia-clinicas-01                   # resumen de cada fase
 radar olvidar --email persona@ejemplo.es                    # borra a una persona (derecho de supresión)

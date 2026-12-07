@@ -31,9 +31,11 @@ CSV de empresas
   1. IMPORTAR      normaliza dominios, quita duplicados, crea el lote
   │                fila sin web = sin web en Google Maps (señal SIN_WEB_MAPS)
   │
-  1b. BUSCAR WEB   dominios formados con el nombre; se asigna si su teléfono    (gratis)
-  │                está en la portada; si no, se confirma o se pega a mano en
-  │                el panel (la búsqueda la abre una persona, nunca Radar)
+  1b. BUSCAR WEB   dominios formados con el nombre                              (gratis)
+  │                + opcional: webs que propone SerpApi (nombre y municipio)    (de pago)
+  │                cada web se cruza con la fila (teléfono, nombre, municipio,
+  │                código postal, calle): alta → se asigna; media → se confirma
+  │                o se pega a mano en el panel
   │
   2. EXCLUIR       cruza con la lista de exclusión central (dominio y email)
   │
@@ -82,7 +84,8 @@ Para las filas sin web, con nombre y no excluidas (`radar buscar-web --lote <lot
 
 - Con el nombre se forman hasta 6 dominios probables, sin la forma jurídica: "Clínica Dental Sonrisa S.L." → `clinicadentalsonrisa.es`, `clinicadentalsonrisa.com`, `clinica-dental-sonrisa.es`… (también sin "de", "la", "y"…).
 - De cada uno: si existe (DNS), robots.txt y, si lo permite, la portada, con el mismo cliente y ritmo del perfil. Nunca redes sociales, directorios ni dominios excluidos o que ya son de otra empresa.
-- Solo vale si la web es de ese negocio: con su **teléfono** del CSV en la portada se asigna sola (confianza alta). Con su **nombre y su municipio** queda **por confirmar** en el panel (confianza media). Si no, no se asigna.
+- Con `--buscador serpapi --max-creditos N`, para las que siguen sin web: una búsqueda por empresa en SerpApi con su nombre y su municipio (1 crédito; estimación, saldo y confirmación antes, como Hunter). De los resultados se quitan redes, directorios, dominios excluidos y los que ya son de otra empresa, y se visitan como mucho 5 portadas. Es necesario porque el nombre de la web muchas veces no se parece al de la empresa. Ver docs/05, "Buscadores".
+- Solo vale si la web es de ese negocio: la portada se cruza con los datos de su fila. Se asigna sola (confianza alta) con su **teléfono**, o con su **nombre y su código postal o su calle** (columna dirección/Address). Queda **por confirmar** en el panel (confianza media) con su **nombre y su municipio**, o con su código postal y su calle sin el nombre. Si no, no se asigna.
 - El resto, a mano en el panel ("Buscar webs" en cada lote): la búsqueda ya preparada la abre una persona en su navegador y pega la web. Radar no busca en Google ni en ningún buscador.
 - Al asignar una web, la empresa queda pendiente de perfil y sigue el pipeline (`radar perfil`…). Cada dominio probado se guarda en `webs_buscadas` con su resultado. Sin `--forzar` no se repite la búsqueda.
 
