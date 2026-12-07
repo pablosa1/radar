@@ -86,7 +86,7 @@ a{color:inherit}
 .ruta li::before{content:"";position:absolute;top:-7px;left:0;width:12px;height:12px;border-radius:50%;background:var(--bg);border:1.6px solid var(--ink)}
 .ruta li:last-child::before{width:16px;height:16px;top:-9px;background:var(--ink)}
 .ruta p{margin-top:8px;color:var(--soft)}
-.ejemplo{margin-top:36px;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:28px;align-items:stretch}
+.ejemplo{margin-top:36px;display:grid;grid-template-columns:minmax(0,1fr);max-width:760px}
 .tarjeta{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:clamp(18px,2.4vw,28px)}
 .cab{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 16px;border-bottom:1px solid var(--line);padding-bottom:16px}
 .cab strong{display:block;font:400 26px/1.15 Newsreader,Georgia,serif}
@@ -247,20 +247,6 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
           <dt>Email</dt><dd>laura@clinicadentalejemplo.es</dd>
           <dt>Qué ofrecerle</dt><dd>Auditoría gratis de sus redes<small>Con el planning del próximo mes (Sistema de contenido)</small></dd>
         </dl>
-      </article>
-      <article class="tarjeta correo" aria-label="Primer email de ejemplo">
-        <div class="cab">
-          <span><b>Para:</b> laura@clinicadentalejemplo.es</span>
-          <span><b>Asunto:</b> El Instagram de la clínica</span>
-        </div>
-        <div class="cuerpo">
-          <p>Hola, Laura:</p>
-          <p>He visto que en la web de la clínica tenéis el píxel de Meta, así que imagino que ya estáis probando anuncios.</p>
-          <p>Me he fijado en que vuestro Instagram lleva desde junio sin publicar y en que no tenéis ni un reel. Con el día a día de la clínica es normal no tener tiempo para grabar, pero cada semana sin publicar es una semana en la que vuestros pacientes ven a otras clínicas y no a vosotros.</p>
-          <p>Tengo experiencia ayudando a clínicas como la vuestra a conseguir más pacientes a través de sus redes.</p>
-          <p>Si te parece, te preparo gratis una auditoría de vuestras redes con el planning del próximo mes. ¿Te viene bien una llamada de 20 minutos esta semana?</p>
-          <p>Un saludo,<br>Fran<br>Mafix Studios</p>
-        </div>
       </article>
     </div>
     <p class="nota">Ejemplo ilustrativo: la empresa, la persona y el email son inventados. Los mensajes los aprobáis vosotros antes del primer envío.</p>
