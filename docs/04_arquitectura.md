@@ -67,13 +67,17 @@ radar/
 │  │  ├─ hunter.py
 │  │  └─ reacher.py
 │  ├─ estudio_redes.py     # cola, formulario y señales del estudio de redes
+│  ├─ direcciones.py       # dirección física de la empresa con lo ya descargado (docs/03, apartado 5)
+│  ├─ geo.py               # municipios, códigos postales y centroides (INE/IGN), sin red
+│  ├─ enriquecimiento.py   # fases gratuitas una a una desde el panel, con lo que cambia en cada una
 │  ├─ puntuacion.py
 │  ├─ exportar.py
-│  ├─ datos/               # YAML de patrones: tecnologías, cargos, nombres, genéricos, frases de agencia
+│  ├─ datos/               # YAML de patrones: tecnologías, cargos, nombres, genéricos, frases de agencia;
+│  │                       # municipios.csv (INE/IGN, generado con scripts/generar_datos_geo.mjs)
 │  └─ panel/
 │     ├─ app.py
 │     ├─ templates/
-│     └─ static/
+│     └─ static/           # radar.css, mapa.js + provincias.json (IGN), enriquecer.js
 └─ tests/
    ├─ fixtures/            # HTML, robots.txt y sitemaps reales guardados
    └─ test_*.py
@@ -144,10 +148,14 @@ redes_revisadas(id, empresa_id, red,                -- instagram | facebook | ti
 exportaciones(id, lote_id, archivo, email_id, exportada_en,
               persona_id)                            -- a quién iba (también con el genérico del plan B)
 
+direcciones(empresa_id PK, calle, codigo_postal, municipio, provincia, lat, lon,
+            precision,                               -- exacta (coordenadas de su web) | municipio (centro del término)
+            metodo, confianza, evidencia, url_origen, notas, obtenida_en)   -- schema | mapa | texto; una por empresa
+
 ejecuciones(id, fase, lote_id, inicio, fin, procesadas, errores, resumen_json)
 ```
 
-Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`.
+Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_direcciones.sql`, la tabla `direcciones`.
 
 ## Ficha del cliente
 
@@ -201,6 +209,7 @@ radar exclusiones anadir dominio ejemplo.es --motivo "pidió baja"
 radar perfil --lote murcia-clinicas-01
 radar senales --lote murcia-clinicas-01
 radar decisores --lote murcia-clinicas-01
+radar direcciones --lote murcia-clinicas-01               # dirección física con lo ya descargado (sin peticiones)
 radar indexar-borme --provincias Murcia,Alicante          # índice propio del BORME (gratis; horas la 1.ª vez)
 radar indexar-borme --lote murcia-clinicas-01 [--desde 2015-01-01] [--hasta ...]  # provincias del lote
 radar borme --lote murcia-clinicas-01                     # administradores en el índice propio (gratis)
@@ -224,17 +233,20 @@ Todas las fases admiten `--limite N` (procesar solo N empresas) y `--forzar` (ig
 ## Panel local
 
 - Solo escucha en `127.0.0.1`, con un token aleatorio en la URL, como Sellbird.
-- Solo lectura, salvo exclusiones, revisiones manuales y el estudio de redes.
+- Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes, exportar y el enriquecimiento de un lote.
+  El enriquecimiento solo pasa fases gratuitas; lo que gasta créditos (verificar, LibreBOR, Hunter) sigue en la línea
+  de comandos, con su tope.
 
 Pantallas:
 
 1. **Lotes**: lista con el avance de cada fase, créditos gastados y número de empresas por grupo.
-2. **Empresas del lote**: tabla con filtros por grupo, señal, estado del email y municipio. Columnas: nombre, dominio, grupo, señales clave (etiquetas), persona, email y estado.
+2. **Empresas del lote**: tabla con filtros por grupo, señal, estado del email, municipio, provincia y servicio. Columnas: nombre, dominio (y dirección, si la hay), grupo, señales clave (etiquetas), persona, email y estado. Encima, un **mapa** propio (`mapa.js`, SVG sin teselas ni servicios externos): las provincias del IGN y un punto por empresa con el color de su grupo, en su dirección exacta si su web da coordenadas o en el centro de su municipio (más claro) si no. Clic en una provincia filtra por ella; "Filtrar por esta zona" filtra por lo que se ve tras acercar o moverse (parámetro `zona=sur,oeste,norte,este`). Canarias va en un recuadro. El mapa no lleva datos de personas.
 3. **Ficha de empresa**: todas las señales con su evidencia y un enlace a la URL de origen, personas, emails, historial, formulario de revisión manual (anuncios activos, apertura reciente) y enlace a su estudio de redes.
 4. **Estudio de redes**: la cola de cada lote (primero las pendientes y caducadas, por grupo y encaje), con el enlace a cada perfil (el anotado, el que enlaza su web o una búsqueda ya preparada que abre la persona) y un formulario corto por red (perfil, última publicación, publicaciones y reels en 90 días, seguidores, calidad y nota). Al guardar pasa a la siguiente; si hay un error, vuelve con lo escrito.
 5. **Exclusiones**: buscar, añadir e importar.
 6. **Créditos**: gasto por verificador y por lote.
 7. **Exportar**: botón por lote que genera los CSV (tres, y el del plan B si la ficha lo activa).
+8. **Enriquecimiento de datos** (`/lotes/<id>/enriquecer`): parte de la tabla del lote y, con el botón "Empezar enriquecimiento", pasa una a una las fases gratuitas en el orden de `radar todo`: perfil de la web → señales → decisores y emails (y otra vez las señales) → direcciones → puntuación. Cada dato que cambia (web, señales, persona, email, dirección, grupo guardado) se marca en la tabla con el valor de antes tachado y el nuevo resaltado, y sale en la columna "Cambios"; los pasos se ven avanzar (pendiente, en marcha, hecho, con su resumen). Antes de empezar dice cuántas peticiones hará. Sin `RADAR_CONTACTO` solo se pueden hacer los pasos sin internet. Corre en un hilo con su propia conexión, uno a la vez en todo el panel; "Parar" para al terminar el paso en marcha (una fase a medias dejaría datos a medias). El navegador pregunta el estado cada segundo (`/lotes/<id>/enriquecer/estado`, JSON) y enseña los cambios de uno en uno.
 
 Diseño: sobrio, en blanco, negro y grises, en la línea de la web de Crece. Tablas legibles, sin adornos.
 

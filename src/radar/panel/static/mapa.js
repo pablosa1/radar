@@ -45,7 +45,7 @@
   caja.appendChild(aviso);
 
   const parametros = new URLSearchParams(location.search);
-  const provinciaActual = parametros.get("provincia") || "";
+  const provinciaActual = datos.provincia || parametros.get("provincia") || "";
   function irCon(cambios) {
     const p = new URLSearchParams(location.search);
     for (const [k, v] of Object.entries(cambios)) { if (v) p.set(k, v); else p.delete(k); }

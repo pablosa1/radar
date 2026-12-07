@@ -178,3 +178,15 @@ Los puntos de acceso, la autenticación y el significado de cada respuesta se to
 En `candidatos` se guarda lo mismo que trae cada fuente externa (nombre, cargo, email solo de Hunter, detalle y página), y en `consultas` solo lo que se preguntó (CIF, razón social o dominio), el resultado y la fecha. El índice propio del BORME (`borme_*`) no guarda personas: solo sociedades, documentos y días revisados.
 
 No se guarda nada más de la persona: ni teléfono personal, ni foto, ni redes personales. Ver [05_cumplimiento.md](05_cumplimiento.md).
+
+## 5. Dirección física de la empresa (`radar direcciones`)
+
+Se saca de las páginas que ya descargaron el perfil y los decisores (contacto, portada, equipo, aviso legal y privacidad, en ese orden). **Ninguna petición nueva**: ni Google Maps, ni Nominatim, ni ningún geocodificador.
+
+- **Dónde se busca**, de más a menos fiable: datos estructurados `schema.org` (`PostalAddress`, `GeoCoordinates`), enlaces o mapas incrustados de Google Maps, OpenStreetMap o Apple Maps (de su URL salen las coordenadas o la dirección escrita) y el texto de la página (vía, número, código postal y municipio).
+- **Comprobaciones:** el código postal tiene que existir y el municipio tiene que ser de ese código (si no, manda el código). Un mapa a más de 60 km del municipio de la dirección no cuenta (suele ser la sede de otro sitio). Números que no son direcciones (pedidos, potencias en kW, teléfonos) se descartan.
+- **Posición en el mapa:** `exacta` si la web da coordenadas; si no, el centro del municipio (`municipio`). Con solo coordenadas, el municipio más cercano, y se anota.
+- **Municipios y códigos postales** (`src/radar/geo.py`): `datos/municipios.csv`, con los 8.132 municipios del INE, su centro y sus códigos postales, generado sin red por `scripts/generar_datos_geo.mjs` (datos del IGN, el INE y Opendatasoft, CC BY 4.0). Los nombres oficiales en otra lengua (Alacant, Elx, València…) se reconocen también en castellano (`municipios_alias.yaml`).
+- **Para qué sirve:** la provincia de la dirección cuenta para la zona del servicio si el CSV no la trae, y el panel sitúa la empresa en el mapa.
+- **Minimización:** del aviso legal o la política de privacidad de un **autónomo** (titular que no es una sociedad) no se guarda la calle, solo el código postal y el municipio: es su domicilio. De una sociedad, o de la página de contacto, sí.
+

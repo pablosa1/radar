@@ -320,19 +320,23 @@ def extraer(ctx: Contexto) -> Direccion | None:
     coordenadas: list[_Coordenadas] = []
     for pagina in _paginas(ctx):
         sopa = BeautifulSoup(pagina.texto[:2_000_000], "lxml")
+        texto = _visible(sopa)
+        encontradas, de_pagina = de_texto(texto, pagina.url), []
         for funcion in (de_schema, de_mapas):
             d, c = funcion(pagina, sopa)
-            candidatas += [(x, pagina.tipo) for x in d]
-            coordenadas += c
-        texto = _visible(sopa)
-        encontradas = de_texto(texto, pagina.url)
-        if encontradas and pagina.tipo in PAGINAS_LEGALES and not _titular_es_sociedad(texto, pagina.url):
+            encontradas += d
+            de_pagina += c
+        if pagina.tipo in PAGINAS_LEGALES and (encontradas or de_pagina) \
+                and not _titular_es_sociedad(texto, pagina.url):
+            # Es el domicilio de una persona: ni su calle ni sus coordenadas (minimización, docs/05).
+            de_pagina = []
             for d in encontradas:
                 if d.calle:
                     d.calle = None
                     d.evidencia = f"{d.codigo_postal} {d.municipio or ''}".strip()
                     d.notas.append("calle no guardada: el titular del aviso legal no es una sociedad")
         candidatas += [(x, pagina.tipo) for x in encontradas]
+        coordenadas += de_pagina
 
     elegida = min(candidatas, key=lambda x: _rango(*x))[0] if candidatas else None
     municipio = geo.municipio_de(elegida.codigo_postal, elegida.municipio) if elegida else None

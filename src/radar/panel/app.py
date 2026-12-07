@@ -7,7 +7,8 @@ Seguridad, porque el panel enseña datos personales:
   HttpOnly y SameSite=Strict y quita el token de la barra de direcciones.
 - Los formularios (POST) se rechazan si vienen de otro origen; la cookie Strict tampoco viaja desde
   otra web.
-- Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes y exportar (docs/04).
+- Solo lectura, salvo exclusiones, revisiones manuales, el estudio de redes, exportar y el enriquecimiento de un
+  lote (pasa las fases gratuitas; nunca las que gastan créditos) (docs/04).
 
 Los formularios se leen a mano (application/x-www-form-urlencoded), sin python-multipart: importar
 exclusiones es pegar el CSV en un cuadro de texto.
@@ -21,12 +22,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from radar.config import cargar_ficha, ruta_bd
+from radar import enriquecimiento
+from radar.config import cargar_ficha, contacto, ruta_bd
 from radar.db import conectar
 from radar.errores import ErrorRadar
 from radar.exclusion import TIPOS, anadir, importar_csv
@@ -333,5 +335,59 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
             raise ErrorRadar("No existe ese archivo")
         return FileResponse(ruta, media_type="text/csv", filename=archivo)
 
-    return app
+    # 7. Enriquecimiento de un lote -----------------------------------------------------------------
+    @app.get("/lotes/{lote_id}/enriquecer", response_class=HTMLResponse)
+    def ver_enriquecer(request: Request, lote_id: int):
+        from radar.perfil import empresas_pendientes
 
+        with _bd() as con:
+            lote = dict(datos.lote_por_id(con, lote_id))
+            filas = enriquecimiento.instantanea(con, lote_id)
+            pendientes = empresas_pendientes(con, lote_id)
+        trabajo = enriquecimiento.trabajo_de(lote_id)
+        otro = enriquecimiento.en_curso()
+        return pagina(request, "enriquecer.html", seccion="lotes", lote=lote, filas=list(filas.values()),
+                      campos=enriquecimiento.CAMPOS, pasos=enriquecimiento.PASOS, hay_contacto=bool(contacto()),
+                      perfil_pendientes=len(pendientes.empresas), perfil_recientes=pendientes.recientes,
+                      con_web=pendientes.con_web, trabajo=trabajo,
+                      otro=otro if otro is not None and otro.lote_id != lote_id else None,
+                      ficha=cargar_ficha(lote["cliente"]) is not None)
+
+    @app.post("/lotes/{lote_id}/enriquecer")
+    async def empezar_enriquecer(request: Request, lote_id: int):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_empezar_enriquecer, lote_id, campos)
+
+    def _empezar_enriquecer(lote_id: int, campos: dict[str, str]):
+        destino = f"/lotes/{lote_id}/enriquecer"
+        with _bd() as con:
+            datos.lote_por_id(con, lote_id)  # 404 si no existe
+        limite = campos.get("limite", "").strip()
+        if limite and (not limite.isdigit() or int(limite) < 1):
+            return avisar(destino, "El número de empresas tiene que ser un entero mayor que 0.", "error")
+        try:
+            enriquecimiento.empezar(lote_id, con_red=campos.get("red") == "1", limite=int(limite) if limite else None)
+        except ErrorRadar as error:
+            return avisar(destino, str(error), "error")
+        return RedirectResponse(destino, status_code=303)
+
+    @app.get("/lotes/{lote_id}/enriquecer/estado")
+    def estado_enriquecer(lote_id: int, avisos: int = 0, cambios: int = 0):
+        trabajo = enriquecimiento.trabajo_de(lote_id)
+        if trabajo is None:
+            return JSONResponse({"estado": "ninguno"})
+        return JSONResponse(trabajo.estado_desde(max(avisos, 0), max(cambios, 0)),
+                            headers={"Cache-Control": "no-store"})
+
+    @app.post("/lotes/{lote_id}/enriquecer/parar")
+    async def parar_enriquecer(request: Request, lote_id: int):
+        await _formulario(request)
+        trabajo = enriquecimiento.trabajo_de(lote_id)
+        if trabajo is None or trabajo.estado != "en_curso":
+            return avisar(f"/lotes/{lote_id}/enriquecer", "No hay ningún enriquecimiento en marcha en este lote.",
+                          "error")
+        trabajo.parar.set()
+        return avisar(f"/lotes/{lote_id}/enriquecer", "Se para al terminar el paso que está en marcha (una fase"
+                      " a medias dejaría datos a medias).")
+
+    return app

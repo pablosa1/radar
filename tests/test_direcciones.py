@@ -161,6 +161,14 @@ def test_aviso_legal_de_autonomo_sin_calle():
     assert d.precision == "municipio"
 
 
+def test_aviso_legal_de_autonomo_con_mapa_tampoco():
+    html = (F / "aviso_autonomo.html").read_text(encoding="utf-8").replace(
+        "</body>", '<iframe src="https://www.google.com/maps/embed?pb=!2d-1.6996!3d37.6772"></iframe>'
+        '<a href="https://www.google.com/maps?q=Calle+Rosales+3,+30800+Lorca">Cómo llegar</a></body>')
+    d = extraer(contexto(aviso_legal=html))
+    assert d.calle is None and d.precision == "municipio" and "Rosales" not in (d.evidencia or "")
+
+
 def test_aviso_legal_de_sociedad_con_calle():
     d = extraer(contexto(aviso_legal=(FIXTURES / "decisores" / "aviso_legal.html").read_text(encoding="utf-8")))
     assert d.calle == "Calle Mayor 1" and d.codigo_postal == "30001"

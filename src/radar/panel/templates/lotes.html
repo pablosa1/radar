@@ -15,7 +15,7 @@
 <tbody>
 {% for l in lotes %}{% set a = l.avance %}
 <tr>
-  <td><a href="/lotes/{{ l.id }}"><strong>{{ l.nombre }}</strong></a><div class="pequeno">creado {{ l.creado }}</div></td>
+  <td><a href="/lotes/{{ l.id }}"><strong>{{ l.nombre }}</strong></a><div class="pequeno">creado {{ l.creado }} · <a href="/lotes/{{ l.id }}/enriquecer">enriquecer</a></div></td>
   <td>{{ l.cliente }}</td>
   <td class="num">{{ a.total }}{% if a.sin_web or a.excluidas %}<div class="pequeno">{{ a.sin_web }} sin web · {{ a.excluidas }} excluidas</div>{% endif %}</td>
   <td class="num">{{ a.perfil_hecho }} / {{ a.a_procesar }}</td>

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block titulo %}Enriquecer {{ lote.nombre }}{% endblock %}
+{% macro celda(campo, f) -%}
+  {%- set v = f[campo] -%}
+  {%- if campo == 'senales' -%}
+    {%- for s in v[:4] %}<span class="etiqueta">{{ s }}</span>{% else %}<span class="apagado">—</span>{% endfor -%}
+    {%- if v|length > 4 %}<span class="pequeno mas" title="{{ v|join(' · ') }}">+{{ v|length - 4 }} más</span>{% endif -%}
+  {%- elif campo == 'grupo' -%}
+    {%- if v %}<span class="grupo grupo-{{ v.split()[0] }}">{{ v }}</span>{% else %}<span class="apagado">sin puntuar</span>{% endif -%}
+  {%- elif campo == 'web' -%}
+    <span class="web-{{ v.replace(' ', '_') }}">{{ v }}</span>
+  {%- else -%}
+    {%- if v %}{{ v }}{% else %}<span class="apagado">—</span>{% endif -%}
+  {%- endif -%}
+{%- endmacro %}
+{% block contenido %}
+<p class="pequeno"><a href="/lotes/{{ lote.id }}">← {{ lote.nombre }}</a></p>
+<h1>Enriquecimiento de datos</h1>
+<p class="sub">Lote {{ lote.nombre }} · cliente {{ lote.cliente }} · {{ filas|length }} empresas.
+Radar pasa las fases gratuitas una a una sobre la tabla y marca cada dato que cambia: <span class="ejemplo-cambio"><del>antes</del> después</span>.</p>
+
+<ol class="pasos" id="pasos" aria-label="Pasos del enriquecimiento">
+{% for p in pasos %}
+  <li class="paso pendiente" data-paso="{{ p.id }}">
+    <span class="paso-numero" aria-hidden="true">{{ loop.index }}</span>
+    <div class="paso-texto">
+      <strong>{{ p.nombre }}</strong>{% if p.red %} <span class="pequeno">· usa internet</span>{% endif %}
+      <div class="paso-estado pequeno">pendiente</div>
+      <div class="paso-resumen pequeno" hidden></div>
+      <details class="paso-detalle"><summary class="pequeno">qué hace</summary><p class="pequeno">{{ p.descripcion }}</p></details>
+    </div>
+  </li>
+{% endfor %}
+</ol>
+
+<section class="enr-controles" id="controles">
+  <form method="post" action="/lotes/{{ lote.id }}/enriquecer" id="form-empezar" {{ 'hidden' if trabajo and trabajo.estado == 'en_curso' }}>
+    <div class="fila-formulario">
+      <div>
+        <label class="casilla"><input type="checkbox" name="red" value="1" {{ 'checked' if hay_contacto }} {{ 'disabled' if not hay_contacto }}>
+          Usar internet: perfil de la web y decisores</label>
+        {% if hay_contacto %}
+        <div class="pequeno">{{ perfil_pendientes }} webs por descargar{% if perfil_recientes %} · {{ perfil_recientes }} con perfil reciente (se reutilizan){% endif %}:
+          entre {{ 3 * perfil_pendientes }} y {{ 7 * perfil_pendientes }} peticiones de perfil y hasta 6 páginas internas por empresa, gratis, a su ritmo y respetando robots.txt.</div>
+        {% else %}
+        <div class="pequeno">Falta <code>RADAR_CONTACTO</code> en <code>.env</code> (identifica a RadarBot ante las webs): solo se pueden hacer los pasos sin internet.</div>
+        {% endif %}
+      </div>
+      <div><label for="limite">Solo N empresas (opcional)</label>
+        <input type="text" id="limite" name="limite" inputmode="numeric" size="6" placeholder="todas"></div>
+      <div><button type="submit" {{ 'disabled' if otro }}>Empezar enriquecimiento</button></div>
+    </div>
+    {% if otro %}<p class="pequeno">Hay otro enriquecimiento en marcha (lote {{ otro.lote_id }}): espera a que termine.</p>{% endif %}
+    {% if not ficha %}<p class="pequeno">El cliente {{ lote.cliente }} no tiene ficha en <code>clientes/</code>: el paso de puntuación dará error.</p>{% endif %}
+    <p class="pequeno">No verifica emails ni consulta LibreBOR o Hunter: gastan créditos y se lanzan desde la línea de comandos con su tope (<code>radar verificar --lote {{ lote.nombre }} --max-creditos N</code>).</p>
+  </form>
+  <form method="post" action="/lotes/{{ lote.id }}/enriquecer/parar" id="form-parar" {{ 'hidden' if not (trabajo and trabajo.estado == 'en_curso') }}>
+    <button type="submit" class="secundario">Parar al terminar este paso</button>
+  </form>
+  <div class="enr-ahora" id="ahora" role="status" aria-live="polite"></div>
+</section>
+
+<div class="enr-cuerpo">
+  <div>
+    <div class="enr-barra">
+      <span id="contador" class="pequeno">{{ filas|length }} empresas · sin cambios todavía</span>
+      <label class="casilla pequeno"><input type="checkbox" id="solo-cambios"> Solo las que cambian</label>
+    </div>
+    <div class="enr-tabla">
+    <table id="tabla-enriquecer">
+    <thead><tr><th>Empresa</th>{% for campo, titulo in campos %}<th>{{ titulo }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for f in filas %}
+    <tr data-empresa="{{ f.id }}">
+      <td><a href="/empresas/{{ f.id }}?lote={{ lote.id }}"><strong>{{ f.nombre }}</strong></a><div class="pequeno">{{ f.dominio or 'sin web' }}</div></td>
+      {% for campo, _t in campos %}<td data-campo="{{ campo }}">{{ celda(campo, f) }}</td>{% endfor %}
+    </tr>
+    {% else %}
+    <tr><td colspan="{{ campos|length + 1 }}" class="apagado">El lote no tiene empresas.</td></tr>
+    {% endfor %}
+    </tbody>
+    </table>
+    </div>
+  </div>
+  <aside class="enr-registro" aria-label="Cambios">
+    <h2>Cambios</h2>
+    <ol id="feed" class="feed"><li class="apagado vacio">Aquí aparece cada dato nuevo, en orden.</li></ol>
+  </aside>
+</div>
+
+{% set nombres = {} %}{% for p in pasos %}{% set _ = nombres.update({p.id: p.nombre}) %}{% endfor %}
+<script type="application/json" id="datos-enriquecer">{{ {"lote": lote.id, "campos": campos, "activo": trabajo is not none, "nombres": nombres}|tojson }}</script>
+<script src="/static/enriquecer.js" defer></script>
+{% endblock %}

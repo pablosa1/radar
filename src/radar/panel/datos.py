@@ -123,6 +123,7 @@ class TablaLote:
     provincias: list[str] = field(default_factory=list)
     zona: tuple[float, float, float, float] | None = None  # sur, oeste, norte, este
     sin_ubicar: int = 0  # de las filas que se enseñan
+    provincia: str = ""  # la del filtro, con su nombre (aunque llegue el código del INE)
 
 
 def leer_zona(texto: str) -> tuple[float, float, float, float] | None:
@@ -148,7 +149,7 @@ def datos_mapa(tabla: "TablaLote") -> dict:
                "lat": f.lat, "lon": f.lon, "precision": f.precision, "ubicacion": f.ubicacion,
                "municipio": f.municipio, "provincia": f.provincia}
               for f in tabla.filas if f.lat is not None]
-    return {"puntos": puntos, "lote": tabla.lote["id"], "zona": tabla.zona,
+    return {"puntos": puntos, "lote": tabla.lote["id"], "zona": tabla.zona, "provincia": tabla.provincia,
             "provincias": {str(c).zfill(2): provincia_por_codigo(c) for c in range(1, 53)}}
 
 
@@ -220,7 +221,7 @@ def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal:
     return TablaLote(lote=dict(lote), ficha=ficha is not None, filas=filas, total=len(resultados), grupos=grupos,
                      senales=opciones, municipios=sorted(municipios, key=str.lower),
                      servicios=[sv["nombre"] for sv in (ficha or {}).get("servicios") or []],
-                     provincias=sorted(provincias, key=str.lower), zona=caja,
+                     provincias=sorted(provincias, key=str.lower), zona=caja, provincia=provincia,
                      sin_ubicar=sum(f.lat is None for f in filas))
 
 
