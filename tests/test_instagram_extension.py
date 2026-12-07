@@ -149,7 +149,7 @@ def test_api_de_la_extension(cliente, con, lote):  # noqa: F811
     cabecera = {"Authorization": f"Bearer {token()}"}
     assert externo.get("/api/extension/lotes", headers=cabecera).json()["lotes"][0]["nombre"] == "l1"
     perfiles = externo.get(f"/api/extension/cola?lote={lote}", headers=cabecera).json()["perfiles"]
-    assert [p["usuario"] for p in perfiles] == ["bpersonal"]
+    assert [p["usuario"] for p in perfiles if p["tipo"] == "perfil"] == ["bpersonal"]  # y las búsquedas, después
     b = perfiles[0]["empresa_id"]
     r = externo.post("/api/extension/instagram", headers=cabecera | {"Origin": "chrome-extension://abc"},
                      json={"empresa_id": b, "usuario": "bpersonal"} | leida())

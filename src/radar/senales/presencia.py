@@ -60,6 +60,8 @@ def confianza_ausencia(ctx: Contexto) -> str:
 
 @senal("NO_WEBSITE", "Sin web utilizable", "La web no existe, no carga, está aparcada o no hay web.")
 def no_website(ctx: Contexto) -> Observacion:
+    if ctx.web_marca and not ctx.dominio:
+        return Observacion(False, f"usa la web de su marca (franquicia o cadena): {ctx.web_marca}", ctx.web_marca, "alta")
     if ctx.estado_perfil is None:
         return desconocido("falta el perfil (radar perfil)")
     if ctx.estado_perfil in ESTADOS_SIN_WEB:
@@ -76,8 +78,12 @@ def sin_web_maps(ctx: Contexto) -> Observacion:
     if ctx.sin_web_origen is None:
         return Observacion(False, "el CSV trae su web", None, "alta")
     evidencia = f"el CSV no trae web ({ctx.sin_web_origen})"
+    if ctx.web_marca and not ctx.dominio:
+        return Observacion(False, evidencia + f", pero usa la web de su marca (franquicia o cadena): {ctx.web_marca}",
+                           ctx.web_marca, "alta")
     if ctx.dominio and ctx.web_encontrada:
-        como = {"nombre": "por su nombre", "buscador": "con el buscador"}.get(ctx.web_encontrada, "a mano")
+        como = {"nombre": "por su nombre", "buscador": "con el buscador",
+                "instagram": "porque la enlaza su Instagram"}.get(ctx.web_encontrada, "a mano")
         evidencia += f"; su web, encontrada después {como}: {ctx.dominio}"
     return Observacion(True, evidencia, f"https://{ctx.dominio}/" if ctx.dominio else None, "alta")
 

@@ -227,9 +227,11 @@ def _mediana(valores: list) -> float | None:
 
 
 def ultima_lectura(con: sqlite3.Connection, empresa_id: int) -> sqlite3.Row | None:
-    """La última lectura de la extensión de esta empresa."""
-    return con.execute("SELECT * FROM instagram_lecturas WHERE empresa_id = ? ORDER BY leida_en DESC, id DESC LIMIT 1",
-                       (empresa_id,)).fetchone()
+    """La última lectura de la extensión de esta empresa (sin las de cuentas descartadas: no eran suyas)."""
+    return con.execute("SELECT il.* FROM instagram_lecturas il WHERE il.empresa_id = ?"
+                       " AND NOT EXISTS (SELECT 1 FROM instagram_candidatos c WHERE c.empresa_id = il.empresa_id"
+                       " AND LOWER(c.usuario) = LOWER(il.usuario) AND c.resultado = 'descartada')"
+                       " ORDER BY il.leida_en DESC, il.id DESC LIMIT 1", (empresa_id,)).fetchone()
 
 
 def metricas_de(fila: sqlite3.Row) -> MetricasInstagram | None:
@@ -243,10 +245,13 @@ def metricas_de(fila: sqlite3.Row) -> MetricasInstagram | None:
 
 
 def medianas_lote(con: sqlite3.Connection, lote_id: int) -> MedianasLote:
-    """Medianas de las cuentas del lote leídas por la extensión (la última lectura de cada empresa)."""
+    """Medianas de las cuentas del lote leídas por la extensión (la última lectura de cada empresa). Sin las
+    cuentas propuestas por la búsqueda por el nombre que nadie ha confirmado."""
     filas = con.execute(
         "SELECT il.* FROM instagram_lecturas il JOIN lote_empresas le ON le.empresa_id = il.empresa_id"
-        " WHERE le.lote_id = ? ORDER BY il.leida_en, il.id", (lote_id,)).fetchall()
+        " WHERE le.lote_id = ? AND NOT EXISTS (SELECT 1 FROM instagram_candidatos c WHERE c.empresa_id = il.empresa_id"
+        " AND LOWER(c.usuario) = LOWER(il.usuario) AND c.resultado != 'confirmada')"
+        " ORDER BY il.leida_en, il.id", (lote_id,)).fetchall()
     ultima = {f["empresa_id"]: f for f in filas}
     metricas = [m for m in map(metricas_de, ultima.values()) if m is not None]
     return MedianasLote(len(metricas), _mediana([m.seguidores for m in metricas]),

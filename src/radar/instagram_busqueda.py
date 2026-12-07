@@ -1,0 +1,256 @@
+"""Buscar el Instagram de las empresas sin web por su nombre, con la extensión de Instagram.
+
+Decidido por el usuario el 2026-12-07 (docs/05, pendiente del abogado). Para las empresas del lote sin web
+propia y sin Instagram conocido, la extensión abre la búsqueda de Instagram con el nombre de la tabla y manda
+al panel las cuentas que salen (usuario y nombre de la cuenta). Aquí solo se guardan las que encajan con el
+nombre de la empresa (`encaja`): quedan propuestas y la extensión lee enseguida la mejor. Del resto de
+cuentas no se guarda nada.
+
+- Si el teléfono de la tabla sale en el perfil (bio o teléfono de contacto), la cuenta se confirma sola.
+- Si no, una persona la confirma o la descarta en el panel (lote → Buscar webs). Mientras, sus cifras no
+  cuentan en las señales ni en las medianas del lote.
+- Si la cuenta enlaza una web: con la cuenta confirmada se asigna como su web (si nadie más la tiene); si
+  no, queda por confirmar en Buscar webs.
+"""
+
+import json
+import re
+import sqlite3
+from datetime import date
+
+from radar.buscar_web import (_VACIAS, _palabras, asignar_web, de_otra_empresa, motivo_no_valido, telefono_en)
+from radar.db import ahora
+from radar.dominios import normalizar_dominio, plataforma_de
+from radar.errores import ErrorRadar
+from radar.instagram_extension import USUARIO_VALIDO
+from radar.nombres import sin_tildes
+
+MAX_CUENTAS = 200  # cuentas que se aceptan de una búsqueda
+MAX_PROPUESTAS = 3  # cuentas que se guardan por empresa
+MAX_CONSULTA = 80
+# Palabras que no distinguen a una empresa de otra: para encajar hacen falta las demás.
+GENERICAS = frozenset({
+    "inmobiliaria", "inmobiliarias", "inmobiliario", "inmo", "inmuebles", "agencia", "agencias", "servicios",
+    "gestion", "gestiones", "grupo", "real", "estate", "realestate", "casa", "casas", "pisos", "viviendas",
+    "propiedades", "ofertas", "venta", "ventas", "alquiler", "alquileres", "consulting", "asesores", "asesoria",
+    "oficina", "fincas", "hogar", "home", "homes", "properties", "property", "inversiones", "promociones",
+    "construcciones", "administracion", "administraciones", "clinica", "dental", "estudio", "centro", "spain",
+    "espana", "sociedad", "limitada", "the",
+})
+
+
+def palabras(nombre: str | None) -> list[str]:
+    """Las palabras con las que se compara un nombre: sin tildes, sin forma jurídica ni palabras vacías."""
+    return [p for p in _palabras(nombre or "") if p not in _VACIAS and len(p) >= 3]
+
+
+def consulta(nombre: str | None) -> str:
+    """Lo que se escribe en la búsqueda de Instagram: el nombre de la tabla, sin forma jurídica."""
+    texto = " ".join(" ".join(_palabras(nombre or "")).split())
+    return texto[:MAX_CONSULTA].strip()
+
+
+def encaja(nombre: str | None, usuario: str, nombre_cuenta: str | None) -> int | None:
+    """Puntos si la cuenta encaja con el nombre de la empresa; None si no.
+
+    Encaja si salen todas sus palabras distintivas (las que no están en GENERICAS; si todas lo son, todas),
+    como palabra del nombre de la cuenta o dentro del usuario ("solvia" en @solvia_alicante). Los puntos son
+    cuántas de sus palabras salen."""
+    todas = palabras(nombre)
+    if not todas:
+        return None
+    clave = [p for p in todas if p not in GENERICAS] or todas
+    usuario = sin_tildes(usuario or "").lower()
+    trozos_usuario = set(re.split(r"[._]+", usuario))
+    junto_usuario = re.sub(r"[^a-z0-9]", "", usuario)
+    de_la_cuenta = set(palabras(nombre_cuenta))
+    junto_cuenta = "".join(_palabras(nombre_cuenta or ""))
+
+    def sale(p: str) -> bool:
+        if p in de_la_cuenta or p in trozos_usuario:
+            return True
+        return len(p) >= 4 and (p in junto_usuario or p in junto_cuenta)
+
+    if not all(sale(p) for p in clave):
+        return None
+    return sum(sale(p) for p in todas)
+
+
+# --- Cola -----------------------------------------------------------------------------------------
+
+def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
+    """Empresas del lote sin web propia ni Instagram conocido, con nombre y sin buscar todavía."""
+    from radar.instagram_extension import usuario_de
+    from radar.puntuacion import cargar_empresas
+
+    ids = [f[0] for f in con.execute(
+        "SELECT e.id FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
+        " WHERE le.lote_id = ? AND e.dominio IS NULL AND TRIM(COALESCE(e.nombre, '')) != '' ORDER BY e.id",
+        (lote_id,))]
+    if not ids:
+        return []
+    buscadas = {f[0] for f in con.execute("SELECT DISTINCT empresa_id FROM instagram_busquedas")}
+    con_cuenta = {f[0] for f in con.execute(
+        "SELECT DISTINCT empresa_id FROM instagram_candidatos WHERE resultado != 'descartada'")}
+    salida = []
+    for e in cargar_empresas(con, lote_id, ids):
+        if e.excluida or e.id in buscadas or e.id in con_cuenta or usuario_de(e) is not None:
+            continue
+        texto = consulta(e.fila.get("nombre"))
+        if texto:
+            salida.append({"tipo": "buscar", "empresa_id": e.id, "nombre": e.fila.get("nombre") or "",
+                           "consulta": texto})
+    return salida
+
+
+def candidata(con: sqlite3.Connection, empresa_id: int) -> str | None:
+    """La cuenta propuesta o confirmada por la búsqueda (primero la confirmada)."""
+    fila = con.execute(
+        "SELECT usuario FROM instagram_candidatos WHERE empresa_id = ? AND resultado IN ('confirmada', 'propuesta')"
+        " ORDER BY resultado = 'confirmada' DESC, id LIMIT 1", (empresa_id,)).fetchone()
+    return fila[0] if fila else None
+
+
+def estado_candidata(con: sqlite3.Connection, empresa_id: int, usuario: str) -> str | None:
+    """propuesta, confirmada o descartada si la cuenta salió de la búsqueda por el nombre; None si no."""
+    fila = con.execute("SELECT resultado FROM instagram_candidatos WHERE empresa_id = ? AND LOWER(usuario) = LOWER(?)",
+                       (empresa_id, usuario)).fetchone()
+    return fila[0] if fila else None
+
+
+# --- Lo que manda la extensión ------------------------------------------------------------------------
+
+def _cuentas(cuerpo: dict) -> list[dict]:
+    cuentas = cuerpo.get("cuentas")
+    if not isinstance(cuentas, list) or len(cuentas) > MAX_CUENTAS:
+        raise ErrorRadar("Dato no válido: cuentas")
+    salida, vistas = [], set()
+    for c in cuentas:
+        if not isinstance(c, dict):
+            raise ErrorRadar("Dato no válido: cuenta")
+        usuario = str(c.get("usuario") or "").lstrip("@")
+        nombre = c.get("nombre")
+        if not USUARIO_VALIDO.fullmatch(usuario) or (nombre is not None and not isinstance(nombre, str)):
+            raise ErrorRadar("Dato no válido: cuenta")
+        if usuario.lower() in vistas:
+            continue
+        vistas.add(usuario.lower())
+        salida.append({"usuario": usuario, "nombre": " ".join((nombre or "").split())[:120] or None})
+    return salida
+
+
+def guardar_busqueda(con: sqlite3.Connection, empresa_id: int, cuerpo: dict) -> tuple[str, list[dict]]:
+    """Guarda las cuentas que encajan con el nombre (como mucho MAX_PROPUESTAS). Devuelve (resumen, perfiles
+    que la extensión debe leer ahora: la mejor propuesta)."""
+    if cuerpo.get("estado") != "resultados":
+        raise ErrorRadar("Estado no válido")
+    empresa = con.execute("SELECT nombre FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
+    if empresa is None:
+        raise ErrorRadar("No existe esa empresa")
+    cuentas = _cuentas(cuerpo)
+    texto = " ".join(str(cuerpo.get("consulta") or "").split())[:200] or consulta(empresa["nombre"])
+    puntuadas = [(puntos, i, c) for i, c in enumerate(cuentas)
+                 if (puntos := encaja(empresa["nombre"], c["usuario"], c["nombre"])) is not None]
+    mejores = [c for _p, _i, c in sorted(puntuadas, key=lambda x: (-x[0], x[1]))][:MAX_PROPUESTAS]
+    with con:
+        con.execute("INSERT INTO instagram_busquedas (empresa_id, consulta, cuentas, encajan, buscada_en)"
+                    " VALUES (?, ?, ?, ?, ?)", (empresa_id, texto, len(cuentas), len(mejores), ahora()))
+        for c in mejores:
+            con.execute("INSERT OR IGNORE INTO instagram_candidatos (empresa_id, usuario, nombre, resultado, detalle,"
+                        " creado_en) VALUES (?, ?, ?, 'propuesta', ?, ?)",
+                        (empresa_id, c["usuario"], c["nombre"], f"encaja con su nombre (búsqueda «{texto}»)",
+                         ahora()))
+    leer = [{"tipo": "perfil", "empresa_id": empresa_id, "usuario": c["usuario"]} for c in mejores
+            if estado_candidata(con, empresa_id, c["usuario"]) == "propuesta"][:1]
+    resumen = f"{len(cuentas)} cuentas en la búsqueda · {len(mejores)} encajan con el nombre"
+    if leer:
+        resumen += f" · se lee @{leer[0]['usuario']}"
+    return resumen, leer
+
+
+def confirmar_si_coincide(con: sqlite3.Connection, empresa_id: int, usuario: str, datos: dict | None,
+                          telefono_leido: str | None) -> bool:
+    """Tras leer una cuenta propuesta: la confirma si el teléfono de la tabla sale en su perfil."""
+    fila = con.execute("SELECT telefono FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
+    textos = [(datos or {}).get("biografia") or "", telefono_leido or ""]
+    tel = next((t for texto in textos if (t := telefono_en(texto, fila["telefono"] if fila else None))), None)
+    if tel is None:
+        return False
+    with con:
+        con.execute("UPDATE instagram_candidatos SET resultado = 'confirmada', detalle = ? WHERE empresa_id = ?"
+                    " AND LOWER(usuario) = LOWER(?)", (f"su teléfono {tel} sale en su perfil", empresa_id, usuario))
+        con.execute("UPDATE instagram_candidatos SET resultado = 'descartada', detalle = 'se confirmó otra cuenta'"
+                    " WHERE empresa_id = ? AND LOWER(usuario) != LOWER(?) AND resultado = 'propuesta'",
+                    (empresa_id, usuario))
+    return True
+
+
+def proponer_web(con: sqlite3.Connection, empresa_id: int, usuario: str, web: str | None, fiable: bool) -> str | None:
+    """La web que enlaza su Instagram, para una empresa sin web. Con una cuenta fiable (confirmada o anotada)
+    se asigna sola si nadie más la tiene; si no, queda por confirmar. Devuelve qué se hizo, o None."""
+    fila = con.execute("SELECT dominio, web_marca FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
+    dominio = normalizar_dominio(web) if web else None
+    if fila is None or fila["dominio"] is not None or fila["web_marca"] is not None or dominio is None:
+        return None
+    if plataforma_de(dominio) or con.execute(
+            "SELECT 1 FROM webs_buscadas WHERE empresa_id = ? AND metodo = 'instagram' AND dominio = ?",
+            (empresa_id, dominio)).fetchone():
+        return None
+    detalle = f"la enlaza su Instagram @{usuario} "
+    if fiable and motivo_no_valido(con, dominio, empresa_id) is None:
+        asignar_web(con, empresa_id, dominio, "instagram", detalle)
+        return f"web asignada: {dominio}"
+    if motivo := motivo_no_valido(con, dominio, empresa_id, compartida=True):
+        resultado, detalle = "rechazada", f"{detalle}; {motivo}"
+    else:
+        otra = de_otra_empresa(con, dominio, empresa_id)
+        resultado, detalle = "por_confirmar", detalle + (f" ({otra}: ¿la web de su marca?)" if otra else "")
+    with con:
+        con.execute("INSERT INTO webs_buscadas (empresa_id, dominio, resultado, confianza, detalle, metodo, buscada_en,"
+                    " url) VALUES (?, ?, ?, ?, ?, 'instagram', ?, ?)",
+                    (empresa_id, dominio, resultado, "media" if resultado == "por_confirmar" else None, detalle[:300],
+                     ahora(), web[:500]))
+    return f"web por confirmar: {dominio}" if resultado == "por_confirmar" else None
+
+
+# --- Panel -----------------------------------------------------------------------------------------
+
+def confirmar(con: sqlite3.Connection, empresa_id: int, usuario: str) -> str:
+    """Una persona confirma en el panel que la cuenta es de la empresa: sus cifras pasan a contar."""
+    from radar.instagram_extension import guardar_revision_de
+
+    if estado_candidata(con, empresa_id, usuario) is None:
+        raise ErrorRadar("Esa cuenta no está propuesta para esta empresa")
+    with con:
+        con.execute("UPDATE instagram_candidatos SET resultado = 'confirmada', detalle = 'confirmada a mano en el"
+                    " panel' WHERE empresa_id = ? AND LOWER(usuario) = LOWER(?)", (empresa_id, usuario))
+        con.execute("UPDATE instagram_candidatos SET resultado = 'descartada', detalle = 'se confirmó otra cuenta'"
+                    " WHERE empresa_id = ? AND LOWER(usuario) != LOWER(?) AND resultado = 'propuesta'",
+                    (empresa_id, usuario))
+    texto = f"@{usuario} es su Instagram."
+    lectura = con.execute("SELECT resultado, datos_json, leida_en FROM instagram_lecturas WHERE empresa_id = ?"
+                          " AND LOWER(usuario) = LOWER(?) ORDER BY leida_en DESC, id DESC LIMIT 1",
+                          (empresa_id, usuario)).fetchone()
+    if lectura is not None and lectura["resultado"] in ("leida", "privada") and lectura["datos_json"]:
+        datos = json.loads(lectura["datos_json"])
+        guardar_revision_de(con, empresa_id, lectura["resultado"], datos, date.fromisoformat(lectura["leida_en"][:10]))
+        if hecho := proponer_web(con, empresa_id, usuario, datos.get("web"), True):
+            texto += f" {hecho[0].upper()}{hecho[1:]}."
+    else:
+        texto += " La extensión la leerá en su próxima vuelta."
+    return texto
+
+
+def descartar(con: sqlite3.Connection, empresa_id: int, usuario: str) -> str:
+    """Una persona dice que la cuenta no es de la empresa: se borra lo leído de ella."""
+    if estado_candidata(con, empresa_id, usuario) != "propuesta":
+        raise ErrorRadar("Esa cuenta no está propuesta para esta empresa")
+    with con:
+        con.execute("UPDATE instagram_candidatos SET resultado = 'descartada', detalle = 'descartada a mano en el"
+                    " panel' WHERE empresa_id = ? AND LOWER(usuario) = LOWER(?)", (empresa_id, usuario))
+        con.execute("DELETE FROM instagram_lecturas WHERE empresa_id = ? AND LOWER(usuario) = LOWER(?)",
+                    (empresa_id, usuario))
+        con.execute("UPDATE webs_buscadas SET resultado = 'rechazada', detalle = detalle || ' (cuenta descartada)'"
+                    " WHERE empresa_id = ? AND metodo = 'instagram' AND resultado = 'por_confirmar'"
+                    " AND INSTR(LOWER(detalle) || ' ', ?) > 0", (empresa_id, f"@{usuario.lower()} "))
+    return f"@{usuario} descartada: no es su Instagram."

@@ -101,6 +101,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
     app = FastAPI(title="Radar", docs_url=None, redoc_url=None, openapi_url=None)
     plantillas = Jinja2Templates(directory=str(CARPETA / "templates"))
     plantillas.env.filters["num"] = numero_es
+    plantillas.env.filters["enlace"] = lambda url: datos.enlace_seguro(url) or "#"
     app.mount("/static", StaticFiles(directory=str(CARPETA / "static")), name="static")
     avisos: dict[str, tuple[str, str]] = {}  # id → (tipo, texto): mensajes tras un formulario
 
@@ -226,11 +227,11 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
 
     @app.get(API_EXTENSION + "cola")
     def extension_cola(lote: int):
-        from radar.instagram_extension import cola
+        from radar.instagram_extension import tareas
 
         with _bd() as con:
             datos.lote_por_id(con, lote)
-            return {"lote": lote, "perfiles": cola(con, lote)}
+            return {"lote": lote, "perfiles": tareas(con, lote)}
 
     @app.post(API_EXTENSION + "instagram")
     async def extension_guardar(request: Request):
@@ -244,6 +245,28 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         except (ValueError, KeyError, TypeError):
             return JSONResponse({"error": "JSON no válido"}, status_code=400)
         return await run_in_threadpool(_extension_guardar, empresa_id, usuario, leido)
+
+    @app.post(API_EXTENSION + "instagram/busqueda")
+    async def extension_busqueda(request: Request):
+        cuerpo = await request.body()
+        if len(cuerpo) > MAX_JSON_EXTENSION:
+            return JSONResponse({"error": "Demasiados datos"}, status_code=413)
+        try:
+            leido = json.loads(cuerpo)
+            empresa_id = int(leido["empresa_id"])
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "JSON no válido"}, status_code=400)
+        return await run_in_threadpool(_extension_busqueda, empresa_id, leido)
+
+    def _extension_busqueda(empresa_id: int, leido: dict):
+        from radar.instagram_busqueda import guardar_busqueda
+
+        try:
+            with _bd() as con:
+                resumen, leer = guardar_busqueda(con, empresa_id, leido)
+                return {"ok": True, "resumen": resumen, "leer": leer}
+        except ErrorRadar as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
 
     def _extension_guardar(empresa_id: int, usuario: str, leido: dict):
         from radar.instagram_extension import guardar
@@ -310,12 +333,30 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
 
     def _guardar_web(lote_id: int, empresa_id: int, campos: dict[str, str]):
         volver = f"/lotes/{lote_id}/webs"
+        marca = campos.get("como") == "marca"
         with _bd() as con:
             try:
-                dominio = datos.guardar_web(con, lote_id, empresa_id, campos.get("web", ""))
+                web = datos.guardar_web(con, lote_id, empresa_id, campos.get("web", ""), marca=marca)
             except ErrorRadar as error:
                 return avisar(volver, str(error), "error")
-        return avisar(volver, f"Web guardada: {dominio}. Queda pendiente de perfil (radar perfil).")
+        if marca:
+            return avisar(volver, f"Guardada la web de su marca: {web}. No se perfila (es la de la central).")
+        return avisar(volver, f"Web guardada: {web}. Queda pendiente de perfil (radar perfil).")
+
+    @app.post("/lotes/{lote_id}/instagram/{empresa_id}")
+    async def decidir_instagram(request: Request, lote_id: int, empresa_id: int):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_decidir_instagram, lote_id, empresa_id, campos)
+
+    def _decidir_instagram(lote_id: int, empresa_id: int, campos: dict[str, str]):
+        volver = f"/lotes/{lote_id}/webs"
+        with _bd() as con:
+            try:
+                texto = datos.decidir_instagram(con, lote_id, empresa_id, campos.get("usuario", ""),
+                                                campos.get("accion") == "confirmar")
+            except ErrorRadar as error:
+                return avisar(volver, str(error), "error")
+        return avisar(volver, texto)
 
     # 5. Exclusiones ------------------------------------------------------------------------------
     @app.get("/exclusiones", response_class=HTMLResponse)

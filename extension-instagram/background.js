@@ -1,13 +1,16 @@
-// Radar · Instagram — recorre la cola de perfiles de un lote, uno cada 30–40 segundos.
+// Radar · Instagram — recorre la cola de un lote, una página cada 10–15 segundos.
 //
-// Por cada perfil: abre (o reutiliza) una pestaña de Radar con instagram.com/<usuario>/, espera a que cargue,
-// pide a contenido.js que lea las cifras y se las manda al panel de Radar (127.0.0.1) con el token de la
-// extensión. Se para sola si Instagram pide iniciar sesión o verificar la cuenta (no intenta esquivarlo),
+// La cola tiene dos tipos de tarea:
+// - perfil: abre (o reutiliza) una pestaña de Radar con instagram.com/<usuario>/, espera a que cargue, pide a
+//   contenido.js que lea las cifras y se las manda al panel de Radar (127.0.0.1) con el token de la extensión;
+// - buscar: abre la búsqueda de Instagram con el nombre de una empresa sin web y manda al panel las cuentas
+//   que salen; el panel se queda con las que encajan con el nombre y devuelve la mejor, que se lee a continuación.
+// Se para sola si Instagram pide iniciar sesión o verificar la cuenta (no intenta esquivarlo),
 // si el panel rechaza el token o tras 5 errores seguidos.
 "use strict";
 
-const PAUSA_MIN = 30;   // segundos entre perfiles (decidido por el usuario el 2026-12-07)
-const PAUSA_MAX = 40;
+const PAUSA_MIN = 10;   // segundos entre perfiles (decidido por el usuario el 2026-12-07; antes 30–40)
+const PAUSA_MAX = 15;   // Chrome y Edge solo aceptan alarmas de menos de 30 s en extensiones cargadas sin empaquetar
 const MAX_ERRORES_SEGUIDOS = 5;
 const ESPERA_CARGA = 30000;
 const ESPERA_LECTURA = 25000;
@@ -104,9 +107,9 @@ async function abrir(estado, url) {
   return pestana.id;
 }
 
-function leerPerfil(pestanaId, usuario) {
+function pedir(pestanaId, mensaje) {
   return Promise.race([
-    chrome.tabs.sendMessage(pestanaId, { tipo: "leer", usuario }),
+    chrome.tabs.sendMessage(pestanaId, mensaje),
     new Promise((_, rechazar) => setTimeout(() => rechazar(new Error("no se pudo leer a tiempo")), ESPERA_LECTURA)),
   ]);
 }
@@ -128,17 +131,22 @@ async function siguiente() {
   const estado = await leerEstado();
   if (!estado.corriendo) return;
   if (estado.indice >= estado.cola.length) {
-    anotar(estado, `Cola terminada: ${estado.hechos} perfiles leídos, ${estado.errores} errores.`);
+    anotar(estado, `Cola terminada: ${estado.hechos} páginas leídas, ${estado.errores} errores.`);
     await parar(estado, null);
     return;
   }
-  const perfil = estado.cola[estado.indice];
+  const tarea = estado.cola[estado.indice];
   estado.indice += 1;
+  const busqueda = tarea.tipo === "buscar";
+  const etiqueta = busqueda ? `Buscar «${tarea.consulta}»` : `@${tarea.usuario}`;
+  const url = busqueda
+    ? `https://www.instagram.com/explore/search/keyword/?q=${encodeURIComponent(tarea.consulta)}`
+    : `https://www.instagram.com/${encodeURIComponent(tarea.usuario)}/`;
   let respuesta;
   try {
-    const pestana = await abrir(estado, `https://www.instagram.com/${encodeURIComponent(perfil.usuario)}/`);
+    const pestana = await abrir(estado, url);
     await guardarEstado(estado);
-    respuesta = await leerPerfil(pestana, perfil.usuario);
+    respuesta = await pedir(pestana, busqueda ? { tipo: "buscar" } : { tipo: "leer", usuario: tarea.usuario });
   } catch (error) {
     respuesta = { estado: "error", motivo: String(error.message || error) };
   }
@@ -155,20 +163,27 @@ async function siguiente() {
   if (respuesta.estado === "error") {
     estado.errores += 1;
     estado.seguidos += 1;
-    anotar(estado, `@${perfil.usuario}: ${respuesta.motivo}`);
+    anotar(estado, `${etiqueta}: ${respuesta.motivo}`);
     if (estado.seguidos >= MAX_ERRORES_SEGUIDOS) {
       await parar(estado, `${estado.seguidos} errores seguidos. Puede que Instagram haya cambiado: avisa para revisar la extensión.`);
       return;
     }
   } else {
     try {
-      const r = await panel("/api/extension/instagram", {
-        method: "POST",
-        body: JSON.stringify({ empresa_id: perfil.empresa_id, usuario: perfil.usuario, ...respuesta }),
-      });
+      const r = busqueda
+        ? await panel("/api/extension/instagram/busqueda", {
+          method: "POST",
+          body: JSON.stringify({ empresa_id: tarea.empresa_id, consulta: tarea.consulta, ...respuesta }),
+        })
+        : await panel("/api/extension/instagram", {
+          method: "POST",
+          body: JSON.stringify({ empresa_id: tarea.empresa_id, usuario: tarea.usuario, ...respuesta }),
+        });
       estado.hechos += 1;
       estado.seguidos = 0;
-      anotar(estado, `@${perfil.usuario}: ${r.resumen}`);
+      anotar(estado, `${etiqueta}: ${r.resumen}`);
+      // La cuenta que mejor encaja se lee justo después de la búsqueda.
+      if (Array.isArray(r.leer) && r.leer.length) estado.cola.splice(estado.indice, 0, ...r.leer.slice(0, 1));
     } catch (error) {
       if (error.token || /no responde/.test(error.message)) {
         estado.indice -= 1;
@@ -177,7 +192,7 @@ async function siguiente() {
       }
       estado.errores += 1;
       estado.seguidos += 1;
-      anotar(estado, `@${perfil.usuario}: el panel no lo guardó (${error.message})`);
+      anotar(estado, `${etiqueta}: el panel no lo guardó (${error.message})`);
     }
   }
   await guardarEstado(estado);
@@ -191,7 +206,10 @@ async function empezar(lote) {
   const { perfiles } = await panel(`/api/extension/cola?lote=${encodeURIComponent(lote)}`);
   Object.assign(estado, { corriendo: perfiles.length > 0, lote, cola: perfiles, indice: 0, hechos: 0, errores: 0,
                           seguidos: 0, aviso: null });
-  anotar(estado, perfiles.length ? `Empieza: ${perfiles.length} perfiles en la cola.` : "No hay perfiles por leer en ese lote.");
+  const busquedas = perfiles.filter((t) => t.tipo === "buscar").length;
+  anotar(estado, perfiles.length
+    ? `Empieza: ${perfiles.length - busquedas} perfiles y ${busquedas} búsquedas por nombre en la cola.`
+    : "No hay nada por leer en ese lote.");
   await guardarEstado(estado);
   await insignia(estado);
   if (perfiles.length) siguiente();

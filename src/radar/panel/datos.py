@@ -266,7 +266,10 @@ def instagram_de(con: sqlite3.Connection, empresa_id: int, lote_id: int | None) 
         for p in metricas.destacadas:
             p.enlace = enlace_seguro(p.enlace)
     maximo = max((n for _, n in metricas.meses), default=0) if metricas else 0
+    from radar.instagram_busqueda import estado_candidata
+
     return {"resultado": fila["resultado"], "usuario": fila["usuario"], "fecha": fecha(fila["leida_en"]),
+            "propuesta": estado_candidata(con, empresa_id, fila["usuario"]) == "propuesta",
             "detalle": fila["detalle"] or "", "m": metricas, "lote": lote if lote and lote.cuentas >= 3 else None,
             "max_mes": maximo}
 
@@ -399,21 +402,38 @@ def cola_webs(con: sqlite3.Connection, lote_id: int) -> dict:
 
     lote = lote_por_id(con, lote_id)
     elementos = cola_buscar(con, lote_id)
-    cuenta = {"propuestas": sum(bool(x.propuestas) and not x.dominio for x in elementos),
-              "sin_web": sum(x.dominio is None for x in elementos),
-              "encontradas": sum(x.dominio is not None for x in elementos)}
+    cuenta = {"propuestas": sum(bool(x.propuestas) and not x.resuelta for x in elementos),
+              "instagram": sum(bool(x.instagram) for x in elementos),
+              "sin_web": sum(not x.resuelta for x in elementos),
+              "encontradas": sum(x.dominio is not None for x in elementos),
+              "marca": sum(x.web_marca is not None and x.dominio is None for x in elementos)}
     return {"lote": dict(lote), "elementos": elementos, "cuenta": cuenta}
 
 
-def guardar_web(con: sqlite3.Connection, lote_id: int, empresa_id: int, web: str) -> str:
-    """La web que pega una persona (o la propuesta que confirma). Devuelve el dominio."""
-    from radar.buscar_web import asignar_web
-
+def _en_lote(con: sqlite3.Connection, lote_id: int, empresa_id: int) -> None:
     lote_por_id(con, lote_id)
     en_lote = con.execute("SELECT 1 FROM lote_empresas WHERE lote_id = ? AND empresa_id = ?",
                           (lote_id, empresa_id)).fetchone()
     if not en_lote:
         raise ErrorRadar("No existe esa empresa en el lote")
+
+
+def guardar_web(con: sqlite3.Connection, lote_id: int, empresa_id: int, web: str, marca: bool = False) -> str:
+    """La web que pega una persona (o la propuesta que confirma): la suya o, con `marca`, la de su marca
+    (franquicia o cadena). Devuelve el dominio o la URL de la web de su marca."""
+    from radar.buscar_web import asignar_marca, asignar_web
+
+    _en_lote(con, lote_id, empresa_id)
     if not web.strip():
         raise ErrorRadar("Escribe la web de la empresa.")
+    if marca:
+        return asignar_marca(con, empresa_id, web.strip(), "manual")
     return asignar_web(con, empresa_id, web.strip(), "manual")
+
+
+def decidir_instagram(con: sqlite3.Connection, lote_id: int, empresa_id: int, usuario: str, es_suya: bool) -> str:
+    """Una persona confirma o descarta la cuenta de Instagram que propuso la búsqueda por el nombre."""
+    from radar.instagram_busqueda import confirmar, descartar
+
+    _en_lote(con, lote_id, empresa_id)
+    return confirmar(con, empresa_id, usuario) if es_suya else descartar(con, empresa_id, usuario)

@@ -245,7 +245,103 @@ def test_dominios_propuestos_sin_redes_ni_repetidos():
                {"link": "https://a-ejemplo.es/2"}, {"link": "https://b-ejemplo.es/"}]
     propuestos, rechazados = dominios_propuestos(enlaces, lambda d: "excluida" if d == "b-ejemplo.es" else
                                                  ("red" if d == "facebook.com" else None))
-    assert propuestos == ["a-ejemplo.es"] and [r.dominio for r in rechazados] == ["b-ejemplo.es"]
+    assert [(x.dominio, x.pagina, x.de_otra) for x in propuestos] == [("a-ejemplo.es", "https://a-ejemplo.es/1", None)]
+    assert [r.dominio for r in rechazados] == ["b-ejemplo.es"]
+    propuestos, _ = dominios_propuestos(enlaces[1:2], lambda _d: None, lambda d: "ya es la web de otra empresa (A)")
+    assert propuestos[0].de_otra == "ya es la web de otra empresa (A)"  # se propone igual: puede ser la de su marca
+
+
+def test_pagina_interna():
+    from radar.buscar_web import pagina_interna
+
+    assert pagina_interna("https://www.solvia-ejemplo.es/es/oficinas/alicante#mapa", "solvia-ejemplo.es") == \
+        "https://www.solvia-ejemplo.es/es/oficinas/alicante"
+    assert pagina_interna("https://solvia-ejemplo.es/", "solvia-ejemplo.es") is None  # la portada
+    assert pagina_interna("https://otra-ejemplo.es/oficina", "solvia-ejemplo.es") is None
+    assert pagina_interna("javascript:alert(1)", "solvia-ejemplo.es") is None and pagina_interna(None, "x.es") is None
+
+
+CSV_MARCA = ("nombre;web;municipio;telefono\n"
+             "Solvia Murcia;solvia-ejemplo.es;Murcia;968 20 22 22\n"
+             "Solvia Inmobiliaria;;;679 48 50 72\n"
+             "Pisos Centro;;;965 11 22 33\n")
+OFICINA = "https://www.solvia-ejemplo.es/es/oficinas/alicante-san-vicente"
+
+
+def preparar_marca(con, tmp_path):
+    ruta = tmp_path / "marca.csv"
+    ruta.write_text(CSV_MARCA, encoding="utf-8")
+    importar_csv(con, ruta, "mafix", "l3")
+    with con:  # ya buscadas por el nombre, sin perfil de las que no tienen web
+        con.execute("UPDATE empresas SET estado_perfil = 'sin_web' WHERE dominio IS NULL")
+    return con.execute("SELECT id FROM lotes WHERE nombre = 'l3'").fetchone()[0]
+
+
+@respx.mock
+def test_buscador_web_de_su_marca_compartida_con_otra_oficina(con, tmp_path, carpeta_datos):
+    """Solvia: el buscador da la página de su oficina en solvia-ejemplo.es, que ya es la web de otra oficina
+    del lote. Su teléfono sale en esa página → web de su marca, sin quitarle la web a la otra."""
+    lote_id = preparar_marca(con, tmp_path)
+    respx.get("https://serpapi.com/search").respond(200, json={"organic_results": [
+        {"position": 1, "title": "Solvia Alicante San Vicente", "link": OFICINA}]})
+    respx.get("https://solvia-ejemplo.es/robots.txt").respond(200, text="User-agent: *\nDisallow: /privado/\n")
+    respx.get("https://solvia-ejemplo.es/").respond(200, text="<h1>Solvia</h1><p>Tel. 900 100 200</p>",
+                                                     headers={"content-type": HTML})
+    respx.get(OFICINA).respond(200, text="<h1>Oficina San Vicente</h1><p>679 48 50 72</p>",
+                               headers={"content-type": HTML})
+    empresas = [e for e in sin_web(con, lote_id, metodo="buscador") if e.nombre == "Solvia Inmobiliaria"]
+    r = ejecutar_buscador(con, lote_id, empresas, SerpApi("clave-de-prueba", esperar=lambda _s: None),
+                          nuevo_cliente(), max_creditos=1)
+    assert (r.encontradas, r.marcas) == (0, 1)
+    e = empresa(con, "Solvia Inmobiliaria")
+    assert (e["dominio"], e["web_marca"]) == (None, OFICINA)
+    assert empresa(con, "Solvia Murcia")["dominio"] == "solvia-ejemplo.es"
+    fila = con.execute("SELECT resultado, url, detalle FROM webs_buscadas WHERE empresa_id = ? AND resultado = 'marca'",
+                       (e["id"],)).fetchone()
+    assert fila["url"] == OFICINA and "teléfono 679485072" in fila["detalle"]
+    obs = sin_web_maps(cargar_contexto(con, Cache(carpeta_datos), e["id"]))
+    assert obs.valor is False and "web de su marca" in obs.evidencia
+    from radar.senales.presencia import no_website
+    assert no_website(cargar_contexto(con, Cache(carpeta_datos), e["id"])).valor is False
+    actual = con.execute("SELECT valor_json FROM senales_actuales WHERE empresa_id = ? AND senal = 'SIN_WEB_MAPS'",
+                         (e["id"],)).fetchone()
+    assert actual[0] == "false"  # recalculada al momento
+    assert all(x.nombre != "Solvia Inmobiliaria" for x in sin_web(con, lote_id, forzar=True))  # ya no se busca
+    x = next(x for x in cola(con, lote_id) if x.empresa_id == e["id"])
+    assert x.resuelta and x.web_marca == OFICINA
+
+
+@respx.mock
+def test_buscador_pagina_interna_de_una_web_nueva_queda_por_confirmar(con, tmp_path):
+    lote_id = preparar_marca(con, tmp_path)
+    enlace = "https://pisos-ejemplo.es/contacto"
+    respx.get("https://serpapi.com/search").respond(200, json={"organic_results": [{"link": enlace}]})
+    respx.get("https://pisos-ejemplo.es/robots.txt").respond(404)
+    respx.get("https://pisos-ejemplo.es/").respond(200, text="<h1>Pisos</h1>", headers={"content-type": HTML})
+    respx.get(enlace).respond(200, text="<p>Pisos Centro · 965 11 22 33</p>", headers={"content-type": HTML})
+    empresas = [e for e in sin_web(con, lote_id, metodo="buscador") if e.nombre == "Pisos Centro"]
+    r = ejecutar_buscador(con, lote_id, empresas, SerpApi("clave-de-prueba", esperar=lambda _s: None),
+                          nuevo_cliente(), max_creditos=1)
+    assert r.por_confirmar == 1 and empresa(con, "Pisos Centro")["dominio"] is None
+    x = next(x for x in cola(con, lote_id) if x.nombre == "Pisos Centro")
+    assert x.propuestas == [{"dominio": "pisos-ejemplo.es", "url": enlace,
+                             "detalle": f"en la página {enlace}: coinciden con su fila: teléfono 965112233, nombre"}]
+
+
+def test_panel_web_de_su_marca_a_mano(con, tmp_path):
+    lote_id = preparar_marca(con, tmp_path)
+    base = "http://127.0.0.1:8765"
+    c = TestClient(crear_app("t"), base_url=base)
+    c.get("/?t=t")
+    e = empresa(con, "Solvia Inmobiliaria")["id"]
+    r = c.post(f"/lotes/{lote_id}/webs/{e}", data={"web": "solvia-ejemplo.es/oficinas/alicante", "como": "marca"},
+               headers={"origin": base})
+    assert "Guardada la web de su marca" in r.text
+    assert empresa(con, "Solvia Inmobiliaria")["web_marca"] == "https://solvia-ejemplo.es/oficinas/alicante"
+    assert "web de su marca: no se perfila" in c.get(f"/lotes/{lote_id}/webs").text
+    r = c.post(f"/lotes/{lote_id}/webs/{e}", data={"web": "instagram.com/solvia", "como": "marca"},
+               headers={"origin": base})
+    assert "red social o un directorio" in r.text
 
 
 @respx.mock

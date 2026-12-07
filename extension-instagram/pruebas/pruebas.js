@@ -116,6 +116,32 @@ prueba("cifras de la cabecera (og:description)", () => {
   igual(RadarParser.leerCifra("12.5K"), 12500);
 });
 
+// Búsqueda por nombre: cuentas de los resultados (usuarios sueltos y dueños de publicaciones).
+const BUSQUEDA = { data: { xdt_api__v1__fbsearch__topsearch_connection: { users: [
+  { position: 0, user: { pk: "1", username: "solvia_alicante", full_name: "Solvia Inmobiliaria Alicante", is_verified: false } },
+  { position: 1, user: { pk: "2", username: "solvia", full_name: "Solvia", is_verified: true } },
+] }, media_grid: { sections: [{ layout_content: { medias: [{ media: { code: "X1", taken_at: 1,
+  user: { username: "solvia_alicante", full_name: "Solvia Inmobiliaria Alicante" } } },
+  { media: { code: "X2", taken_at: 2, user: { username: "pisos.levante", full_name: "Pisos Levante" } } }] } }] } } };
+
+prueba("búsqueda: cuentas sin repetir y en orden", () => {
+  igual(RadarParser.cuentas([BUSQUEDA]), [
+    { usuario: "solvia_alicante", nombre: "Solvia Inmobiliaria Alicante" },
+    { usuario: "solvia", nombre: "Solvia" },
+    { usuario: "pisos.levante", nombre: "Pisos Levante" }]);
+  igual(RadarParser.cuentas([{ data: { username: "no valido!", full_name: "x" } }]), []);
+  igual(RadarParser.cuentas([BUSQUEDA], 1).length, 1);
+});
+
+prueba("teléfono de contacto de la cuenta (para confirmarla; no se guarda)", () => {
+  const conTelefono = { data: { user: { username: "solvia_alicante", follower_count: 10, media_count: 0,
+    is_private: false, public_phone_country_code: "34", public_phone_number: "679485072" } } };
+  const r = RadarParser.resultado(RadarParser.recorrer(conTelefono, "solvia_alicante", RadarParser.nuevo()));
+  igual(r.datos.telefono, "34 679485072");
+  const sin = RadarParser.resultado(RadarParser.recorrer(ANTIGUO, "clinicasol", RadarParser.nuevo()));
+  igual(sin.datos.telefono, null);
+});
+
 const lista = document.getElementById("resultados");
 for (const [estado, texto] of resultados) {
   const li = document.createElement("li");

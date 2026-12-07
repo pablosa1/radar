@@ -5,38 +5,62 @@
 <h1>Buscar webs · {{ c.lote.nombre }}</h1>
 <p class="sub">Empresas que llegaron sin web en el CSV: en su ficha de Google Maps no hay web (señal «Sin web en Google
 Maps»). <code>radar buscar-web</code> prueba dominios formados con su nombre y, con <code>--buscador serpapi</code>, las
-webs que propone el buscador. Cada web se cruza con los datos de su fila: se asigna sola con su teléfono, o con su
-nombre y su código postal o su calle; si solo coinciden nombre y municipio, la deja aquí para que la confirmes. Para el resto, abre la búsqueda en
-tu navegador y pega la web: Radar no busca en Google.</p>
-<p><strong>{{ c.cuenta.propuestas }}</strong> por confirmar · <strong>{{ c.cuenta.sin_web }}</strong> sin web ·
-<strong>{{ c.cuenta.encontradas }}</strong> con web encontrada</p>
+webs que propone el buscador (su portada y la página exacta del resultado). Cada web se cruza con los datos de su
+fila: se asigna sola con su teléfono, o con su nombre y su código postal o su calle; si solo coinciden nombre y
+municipio, la deja aquí para que la confirmes. Si es una oficina de franquicia o cadena (la web es la de su marca,
+quizá compartida con otra oficina), pulsa «Es la web de su marca»: deja de contar como sin web, pero no se perfila.
+La <a href="/extension">extensión de Instagram</a> busca además su Instagram por el nombre; las cuentas que encajan
+salen aquí para que digas si son suyas (si su teléfono sale en el perfil, se confirman solas). Para el resto, abre
+la búsqueda en tu navegador y pega la web: Radar no busca en Google.</p>
+<p><strong>{{ c.cuenta.propuestas }}</strong> webs por confirmar · <strong>{{ c.cuenta.instagram }}</strong> con
+Instagram por confirmar · <strong>{{ c.cuenta.sin_web }}</strong> sin web · <strong>{{ c.cuenta.encontradas }}</strong>
+con web encontrada · <strong>{{ c.cuenta.marca }}</strong> con la web de su marca</p>
 <table>
-<thead><tr><th>Empresa</th><th>Por qué no traía web</th><th>Web</th></tr></thead>
+<thead><tr><th>Empresa</th><th>Por qué no traía web</th><th>Web</th><th>Instagram</th></tr></thead>
 <tbody>
 {% for x in c.elementos %}
-<tr class="{{ 'apagado' if x.dominio }}">
+<tr class="{{ 'apagado' if x.resuelta and not x.instagram }}">
   <td><strong>{{ x.nombre or 'Sin nombre' }}</strong>
     <div class="pequeno">{% if x.municipio %}{{ x.municipio }}{% endif %}{% if x.telefono %} · {{ x.telefono }}{% endif %}</div></td>
   <td>{{ x.motivo or 'sin web' }}</td>
-  <td>{% if x.dominio %}{{ x.dominio }} <span class="pequeno">(encontrada {{ {'nombre': 'por su nombre', 'buscador': 'con el buscador'}.get(x.web_encontrada, 'a mano') }})</span>
+  <td>{% if x.dominio %}{{ x.dominio }} <span class="pequeno">(encontrada {{ {'nombre': 'por su nombre', 'buscador': 'con el buscador', 'instagram': 'porque la enlaza su Instagram'}.get(x.web_encontrada, 'a mano') }})</span>
+    {% elif x.web_marca %}<a href="{{ x.web_marca|enlace }}" target="_blank" rel="noopener noreferrer">{{ x.web_marca }}</a>
+      <span class="pequeno">(web de su marca: no se perfila)</span>
     {% else %}
     {% for p in x.propuestas %}
-    <form method="post" action="/lotes/{{ c.lote.id }}/webs/{{ x.empresa_id }}" class="fila-formulario">
-      <input type="hidden" name="web" value="{{ p.dominio }}">
-      <div><a href="https://{{ p.dominio }}/" target="_blank" rel="noopener noreferrer">{{ p.dominio }}</a>
+    <div class="fila-formulario">
+      <div><a href="{{ p.url|enlace }}" target="_blank" rel="noopener noreferrer">{{ p.dominio }}</a>
         <div class="evidencia">{{ p.detalle }}</div></div>
-      <div><button type="submit">Es su web</button></div>
-    </form>
+      <form method="post" action="/lotes/{{ c.lote.id }}/webs/{{ x.empresa_id }}">
+        <input type="hidden" name="web" value="{{ p.dominio }}"><button type="submit">Es su web</button></form>
+      <form method="post" action="/lotes/{{ c.lote.id }}/webs/{{ x.empresa_id }}">
+        <input type="hidden" name="web" value="{{ p.url }}"><input type="hidden" name="como" value="marca">
+        <button type="submit">Es la web de su marca</button></form>
+    </div>
     {% endfor %}
     <form method="post" action="/lotes/{{ c.lote.id }}/webs/{{ x.empresa_id }}" class="fila-formulario">
       <div><label for="web{{ x.empresa_id }}">Web</label><input type="text" id="web{{ x.empresa_id }}" name="web" placeholder="ejemplo.es"></div>
-      <div><button type="submit">Guardar</button></div>
+      <div><button type="submit" name="como" value="propia">Guardar</button>
+        <button type="submit" name="como" value="marca">Es la web de su marca</button></div>
     </form>
     {% if x.nombre %}<a class="pequeno" href="{{ x.busqueda }}" target="_blank" rel="noopener noreferrer">Buscar en el navegador</a>{% endif %}
     {% if x.buscada and not x.propuestas %}<span class="pequeno"> · la búsqueda automática no la encontró</span>{% endif %}
     {% endif %}</td>
+  <td>{% for g in x.instagram %}
+    <div class="fila-formulario">
+      <div><a href="https://www.instagram.com/{{ g.usuario }}/" target="_blank" rel="noopener noreferrer">@{{ g.usuario }}</a>
+        {% if g.nombre %}<div class="pequeno">{{ g.nombre }}</div>{% endif %}
+        <div class="evidencia">{{ g.detalle }}</div></div>
+      <form method="post" action="/lotes/{{ c.lote.id }}/instagram/{{ x.empresa_id }}">
+        <input type="hidden" name="usuario" value="{{ g.usuario }}"><input type="hidden" name="accion" value="confirmar">
+        <button type="submit">Es su Instagram</button></form>
+      <form method="post" action="/lotes/{{ c.lote.id }}/instagram/{{ x.empresa_id }}">
+        <input type="hidden" name="usuario" value="{{ g.usuario }}"><input type="hidden" name="accion" value="descartar">
+        <button type="submit">No es</button></form>
+    </div>
+    {% else %}<span class="pequeno apagado">—</span>{% endfor %}</td>
 </tr>
-{% else %}<tr><td colspan="3" class="apagado">Todas las empresas del lote llegaron con web.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="4" class="apagado">Todas las empresas del lote llegaron con web.</td></tr>{% endfor %}
 </tbody>
 </table>
 {% endblock %}

@@ -35,7 +35,8 @@ CSV de empresas
   │                + opcional: webs que propone SerpApi (nombre y municipio)    (de pago)
   │                cada web se cruza con la fila (teléfono, nombre, municipio,
   │                código postal, calle): alta → se asigna; media → se confirma
-  │                o se pega a mano en el panel
+  │                o se pega a mano en el panel; oficina de franquicia → web de su marca
+  │                + extensión de Instagram: busca su Instagram por el nombre    (navegador)
   │
   2. EXCLUIR       cruza con la lista de exclusión central (dominio y email)
   │
@@ -84,9 +85,11 @@ Para las filas sin web, con nombre y no excluidas (`radar buscar-web --lote <lot
 
 - Con el nombre se forman hasta 6 dominios probables, sin la forma jurídica: "Clínica Dental Sonrisa S.L." → `clinicadentalsonrisa.es`, `clinicadentalsonrisa.com`, `clinica-dental-sonrisa.es`… (también sin "de", "la", "y"…).
 - De cada uno: si existe (DNS), robots.txt y, si lo permite, la portada, con el mismo cliente y ritmo del perfil. Nunca redes sociales, directorios ni dominios excluidos o que ya son de otra empresa.
-- Con `--buscador serpapi --max-creditos N`, para las que siguen sin web: una búsqueda por empresa en SerpApi con su nombre y su municipio (1 crédito; estimación, saldo y confirmación antes, como Hunter). De los resultados se quitan redes, directorios, dominios excluidos y los que ya son de otra empresa, y se visitan como mucho 5 portadas. Es necesario porque el nombre de la web muchas veces no se parece al de la empresa. Ver docs/05, "Buscadores".
+- Con `--buscador serpapi --max-creditos N`, para las que siguen sin web: una búsqueda por empresa en SerpApi con su nombre y su municipio (1 crédito; estimación, saldo y confirmación antes, como Hunter). De los resultados se quitan redes, directorios y dominios excluidos, y se visitan como mucho 5 webs: su portada y, si no coincide, la página exacta del resultado (p. ej. la de su oficina). Es necesario porque el nombre de la web muchas veces no se parece al de la empresa. Ver docs/05, "Buscadores".
+- **Web de su marca** (decidido por el usuario el 2026-12-07): una oficina de franquicia o cadena (Solvia, por ejemplo) no tiene web propia, usa la de su marca, y esa web puede ser ya la de otra oficina del lote. Antes se descartaba ("ya es la web de otra empresa"); ahora, si su teléfono sale en la página de su oficina dentro de esa web, se guarda como su **web de marca** (`empresas.web_marca`, la URL de esa página). Deja de contar como sin web (`SIN_WEB_MAPS` y `NO_WEBSITE` dicen no), pero no se perfila: la web de la central daría los decisores y emails de la central, no los de la oficina. Si coincide con menos, o es una página interna de una web que no tiene nadie, queda por confirmar en el panel con dos botones: "Es su web" o "Es la web de su marca".
+- **Su Instagram, con la extensión** (decidido por el usuario el 2026-12-07): después de leer los perfiles conocidos, la extensión de Instagram (docs/02) busca en Instagram el nombre de la tabla de cada empresa sin web ni Instagram conocido. Se guardan solo las cuentas que encajan con el nombre (como mucho 3) y se lee la mejor. Se confirma sola si el teléfono de la tabla sale en su perfil (bio o teléfono de contacto); si no, se confirma o se descarta en "Buscar webs". Si la cuenta confirmada enlaza una web, se asigna como su web (método `instagram`); si solo está propuesta, la web queda por confirmar.
 - Solo vale si la web es de ese negocio: la portada se cruza con los datos de su fila. Se asigna sola (confianza alta) con su **teléfono**, o con su **nombre y su código postal o su calle** (columna dirección/Address). Queda **por confirmar** en el panel (confianza media) con su **nombre y su municipio**, o con su código postal y su calle sin el nombre. Si no, no se asigna.
-- El resto, a mano en el panel ("Buscar webs" en cada lote): la búsqueda ya preparada la abre una persona en su navegador y pega la web. Radar no busca en Google ni en ningún buscador.
+- El resto, a mano en el panel ("Buscar webs" en cada lote): la búsqueda ya preparada la abre una persona en su navegador y pega la web (o la de su marca). Radar no lee las páginas de Google: solo pregunta a SerpApi.
 - Al asignar una web, la empresa queda pendiente de perfil y sigue el pipeline (`radar perfil`…). Cada dominio probado se guarda en `webs_buscadas` con su resultado. Sin `--forzar` no se repite la búsqueda.
 
 ### 2. Excluir

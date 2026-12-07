@@ -5,8 +5,9 @@ navegador y con la sesión de Instagram de quien la usa, abre uno a uno los perf
 30 segundos o más), lee las cifras que carga la propia página y se las manda al panel. Se para si
 Instagram pide iniciar sesión o verificar algo: no intenta esquivarlo.
 
-La cola son las empresas del lote con su Instagram conocido (lo enlaza su web o se anotó), sin lectura
-reciente (60 días) ni revisión a mano reciente.
+La cola son las empresas del lote con su Instagram conocido (lo enlaza su web, se anotó o salió de la
+búsqueda por el nombre), sin lectura reciente (60 días) ni revisión a mano reciente. Después, las empresas
+sin web ni Instagram conocido: la extensión busca su nombre en Instagram (radar/instagram_busqueda.py).
 
 Lo que manda la extensión se comprueba aquí antes de guardarlo: solo cifras, fechas, tipos y enlaces de
 publicaciones de esa cuenta. Nada de sus seguidores ni de quién comenta.
@@ -84,27 +85,38 @@ def cola(con: sqlite3.Connection, lote_id: int) -> list[dict]:
 
     validez = int(umbrales()["validez_dias"])
     corte = (datetime.now(timezone.utc) - timedelta(days=validez)).isoformat(timespec="seconds")
-    ultima = {f[0]: f[1] for f in con.execute("SELECT empresa_id, leida_en FROM instagram_lecturas"
-                                               " ORDER BY leida_en, id")}
+    ultima = {(f[0], f[1].lower()): f[2] for f in con.execute(
+        "SELECT empresa_id, usuario, leida_en FROM instagram_lecturas ORDER BY leida_en, id")}
     manuales = {f[0] for f in con.execute(
         "SELECT empresa_id FROM redes_revisadas WHERE red = 'instagram' AND autor != ? AND revisada_en >= ?",
         (AUTOR_EXTENSION, corte))}
+    candidatas = {}
+    for f in con.execute("SELECT empresa_id, usuario FROM instagram_candidatos WHERE resultado IN ('confirmada',"
+                         " 'propuesta') ORDER BY resultado = 'confirmada', id DESC"):
+        candidatas[f[0]] = f[1]  # se queda la confirmada o, si no hay, la primera propuesta
     salida = []
     for e in cargar_empresas(con, lote_id):
-        usuario = usuario_de(e)
+        usuario = usuario_de(e) or candidatas.get(e.id)
         if e.excluida or usuario is None or e.id in manuales:
             continue
-        cuando = ultima.get(e.id)
+        cuando = ultima.get((e.id, usuario.lower()))
         if cuando is None:
             prioridad = 0
         elif cuando < corte:  # lectura caducada
             prioridad = 1
         else:
             continue
-        salida.append({"empresa_id": e.id, "usuario": usuario,
+        salida.append({"tipo": "perfil", "empresa_id": e.id, "usuario": usuario,
                        "nombre": e.fila.get("nombre") or e.fila.get("dominio") or "", "prioridad": prioridad})
     salida.sort(key=lambda x: (x["prioridad"], x["nombre"].lower()))
     return salida
+
+
+def tareas(con: sqlite3.Connection, lote_id: int) -> list[dict]:
+    """Lo que recorre la extensión: los perfiles por leer y, después, las búsquedas por el nombre."""
+    from radar.instagram_busqueda import por_buscar
+
+    return cola(con, lote_id) + por_buscar(con, lote_id)
 
 
 # --- Guardar lo leído ------------------------------------------------------------------------------
@@ -175,9 +187,41 @@ def validar(usuario: str, cuerpo: dict, hoy: date) -> tuple[str, dict | None]:
     return estado, datos
 
 
-def guardar(con: sqlite3.Connection, empresa_id: int, usuario: str, cuerpo: dict, hoy: date | None = None) -> str:
-    """Guarda lo que leyó la extensión y, si hay cifras, la revisión de Instagram. Devuelve un resumen."""
+def _telefono(cuerpo: dict) -> str | None:
+    """El teléfono de contacto del perfil, si lo enseña: solo para confirmar la cuenta, no se guarda."""
+    datos = cuerpo.get("datos")
+    valor = datos.get("telefono") if isinstance(datos, dict) else None
+    return valor if isinstance(valor, str) and len(valor) <= 30 else None
+
+
+def guardar_revision_de(con: sqlite3.Connection, empresa_id: int, estado: str, datos: dict, hoy: date) -> None:
+    """La revisión de Instagram (autor extension-instagram) a partir de lo leído: cuenta en las señales."""
     from radar.estudio_redes import guardar as guardar_revision
+
+    medios = datos["medios"]
+    ultima = date.fromisoformat(medios[0]["fecha"]) if medios else None
+    if estado == "privada":
+        publicaciones = videos = None
+    else:
+        recientes = [m for m in medios if (hoy - date.fromisoformat(m["fecha"])).days <= 90]
+        publicaciones, videos = len(recientes), sum(m["video"] for m in recientes)
+    validez = int(umbrales()["validez_dias"])
+    anterior = con.execute(
+        "SELECT calidad, nota FROM redes_revisadas WHERE empresa_id = ? AND red = 'instagram' AND autor != ?"
+        " AND calidad IS NOT NULL AND revisada_en >= ? ORDER BY revisada_en DESC, id DESC LIMIT 1",
+        (empresa_id, AUTOR_EXTENSION, (hoy - timedelta(days=validez)).isoformat())).fetchone()
+    nota = "leído por la extensión de Instagram" + (" (cuenta privada)" if estado == "privada" else "")
+    revision = RevisionRed("instagram", True, f"https://www.instagram.com/{datos['usuario']}/", ultima,
+                           publicaciones, videos, datos["seguidores"], anterior[0] if anterior else None,
+                           nota + (f"; {anterior[1]}" if anterior and anterior[1] else ""))
+    guardar_revision(con, empresa_id, [revision], autor=AUTOR_EXTENSION)
+
+
+def guardar(con: sqlite3.Connection, empresa_id: int, usuario: str, cuerpo: dict, hoy: date | None = None) -> str:
+    """Guarda lo que leyó la extensión y, si hay cifras de una cuenta que es de la empresa, la revisión de
+    Instagram. Una cuenta propuesta por la búsqueda por el nombre se confirma sola si su teléfono sale en el
+    perfil; si no, sus cifras se guardan pero no cuentan hasta que una persona la confirme. Devuelve un resumen."""
+    from radar.instagram_busqueda import confirmar_si_coincide, estado_candidata, proponer_web
 
     hoy = hoy or date.today()
     if not USUARIO_VALIDO.fullmatch(usuario or ""):
@@ -185,30 +229,33 @@ def guardar(con: sqlite3.Connection, empresa_id: int, usuario: str, cuerpo: dict
     if con.execute("SELECT 1 FROM empresas WHERE id = ?", (empresa_id,)).fetchone() is None:
         raise ErrorRadar("No existe esa empresa")
     estado, datos = validar(usuario, cuerpo, hoy)
+    candidata = estado_candidata(con, empresa_id, usuario)
     if estado == "no_existe":
         resumen = "la cuenta no existe: a revisar a mano"
+        if candidata == "propuesta":
+            with con:
+                con.execute("UPDATE instagram_candidatos SET resultado = 'descartada', detalle = 'la cuenta no existe'"
+                            " WHERE empresa_id = ? AND LOWER(usuario) = LOWER(?)", (empresa_id, usuario))
+            resumen = "la cuenta propuesta no existe: descartada"
     else:
         medios = datos["medios"]
         ultima = date.fromisoformat(medios[0]["fecha"]) if medios else None
         recientes = [m for m in medios if (hoy - date.fromisoformat(m["fecha"])).days <= 90]
         if estado == "privada":
-            publicaciones = videos = None
             resumen = f"cuenta privada · {datos['seguidores']} seguidores · {datos['publicaciones']} publicaciones"
         else:
-            publicaciones, videos = len(recientes), sum(m["video"] for m in recientes)
             mas = " o más" if datos["parcial"] and recientes and len(recientes) == len(medios) else ""
-            resumen = (f"{datos['seguidores']} seguidores · {publicaciones}{mas} publicaciones y {videos} reels en"
-                       f" 90 días · última {ultima or 'ninguna'}")
-        validez = int(umbrales()["validez_dias"])
-        anterior = con.execute(
-            "SELECT calidad, nota FROM redes_revisadas WHERE empresa_id = ? AND red = 'instagram' AND autor != ?"
-            " AND calidad IS NOT NULL AND revisada_en >= ? ORDER BY revisada_en DESC, id DESC LIMIT 1",
-            (empresa_id, AUTOR_EXTENSION, (hoy - timedelta(days=validez)).isoformat())).fetchone()
-        nota = "leído por la extensión de Instagram" + (" (cuenta privada)" if estado == "privada" else "")
-        revision = RevisionRed("instagram", True, f"https://www.instagram.com/{datos['usuario']}/", ultima,
-                               publicaciones, videos, datos["seguidores"], anterior[0] if anterior else None,
-                               nota + (f"; {anterior[1]}" if anterior and anterior[1] else ""))
-        guardar_revision(con, empresa_id, [revision], autor=AUTOR_EXTENSION)
+            resumen = (f"{datos['seguidores']} seguidores · {len(recientes)}{mas} publicaciones y"
+                       f" {sum(m['video'] for m in recientes)} reels en 90 días · última {ultima or 'ninguna'}")
+        if candidata == "propuesta" and confirmar_si_coincide(con, empresa_id, usuario, datos, _telefono(cuerpo)):
+            candidata = "confirmada"
+            resumen += " · confirmada: su teléfono sale en el perfil"
+        if candidata in (None, "confirmada"):
+            guardar_revision_de(con, empresa_id, estado, datos, hoy)
+        else:
+            resumen += " · propuesta por su nombre: confírmala en el panel (Buscar webs)"
+        if hecho := proponer_web(con, empresa_id, usuario, datos.get("web"), candidata in (None, "confirmada")):
+            resumen += f" · {hecho}"
     with con:
         con.execute("INSERT INTO instagram_lecturas (empresa_id, usuario, resultado, detalle, leida_en, datos_json)"
                     " VALUES (?, ?, ?, ?, ?, ?)",

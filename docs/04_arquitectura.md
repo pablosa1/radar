@@ -141,12 +141,17 @@ redes_revisadas(id, empresa_id, red,                -- instagram | facebook | ti
                 videos_90d, seguidores, calidad,    -- buena | mejorable | pobre
                 nota, autor, revisada_en)           -- estudio de redes a mano (docs/02); cuenta la última de cada red
 
-webs_buscadas(id, empresa_id, dominio, resultado,   -- encontrada | por_confirmar | no_coincide | no_existe | ...
-              confianza, detalle, metodo, buscada_en)  -- metodo: nombre, buscador (SerpApi) o manual (panel)
+webs_buscadas(id, empresa_id, dominio, resultado,   -- encontrada | por_confirmar | marca | no_coincide | no_existe | ...
+              confianza, detalle, metodo, buscada_en,  -- metodo: nombre, buscador (SerpApi), manual (panel) o instagram
+              url)                                     -- la página que coincide si no es la portada (la de su oficina)
 
 instagram_lecturas(id, empresa_id, usuario,        -- lo que lee la extensión de Instagram
                    resultado, detalle, leida_en,    -- resultado: leida | privada | no_existe
                    datos_json)                      -- cifras de la cuenta y de sus publicaciones (métricas de la ficha)
+
+instagram_busquedas(id, empresa_id, consulta, cuentas, encajan, buscada_en)  -- búsquedas por el nombre (extensión)
+instagram_candidatos(id, empresa_id, usuario, nombre,  -- solo las cuentas que encajan con el nombre
+                     resultado, detalle, creado_en)    -- resultado: propuesta | confirmada | descartada
 
 exportaciones(id, lote_id, archivo, email_id, exportada_en,
               persona_id)                            -- a quién iba (también con el genérico del plan B)
@@ -154,9 +159,9 @@ exportaciones(id, lote_id, archivo, email_id, exportada_en,
 ejecuciones(id, fase, lote_id, inicio, fin, procesadas, errores, resumen_json)
 ```
 
-Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_buscar_web.sql`, `empresas.sin_web_origen` (por qué la fila no traía web: señal `SIN_WEB_MAPS`), `empresas.web_encontrada` y la tabla `webs_buscadas`; la `010_buscador.sql` admite el método `buscador` (SerpApi; su gasto va a `creditos` como `serpapi`); las `011` a `013` crearon y cambiaron `instagram_api` (la API oficial de Instagram, que se quitó el mismo día) y la `014_instagram_lecturas.sql` la sustituye por `instagram_lecturas`, solo con lo leído por la extensión.
+Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_buscar_web.sql`, `empresas.sin_web_origen` (por qué la fila no traía web: señal `SIN_WEB_MAPS`), `empresas.web_encontrada` y la tabla `webs_buscadas`; la `010_buscador.sql` admite el método `buscador` (SerpApi; su gasto va a `creditos` como `serpapi`); las `011` a `013` crearon y cambiaron `instagram_api` (la API oficial de Instagram, que se quitó el mismo día) y la `014_instagram_lecturas.sql` la sustituye por `instagram_lecturas`, solo con lo leído por la extensión; la `015_marca_e_instagram_busqueda.sql` añade `empresas.web_marca` (sin web propia: la página de su oficina en la web de su marca), `webs_buscadas.url` y el método `instagram`, e `instagram_busquedas` e `instagram_candidatos`.
 
-**Extensión de Instagram** (`extension-instagram/`, Chrome, Manifest V3, JavaScript sin dependencias): `background.js` recorre la cola y habla con el panel; `gancho.js` (en la página) copia las respuestas JSON de Instagram; `contenido.js` las lee con `parser.js` cuando se lo piden; `popup.*` es la ventana de la extensión. Pruebas en el navegador: `pruebas/pruebas.html` y `pruebas/contenido.html`. El panel le abre `/api/extension/lotes`, `/api/extension/cola?lote=N` y `POST /api/extension/instagram` con su propio token (`datos/token_extension.txt`, en la cabecera `Authorization`; no abre el resto del panel) y la página `/extension` con las instrucciones. Lo recibido se comprueba en `radar/instagram_extension.py` antes de guardarlo.
+**Extensión de Instagram** (`extension-instagram/`, Chrome, Manifest V3, JavaScript sin dependencias): `background.js` recorre la cola y habla con el panel; `gancho.js` (en la página) copia las respuestas JSON de Instagram; `contenido.js` las lee con `parser.js` cuando se lo piden; `popup.*` es la ventana de la extensión. Pruebas en el navegador: `pruebas/pruebas.html` y `pruebas/contenido.html`. El panel le abre `/api/extension/lotes`, `/api/extension/cola?lote=N` (perfiles por leer y, después, búsquedas por el nombre), `POST /api/extension/instagram` y `POST /api/extension/instagram/busqueda` (las cuentas de una búsqueda por el nombre; lo comprueba `radar/instagram_busqueda.py`) con su propio token (`datos/token_extension.txt`, en la cabecera `Authorization`; no abre el resto del panel) y la página `/extension` con las instrucciones. Lo recibido se comprueba en `radar/instagram_extension.py` antes de guardarlo.
 
 ## Ficha del cliente
 

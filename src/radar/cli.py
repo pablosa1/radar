@@ -208,16 +208,19 @@ def buscar_web(
         _fallar(error)
 
     def avisar(e, pruebas):
-        final = next((p for p in pruebas if p.resultado == "encontrada"), None) \
+        final = next((p for p in pruebas if p.resultado in ("encontrada", "marca")), None) \
             or next((p for p in pruebas if p.resultado == "por_confirmar"), None)
-        texto = f"{final.dominio} ({'asignada' if final.resultado == 'encontrada' else 'por confirmar'}:" \
-                f" {final.detalle})" if final else "no encontrada"
+        if final is None:
+            texto = "no encontrada"
+        else:
+            como = {"encontrada": "asignada", "marca": "web de su marca"}.get(final.resultado, "por confirmar")
+            texto = f"{final.url if final.resultado == 'marca' else final.dominio} ({como}: {final.detalle})"
         typer.echo(f"  {e.nombre}: {texto}")
 
     def informar(r):
-        typer.echo(f"Hecho: {r.procesadas} empresas · {r.encontradas} con web asignada · {r.por_confirmar} por"
-                   f" confirmar · {r.sin_resultado} sin encontrar. {r.dominios_probados} dominios probados,"
-                   f" {r.peticiones} peticiones a webs.")
+        typer.echo(f"Hecho: {r.procesadas} empresas · {r.encontradas} con web asignada · {r.marcas} con la web de su"
+                   f" marca · {r.por_confirmar} por confirmar · {r.sin_resultado} sin encontrar."
+                   f" {r.dominios_probados} dominios probados, {r.peticiones} peticiones a webs.")
         if r.errores:
             typer.echo(f"Aviso: {r.errores} empresas dieron un error interno de Radar. Revísalo.")
 
@@ -237,7 +240,7 @@ def buscar_web(
     quedan = len(sin_web(con, lote_id, forzar=True))
     if quedan:
         typer.echo(f"Siguen sin web {quedan} empresas: confírmalas o pégalas a mano en radar panel → el lote → Buscar"
-                   " webs.")
+                   " webs. La extensión de Instagram busca su Instagram por el nombre (página Extensión del panel).")
     typer.echo(f"Las webs asignadas quedan pendientes de perfil: radar perfil --lote {lote}")
 
 

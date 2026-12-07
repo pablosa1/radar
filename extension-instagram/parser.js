@@ -3,8 +3,12 @@
 // Instagram carga los datos del perfil en JSON (en la propia página o con peticiones a su web). Este lector
 // recorre esos JSON y se queda SOLO con lo que guarda Radar de la cuenta del negocio:
 //   - de la cuenta: usuario, seguidores, nº de publicaciones, bio, web, si es privada o profesional;
-//   - de cada publicación de ESA cuenta: fecha, tipo, "me gusta", comentarios, vistas, enlace y nº de hashtags.
+//   - de cada publicación de ESA cuenta: fecha, tipo, "me gusta", comentarios, vistas, enlace y nº de hashtags;
+//   - su teléfono de contacto, si lo enseña: solo para confirmar que la cuenta es de la empresa (no se guarda).
 // Nada de sus seguidores, de quién comenta ni de la cuenta con la que se navega.
+//
+// En la búsqueda por nombre (`cuentas`), solo el usuario y el nombre de las cuentas que salen: el panel se
+// queda con las que encajan con el nombre de la empresa y descarta el resto.
 //
 // Instagram cambia sus JSON a menudo: el lector busca por nombres de campo conocidos (formato antiguo
 // "edge_..." y el nuevo "xdt_...") en vez de depender de una ruta fija. Pruebas: pruebas/pruebas.html.
@@ -38,8 +42,15 @@
        "edge_owner_to_timeline_media" in o || "is_private" in o);
   }
 
+  function telefonoDe(o) {
+    const publico = texto(o.public_phone_number);
+    if (publico) return [texto(String(o.public_phone_country_code || "")), publico].filter(Boolean).join(" ").slice(0, 30);
+    return primera(texto(o.business_phone_number), texto(o.contact_phone_number));
+  }
+
   function datosCuenta(o) {
     return {
+      telefono: telefonoDe(o),
       usuario: o.username,
       seguidores: primera(cifra(o.follower_count), cifra(o.edge_followed_by && o.edge_followed_by.count)),
       publicaciones: primera(cifra(o.media_count),
@@ -198,6 +209,7 @@
         publicaciones: c.publicaciones,
         biografia: c.biografia ? c.biografia.slice(0, 300) : null,
         web: c.web,
+        telefono: c.telefono ? String(c.telefono).slice(0, 30) : null,
         profesional: c.profesional === true,
         parcial: !privada && c.publicaciones !== null && medios.length < c.publicaciones,
         medios: privada ? [] : medios,
@@ -205,7 +217,37 @@
     };
   }
 
-  const RadarParser = { nuevo, recorrer, resultado, leerCifra, deDescripcion };
+  // --- Búsqueda por nombre -------------------------------------------------------------------------
+
+  const USUARIO = /^[A-Za-z0-9._]{1,30}$/;
+
+  /** Cuentas que salen en una lista de JSON (resultados de la búsqueda): [{usuario, nombre}], sin repetir. */
+  function cuentas(jsons, maximo = 60) {
+    const salida = [];
+    const vistas = new Set();
+    for (const json of jsons) {
+      const pila = [[json, 0]];  // en anchura y en orden: primero las cuentas que la página pone antes
+      let vistos = 0;
+      while (vistos < pila.length && vistos < MAX_NODOS && salida.length < maximo) {
+        const [o, profundidad] = pila[vistos];
+        vistos += 1;
+        if (!o || typeof o !== "object" || profundidad > MAX_PROFUNDIDAD) continue;
+        if (Array.isArray(o)) {
+          for (const x of o) pila.push([x, profundidad + 1]);
+          continue;
+        }
+        if (typeof o.username === "string" && USUARIO.test(o.username) && "full_name" in o &&
+            !vistas.has(o.username.toLowerCase())) {
+          vistas.add(o.username.toLowerCase());
+          salida.push({ usuario: o.username, nombre: texto(o.full_name) });
+        }
+        for (const v of Object.values(o)) if (v && typeof v === "object") pila.push([v, profundidad + 1]);
+      }
+    }
+    return salida;
+  }
+
+  const RadarParser = { nuevo, recorrer, resultado, leerCifra, deDescripcion, cuentas };
   global.RadarParser = RadarParser;
   if (typeof module !== "undefined" && module.exports) module.exports = RadarParser;
 })(typeof globalThis !== "undefined" ? globalThis : this);

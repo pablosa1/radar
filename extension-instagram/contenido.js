@@ -1,5 +1,6 @@
 // Radar · Instagram — corre en instagram.com (mundo aislado). Guarda en memoria los JSON que pasa gancho.js
-// y, solo cuando background.js lo pide para la pestaña de Radar, lee con RadarParser el perfil de la cola.
+// y, solo cuando background.js lo pide para la pestaña de Radar, lee con RadarParser el perfil de la cola o
+// las cuentas que salen en la búsqueda por nombre.
 // No hace clic, no se desplaza por la página y no escribe nada en Instagram.
 (function () {
   "use strict";
@@ -75,9 +76,31 @@
     };
   }
 
+  /** Las cuentas que salen en la página de búsqueda (usuario y nombre); el panel elige las que encajan. */
+  async function buscar() {
+    const inicio = Date.now();
+    const deLaPagina = [];
+    let encontradas = [];
+    while (Date.now() - inicio < ESPERA_MAXIMA) {
+      const estado = estadoDeLaPagina();
+      if (estado === "login" || estado === "verificacion") return { estado };
+      deLaPagina.push(...scriptsDeLaPagina());
+      encontradas = RadarParser.cuentas([...deLaPagina, ...guardados]);
+      if (encontradas.length && Date.now() - inicio >= ESPERA_MINIMA) break;
+      await new Promise((ok) => setTimeout(ok, 500));
+    }
+    // Sin ninguna cuenta no se manda nada: la empresa quedaría como buscada sin resultado. Si pasa con todas,
+    // es que Instagram ha cambiado su página, y tras 5 errores seguidos la extensión se para.
+    if (!encontradas.length) {
+      return { estado: "error", motivo: "la búsqueda no enseñó ninguna cuenta (¿ha cambiado Instagram?)" };
+    }
+    return { estado: "resultados", cuentas: encontradas };
+  }
+
   chrome.runtime.onMessage.addListener((mensaje, _remitente, responder) => {
-    if (!mensaje || mensaje.tipo !== "leer") return false;
-    leer(String(mensaje.usuario || "")).then(responder, (error) => responder({ estado: "error", motivo: String(error) }));
+    if (!mensaje || (mensaje.tipo !== "leer" && mensaje.tipo !== "buscar")) return false;
+    const trabajo = mensaje.tipo === "buscar" ? buscar() : leer(String(mensaje.usuario || ""));
+    trabajo.then(responder, (error) => responder({ estado: "error", motivo: String(error) }));
     return true;  // respuesta asíncrona
   });
 })();

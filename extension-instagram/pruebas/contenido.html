@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>Pruebas de contenido.js (con Chrome simulado)</h1>
-<p id="resumen">Esperando (tarda unos 5 segundos)…</p>
+<p id="resumen">Esperando (tarda unos 25 segundos)…</p>
 <ul id="resultados"></ul>
 <script>
   // Chrome simulado: contenido.js registra su oyente aquí.
@@ -15,6 +15,9 @@
   window.chrome = { runtime: { onMessage: { addListener: (f) => oyentes.push(f) } } };
   function preguntar(usuario) {
     return new Promise((ok) => oyentes[0]({ tipo: "leer", usuario }, {}, ok));
+  }
+  function buscar() {
+    return new Promise((ok) => oyentes[0]({ tipo: "buscar" }, {}, ok));
   }
 </script>
 <script src="../parser.js"></script>
@@ -36,6 +39,10 @@
       comment_count: 1, play_count: 100, user: { username: "clinicasol" } },
     { code: "BBB", taken_at: seg("2026-11-01T09:00:00Z"), media_type: 1, like_count: 3, comment_count: 0,
       user: { username: "clinicasol" } } ] } } } }, location.origin);
+  // Lo que pasaría la página de búsqueda por nombre.
+  window.postMessage({ fuente: "radar-ig", datos: { data: { users: [
+    { position: 0, user: { username: "solvia_alicante", full_name: "Solvia Inmobiliaria Alicante" } }] } } },
+    location.origin);
   // Un mensaje de otra fuente no cuenta.
   window.postMessage({ fuente: "otra", datos: { data: { user: { username: "clinicasol", follower_count: 1 } } } }, location.origin);
 
@@ -48,6 +55,9 @@
     anotar(Date.now() - inicio >= 4000, "espera al menos 4 s a que lleguen las publicaciones");
     const nadie = await preguntar("nadie");
     anotar(nadie.estado === "error", `perfil sin datos → ${nadie.estado} (${nadie.motivo})`);
+    const b = await buscar();
+    anotar(b.estado === "resultados" && b.cuentas.some((c) => c.usuario === "solvia_alicante"),
+           `búsqueda por nombre → ${b.estado}: ${JSON.stringify(b.cuentas)}`);
     document.getElementById("resumen").textContent = fuera.length ? `${fuera.length} fallan` : "todas bien";
     document.title = fuera.length ? "FALLAN" : "OK";
   })();

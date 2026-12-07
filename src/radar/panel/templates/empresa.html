@@ -93,6 +93,8 @@
 {% elif not ig.m %}
 <p class="apagado">@{{ ig.usuario }}: {{ ig.detalle }} <span class="pequeno">({{ ig.fecha }})</span></p>
 {% else %}{% set m = ig.m %}
+{% if ig.propuesta %}<p class="aviso">Cuenta propuesta por la búsqueda de Instagram por su nombre, sin confirmar: sus
+cifras no cuentan todavía.{% if f.lote %} Confírmala o descártala en <a href="/lotes/{{ f.lote.id }}/webs">Buscar webs</a>.{% endif %}</p>{% endif %}
 <p class="sub">{% if m.url %}<a href="{{ m.url }}" target="_blank" rel="noopener noreferrer">@{{ m.usuario }}</a>{% else %}@{{ m.usuario }}{% endif %}
  · {% if m.privada %}cuenta privada{% else %}cuenta pública{% endif %} · leída por la extensión el {{ ig.fecha }} · {{ m.analizadas }} publicaciones analizadas{% if m.desde %} (desde el {{ m.desde }}){% endif %}</p>
 <div class="metricas">
