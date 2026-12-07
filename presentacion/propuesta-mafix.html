@@ -125,6 +125,13 @@ fieldset{border:0;margin:0;padding:0}
 .seg span{display:grid;place-items:center;min-height:52px;padding:6px 4px;text-align:center;line-height:1.25;font-weight:500}
 .seg span small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
 .seg label+label span{border-left:1px solid var(--ink)}
+.seg.cuatro{grid-template-columns:repeat(4,minmax(0,1fr))}
+.resultado .horas{margin-top:22px;color:var(--ink)}
+.resultado .horas b{font:400 28px/1.1 Newsreader,Georgia,serif}
+.resultado .diagnostico{color:var(--ink);font-style:italic}
+.incluye{margin:12px 0 0;padding-left:1.1em;color:var(--soft)}
+.incluye li{margin:6px 0}
+.lista b{font-weight:600}
 .seg input:checked+span{background:var(--ink);color:var(--bg)}
 .seg input:checked+span small{color:inherit}
 .seg input:focus-visible+span{outline:2px solid var(--curve);outline-offset:-4px}
@@ -146,7 +153,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
 @media(max-width:960px){.rejilla{grid-template-columns:repeat(2,minmax(0,1fr))}.ruta{grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 28px}.mercado,.ejemplo,.final{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:960px){.rejilla.tres{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){.rejilla.tres,.grupo{grid-template-columns:minmax(0,1fr)}.calc{grid-template-columns:minmax(0,1fr)}.resultado{border-left:0;border-top:1px solid var(--ink);padding:24px 0 0}}
-@media(max-width:600px){.marcas{flex-direction:column;gap:6px}.datos{grid-template-columns:minmax(0,1fr)}.datos>div+div{border-left:0;border-top:1px solid var(--line)}.rejilla,.ruta{grid-template-columns:minmax(0,1fr)}.barra{grid-template-columns:minmax(0,1fr) 5.5em;gap:6px 12px}.barra .pista{grid-column:1/-1;grid-row:2}.ficha{grid-template-columns:minmax(0,1fr);gap:2px}.ficha dd{margin-bottom:10px}.plan li{grid-template-columns:minmax(0,1fr)}.cinco>div:last-child{grid-column:auto}.fila{grid-template-columns:minmax(0,1fr);gap:6px}.fila i{display:none}}
+@media(max-width:600px){.seg.cuatro{grid-template-columns:repeat(2,minmax(0,1fr))}.seg.cuatro label:nth-child(3) span{border-left:0}.seg.cuatro label:nth-child(n+3) span{border-top:1px solid var(--ink)}.marcas{flex-direction:column;gap:6px}.datos{grid-template-columns:minmax(0,1fr)}.datos>div+div{border-left:0;border-top:1px solid var(--line)}.rejilla,.ruta{grid-template-columns:minmax(0,1fr)}.barra{grid-template-columns:minmax(0,1fr) 5.5em;gap:6px 12px}.barra .pista{grid-column:1/-1;grid-row:2}.ficha{grid-template-columns:minmax(0,1fr);gap:2px}.ficha dd{margin-bottom:10px}.plan li{grid-template-columns:minmax(0,1fr)}.cinco>div:last-child{grid-column:auto}.fila{grid-template-columns:minmax(0,1fr);gap:6px}.fila i{display:none}}
 @media(max-width:520px){.hitos{grid-template-columns:minmax(0,1fr);text-align:left;gap:8px}.hitos li{display:flex;gap:10px;padding:0}.hitos b{min-width:7.5em}}
 @media(prefers-reduced-motion:reduce){.curva>svg{animation:none}}
 </style>
@@ -157,7 +164,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
     <a class="logo" href="#inicio" aria-label="Quórum, inicio"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M4 40 C 18 39, 26 34, 32 22 S 38 9, 40 8"/><circle cx="40" cy="8" r="5" fill="currentColor" stroke="none"/></svg>Quórum</a>
     <span class="para">Para Mafix Studios</span>
     <nav aria-label="Secciones">
-      <a href="#situacion">Cliente ideal</a><a href="#sistema">El sistema</a><a href="#redes">Sus redes</a><a href="#ejemplo">Ejemplo</a><a href="#donde">Dónde vais a estar</a><a href="#valor">Lo que vale</a><a href="#plan">Plan</a><a href="#siguiente">Siguiente paso</a>
+      <a href="#dolor">Lo que os cuesta</a><a href="#sistema">El sistema</a><a href="#situacion">Cliente ideal</a><a href="#donde">Dónde vais a estar</a><a href="#plan">Plan</a><a href="#garantias">Garantías</a><a href="#inversion">Inversión</a><a href="#siguiente">Empezar</a>
     </nav>
   </div>
 </header>
@@ -184,31 +191,65 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band gris" id="situacion">
+<section class="band gris" id="dolor">
   <div class="wrap">
-    <h2>Vuestro cliente ideal</h2>
-    <div class="rejilla cinco">
-      <div><h3>Perfil</h3><p>Alto ticket, de 5 a 50 empleados, lo lleva el dueño y puede invertir entre 500 y 1.800 € al mes.</p></div>
-      <div><h3>El que ya no</h3><p>Hostelería: nicho quemado, pagan a duras penas y exigen mucho. Sí entran hoteles, fincas de bodas, bodegas y grupos de restauración.</p></div>
-      <div><h3>Dónde</h3><p>Contenido, donde se graba en un día de ida y vuelta: Región de Murcia, Alicante, Almería, Valencia y Albacete. Meta Ads, en toda España.</p></div>
-      <div><h3>Si ya tienen agencia</h3><p>No se descartan: vuestro mejor cliente venía de una agencia con la que no estaba contento.</p></div>
-      <div><h3>Con qué abrir la puerta</h3><p>Una auditoría gratis de sus redes con el planning del mes, o una calculadora de resultados en 20 minutos.</p></div>
-    </div>
-    <div class="mercado">
-      <div>
-        <h3>Solo en la Región de Murcia, las actividades de vuestros sectores suman unas 16.000 empresas</h3>
+    <h2>Primero, lo que os está costando hoy</h2>
+    <p class="intro">Cuatro respuestas rápidas. Con ellas calculamos lo que se queda por el camino cada mes.</p>
+    <div class="calc">
+      <div class="ctrl">
+        <fieldset>
+          <legend>¿De dónde salen hoy vuestros clientes nuevos?</legend>
+          <div class="seg cuatro">
+            <label><input type="radio" name="origen" value="boca"><span>Recomendaciones</span></label>
+            <label><input type="radio" name="origen" value="hosteleria"><span>Hostelería</span></label>
+            <label><input type="radio" name="origen" value="redes"><span>Nos escriben<small>redes o anuncios</small></span></label>
+            <label><input type="radio" name="origen" value="nada" checked><span>Sin un canal fijo</span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>¿Cuántas horas a la semana se van en buscar clientes?</legend>
+          <div class="seg cuatro">
+            <label><input type="radio" name="horas" value="1"><span>0 a 2</span></label>
+            <label><input type="radio" name="horas" value="4" checked><span>3 a 5</span></label>
+            <label><input type="radio" name="horas" value="8"><span>6 a 10</span></label>
+            <label><input type="radio" name="horas" value="12"><span>Más de 10</span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>¿Cuántos clientes nuevos más podríais atender al mes?</legend>
+          <div class="seg cuatro">
+            <label><input type="radio" name="huecos" value="1"><span>1</span></label>
+            <label><input type="radio" name="huecos" value="2" checked><span>2</span></label>
+            <label><input type="radio" name="huecos" value="3"><span>3</span></label>
+            <label><input type="radio" name="huecos" value="4"><span>4 o más</span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Tarifa media de vuestros clientes</legend>
+          <div class="seg">
+            <label><input type="radio" name="tarifa" value="500" data-n="Básico"><span>Básico<small>500 €/mes</small></span></label>
+            <label><input type="radio" name="tarifa" value="1100" data-n="Avanzado" checked><span>Avanzado<small>1.100 €/mes</small></span></label>
+            <label><input type="radio" name="tarifa" value="1800" data-n="Premium"><span>Premium<small>1.800 €/mes</small></span></label>
+          </div>
+        </fieldset>
+        <div><label for="meses">Meses que se queda un cliente <output id="oMeses" for="meses">12 meses</output></label><input type="range" id="meses" min="1" max="24" value="12"></div>
       </div>
-      <div>
-        <div class="barras" id="barras"></div>
+      <div class="resultado" aria-live="polite">
+        <strong id="vPerdida">26.400 €</strong>
+        <p id="tPerdida">de facturación que no entra por cada mes en que no llegan esos 2 clientes</p>
+        <p class="horas"><b id="vHoras">208 horas</b> al año buscando clientes en vez de grabar o llevar campañas.</p>
+        <p class="diagnostico" id="tDiagnostico"></p>
+        <p><a href="#sistema">Así lo resolvemos →</a></p>
       </div>
     </div>
   </div>
 </section>
 
+
 <section class="band" id="sistema">
   <div class="wrap">
     <h2>Un sistema que encuentra, filtra y contacta por vosotros</h2>
-    <p class="intro">Cada mes repasa los negocios de vuestros sectores y zonas, se queda con los que encajan y os trae la conversación con quien decide. Vosotros solo vais a las reuniones.</p>
+    <p class="intro">Cada mes repasa los negocios de vuestros sectores y zonas, se queda con los que encajan y os trae la conversación con quien decide. Vosotros solo vais a las reuniones: <span id="tRecupera">recuperáis esas horas y trabajamos para llenar los huecos que podéis atender</span>.</p>
     <ol class="ruta">
       <li><h3>Encuentra</h3><p>Analiza cada negocio de vuestros sectores y zonas, y descarta lo que no encaja: hostelería, competidores, tamaño fuera de rango o vuestros propios clientes.</p></li>
       <li><h3>Detecta el momento</h3><p>Busca señales de que os necesitan ahora: ya pagan anuncios en Meta o Google, buscan un community manager o no tienen vídeo en su web. Y estudiamos sus redes una a una: si tienen perfil, cuándo publicaron por última vez, si hacen reels y cómo es su contenido.</p></li>
@@ -230,7 +271,28 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band gris" id="ejemplo">
+<section class="band gris" id="situacion">
+  <div class="wrap">
+    <h2>Vuestro cliente ideal</h2>
+    <div class="rejilla cinco">
+      <div><h3>Perfil</h3><p>Alto ticket, de 5 a 50 empleados, lo lleva el dueño y puede invertir entre 500 y 1.800 € al mes.</p></div>
+      <div><h3>El que ya no</h3><p>Hostelería: nicho quemado, pagan a duras penas y exigen mucho. Sí entran hoteles, fincas de bodas, bodegas y grupos de restauración.</p></div>
+      <div><h3>Dónde</h3><p>Contenido, donde se graba en un día de ida y vuelta: Región de Murcia, Alicante, Almería, Valencia y Albacete. Meta Ads, en toda España.</p></div>
+      <div><h3>Si ya tienen agencia</h3><p>No se descartan: vuestro mejor cliente venía de una agencia con la que no estaba contento.</p></div>
+      <div><h3>Con qué abrir la puerta</h3><p>Una auditoría gratis de sus redes con el planning del mes, o una calculadora de resultados en 20 minutos.</p></div>
+    </div>
+    <div class="mercado">
+      <div>
+        <h3>Solo en la Región de Murcia, las actividades de vuestros sectores suman unas 16.000 empresas</h3>
+      </div>
+      <div>
+        <div class="barras" id="barras"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="ejemplo">
   <div class="wrap">
     <h2>Cada reunión llega con su ficha: por qué encaja y qué ofrecerle</h2>
     <div class="ejemplo">
@@ -253,7 +315,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band" id="donde">
+<section class="band gris" id="donde">
   <div class="wrap">
     <h2>Dónde vais a estar</h2>
     <p class="intro">De esperar a que lleguen clientes a elegir con quién trabajar.</p>
@@ -261,28 +323,6 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band gris" id="valor">
-  <div class="wrap">
-    <h2>Con vuestras tarifas, un cliente nuevo vale entre 6.000 y 21.600 € al año</h2>
-    <div class="calc">
-      <div class="ctrl">
-        <fieldset>
-          <legend>Tarifa del cliente</legend>
-          <div class="seg">
-            <label><input type="radio" name="tarifa" id="t500" value="500" data-n="Básico"><span>Básico<small>500 €/mes</small></span></label>
-            <label><input type="radio" name="tarifa" id="t1100" value="1100" data-n="Avanzado" checked><span>Avanzado<small>1.100 €/mes</small></span></label>
-            <label><input type="radio" name="tarifa" id="t1800" value="1800" data-n="Premium"><span>Premium<small>1.800 €/mes</small></span></label>
-          </div>
-        </fieldset>
-        <div><label for="meses">Meses que se queda <output id="oMeses" for="meses">12 meses</output></label><input type="range" id="meses" min="1" max="24" value="12"></div>
-      </div>
-      <div class="resultado" aria-live="polite">
-        <strong id="vCliente">13.200 €</strong>
-        <p id="tCliente">por cada cliente Avanzado que se quede 12 meses</p>
-      </div>
-    </div>
-  </div>
-</section>
 
 <section class="band" id="plan">
   <div class="wrap">
@@ -298,22 +338,53 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
   </div>
 </section>
 
-<section class="band gris" id="cuidado">
+<section class="band gris" id="garantias">
   <div class="wrap">
-    <h2>Vuestro nombre va en cada email, así que se cuida como si fuera el nuestro</h2>
-    <div class="rejilla tres">
-      <div><h3>Solo datos públicos</h3><p>De la propia empresa: lo que publica en su web y en sus redes.</p></div>
-      <div><h3>Paramos antes de que haya problema</h3><p>Si los rebotes llegan al 2 % o las quejas por spam al 0,1 %, se para el envío y se revisa.</p></div>
+    <h2>Nuestras garantías</h2>
+    <p class="intro">El riesgo lo asumimos nosotros: si no funciona, no seguís pagando por ello.</p>
+    <div class="rejilla">
+      <div><h3>Sin permanencia</h3><p>Mes a mes. Si un mes no os convence, lo dejáis.</p></div>
+      <div><h3>Reuniones válidas o seguimos gratis</h3><p>En la llamada fijamos juntos un mínimo de reuniones válidas para los primeros 90 días. Si no llegamos, seguimos trabajando sin coste hasta alcanzarlo.</p></div>
+      <div><h3>La reunión válida la definís vosotros</h3><p>Solo cuenta si cumple lo que acordamos: con quién, de qué tamaño de negocio y en qué zona.</p></div>
+      <div><h3>Vuestro nombre, protegido</h3><p>Si los rebotes llegan al 2 % o las quejas por spam al 0,1 %, se para el envío y se revisa.</p></div>
       <div><h3>Vuestro correo no se toca</h3><p>Los envíos salen de buzones preparados solo para la campaña, nunca de vuestro correo de siempre.</p></div>
+      <div><h3>Solo datos públicos</h3><p>De la propia empresa: lo que publica en su web y en sus redes.</p></div>
     </div>
   </div>
 </section>
 
-<section class="band" id="siguiente">
+<section class="band" id="inversion">
   <div class="wrap final">
     <div>
-      <h2>Siguiente paso: una llamada de 20 minutos</h2>
-      <p class="intro">Para cerrar qué cuenta como reunión válida, recoger lo que necesitamos de vosotros y poner fecha al arranque. Desde ese día, las primeras reuniones llegan entre las semanas 3 y 5.</p>
+      <h2>La inversión</h2>
+      <p class="intro">Una cuota mensual, sin permanencia. La cifra la cerramos en la llamada, ajustada a los clientes que podéis atender cada mes.</p>
+      <h3 style="margin-top:28px">Qué incluye</h3>
+      <ul class="incluye">
+        <li>Búsqueda y filtrado de los negocios de vuestros sectores y zonas, cada mes.</li>
+        <li>Estudio de redes de cada empresa antes de escribirle.</li>
+        <li>Quién decide en cada una, con su email comprobado.</li>
+        <li>Campañas personalizadas desde buzones propios de la campaña.</li>
+        <li>Respuesta a los interesados en menos de 4 horas laborables.</li>
+        <li>Una nota cada semana y un informe cada mes.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Y además, sin coste</h3>
+      <ol class="lista" style="margin-top:14px">
+        <li><span><b>Auditoría preparada para cada reunión.</b> El estudio de sus redes, listo para la auditoría gratis que ofrecéis.</span></li>
+        <li><span><b>Calendario de llamadas compartido.</b> Cada llamada con la ficha de la empresa, a la vista de los dos.</span></li>
+        <li><span><b>Mapa de vuestro mercado.</b> Cuántos negocios encajan con vosotros por sector y provincia.</span></li>
+        <li><span><b>Qué sector y qué oferta responden mejor.</b> Para decidir con datos dónde crecer.</span></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section class="band gris" id="siguiente">
+  <div class="wrap final">
+    <div>
+      <h2>Empezamos: una llamada de 20 minutos</h2>
+      <p class="intro">En la llamada cerramos la cuota, qué cuenta como reunión válida y el mínimo de la garantía, y ponemos fecha al arranque. Desde ese día, las primeras reuniones llegan entre las semanas 3 y 5.</p>
     </div>
     <div>
       <h3>Lo que necesitamos de vosotros</h3>
@@ -326,6 +397,8 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
     </div>
   </div>
 </section>
+
+
 </main>
 
 <footer class="band pie">
@@ -393,13 +466,22 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor
 
   const euros = n => miles(Math.round(n)) + ' €';
   const meses = document.getElementById('meses');
+  const valor = n => document.querySelector(`input[name=${n}]:checked`);
+  const diagnosticos = {
+    boca: 'Dependéis de que alguien hable de vosotros: no elegís ni cuándo llega el próximo cliente ni de qué sector.',
+    hosteleria: 'Vuestro portfolio sigue atado al sector que peor paga y más exige.',
+    redes: 'Os llegan clientes, pero no elegís a cuáles: quien escribe no siempre es quien puede pagar.',
+    nada: 'Los clientes llegan cuando llegan: así no se puede planificar ni contratar ni grabar.'
+  };
   const calcular = () => {
-    const tarifa = document.querySelector('input[name=tarifa]:checked');
-    const t = +tarifa.value, m = +meses.value;
-    const porCliente = t * m;
+    const tarifa = valor('tarifa'), m = +meses.value, huecos = +valor('huecos').value, horas = +valor('horas').value * 52;
+    const n = huecos === 4 ? '4 o más' : huecos;
     document.getElementById('oMeses').textContent = m + (m === 1 ? ' mes' : ' meses');
-    document.getElementById('vCliente').textContent = euros(porCliente);
-    document.getElementById('tCliente').textContent = `por cada cliente ${tarifa.dataset.n} que se quede ${m} ${m === 1 ? 'mes' : 'meses'}`;
+    document.getElementById('vPerdida').textContent = euros(huecos * +tarifa.value * m);
+    document.getElementById('tPerdida').textContent = `de facturación que no entra por cada mes en que no llegan esos ${n} ${huecos === 1 ? 'cliente' : 'clientes'} ${tarifa.dataset.n} (${m} ${m === 1 ? 'mes' : 'meses'} cada uno)`;
+    document.getElementById('vHoras').textContent = miles(horas) + ' horas';
+    document.getElementById('tDiagnostico').textContent = diagnosticos[valor('origen').value];
+    document.getElementById('tRecupera').textContent = `recuperáis esas ${miles(horas)} horas al año y trabajamos para llenar los ${n} ${huecos === 1 ? 'hueco' : 'huecos'} al mes que podéis atender`;
   };
   document.querySelectorAll('.ctrl input').forEach(el => el.addEventListener('input', calcular));
   calcular();
