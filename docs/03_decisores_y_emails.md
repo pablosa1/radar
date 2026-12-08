@@ -94,7 +94,7 @@ Límites: los sumarios abiertos empiezan en **2009** (un administrador nombrado 
 
 - Solo empresas con perfil `ok` y ya pasadas por `radar decisores` que no tienen persona. Con `--todas`, también las que tienen persona pero ningún email de persona verificado.
 - Se saltan:
-  - las que la ficha descarta por otra razón (sector, zona, tamaño, competidor…): no merece la pena pagar por ellas;
+  - las que la ficha descarta por otra razón (zona, tamaño, ningún servicio posible…): no merece la pena pagar por ellas;
   - las excluidas;
   - las que tienen la web caducada en la caché (90 días): lo que se pagara no se podría usar. Antes hay que repetir `radar perfil --forzar` y `radar decisores`.
 - Cada consulta se anota en la tabla `consultas`, también las que no encuentran nada, y no se repite sin `--forzar`. Si una consulta se queda sin respuesta a tiempo, se anota 1 crédito por si se cobró, y se reintenta en la siguiente ejecución.
@@ -126,12 +126,21 @@ Límites: los sumarios abiertos empiezan en **2009** (un administrador nombrado 
 
 ### Email genérico como alternativa
 
-Si no hay persona, o no se puede verificar su email, se guarda el mejor genérico publicado (prioridad: `hola`, `info`, `contacto`…). Siempre va marcado como `generico` y por defecto cae en el grupo C.
+Si no hay persona, o no se puede verificar su email, se guarda el mejor genérico publicado, en este orden:
+
+1. Un genérico conocido (`hola`, `info`, `contacto`, `gestion`, `central`…) de su dominio o de **su marca hermana**: la misma marca sin las palabras del sector (`inmobiliaria@norvia.es` para norviainmobiliaria.com, `ventas@inmoteral.com` para grupoteral.es; lista `palabras_sector` en `emails.yaml`).
+2. Un genérico conocido en un correo gratuito (`info.bar@gmail.com` no; `info@gmail.com` sí cuenta como genérico).
+3. El **buzón con el nombre de la marca**, en su dominio o en un correo gratuito: `casaclaramurcia@gmail.com`, `perez@inmobiliariaperez.net`, `holasolarea@gmail.com`. Primero el que es la marca tal cual.
+4. El buzón de una de sus oficinas en su dominio: `albacete@`, `jumilla@` (un municipio o una provincia).
+
+**Columna Email del CSV** (el de Google Maps la trae: la herramienta que lo hizo los sacó de su web): sus emails cuentan como publicados, con los mismos filtros, y quedan con fuente `csv`. Para asignar uno a una persona tiene que ser del dominio de la empresa (o de su marca hermana) o de un correo gratuito: el de una agencia o una franquicia con el formato de su nombre no es el suyo. Si la web no se puede leer (antibots, caída, robots), de la columna solo se guarda el genérico, elegido con estas mismas reglas, sin tocar nada más de la empresa.
+
+Nunca el de un tercero (la consultora de protección de datos, la agencia que hizo la web), el Gmail de una persona ni los de ejemplo de los formularios (`xxxxxx@xxxxxxx.es`, `ejemplo@gmail.com`). Los emails con nombre de pila de personas que no se han identificado (`ana@`, `javier@`) no se usan. Siempre va marcado como `generico`: no cambia el grupo (que mide el potencial), pero deja el contacto en «solo email genérico» y no sale en `smartlead.csv`.
 
 **Plan B** (`alternativa_generico: true` en la ficha; activado para Mafix): si sabemos quién decide pero ningún email suyo se puede usar (ninguno deducido, o salieron inválidos o desconocidos), se escribe al genérico **a la atención de esa persona**:
 
 - `radar verificar` añade al final, por cada empresa con persona, un genérico, y solo lo comprueba si al llegar su turno ningún email de persona de esa empresa ha salido verificado (o arriesgado) ni queda alguno por comprobar. No se paga otro si la empresa ya tiene un genérico comprobado y utilizable.
-- La empresa sigue en el grupo C, pero `radar puntuar` le pone una **alternativa**: el grupo que tendría con el email de la persona (A o B; si sería C, nada). El motivo lo dice sin nombres.
+- Si la empresa es A o B, `radar puntuar` le pone el contacto «plan B» y una **alternativa** (su grupo). El motivo lo dice sin nombres.
 - `radar exportar` la saca en **`smartlead_generico.csv`**: una fila por empresa con el genérico verificado y el nombre y cargo de quien decide (el probable dueño o el cargo más alto, nunca alguien que pidió la baja). Mismas columnas que `smartlead.csv`, para una **campaña aparte** con un texto pensado para un buzón compartido ("¿Podéis hacérselo llegar a Juan?"). `origen_contacto` añade "email: genérico de la empresa".
 - No se escribe dos veces a la misma persona: quien ya salió por un camino (su email o el genérico) no sale por el otro (`exportaciones.persona_id`), salvo con `--repetir`.
 

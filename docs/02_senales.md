@@ -72,9 +72,22 @@ Se calculan en la fase de decisores. Detalle en [03_decisores_y_emails.md](03_de
 
 | id | Qué indica | Cómo se detecta | Valor |
 | --- | --- | --- | --- |
-| `ES_COMPETIDOR` | La empresa es competencia del cliente | Palabras de la ficha en el título, la descripción y los encabezados. Para Mafix: "agencia de marketing", "social media", "community manager", "marketing digital", "agencia de publicidad" | sí/no + palabra encontrada |
-| `SECTOR_OBJETIVO` | Es de un sector que el cliente quiere (alto ticket para Mafix) | Palabras de `sectores_objetivo` de la ficha en el título, la descripción y los encabezados. Al puntuar también cuenta la columna `sector` del CSV | nombre del sector o no |
-| `SECTOR_DESCARTADO` | Es de un sector que el cliente no quiere (hostelería para Mafix) | Igual, con `sectores_descartados`. Descarta solo si no es también un sector objetivo | nombre del sector o no |
+| `TIPO_NEGOCIO` | Tipo de negocio (inmobiliaria, clínica dental, tienda…) | Palabras de los sectores de la ficha y de `src/radar/datos/tipos_negocio.yaml` en el nombre (4 puntos), la columna de sector del CSV (4), el dominio (3), el título (3), la descripción (2) y los encabezados (1 cada uno, como mucho 3). Gana el tipo con más puntos (src/radar/tipo_negocio.py) | nombre del tipo o no |
+| `SECTOR_OBJETIVO` | Es de un sector que el cliente quiere (alto ticket para Mafix) | Su tipo de negocio está en `sectores_objetivo` de la ficha | nombre del sector o no |
+| `SECTOR_DESCARTADO` | Es de un sector que el cliente no quiere (hostelería para Mafix) | Su tipo de negocio está en `sectores_descartados`. Ya no descarta (2026-12-08): se informa | nombre del sector o no |
+
+`ES_COMPETIDOR` (palabras de competencia en la portada) se quitó el 2026-12-08 a petición del usuario: daba falsos positivos, como inmobiliarias con un encabezado de "social media".
+
+### Métricas de Instagram *(propia; 2026-12-08)*
+
+Salen de la última lectura de la extensión de Instagram (abajo, "Estudio de redes") y de las medianas de las cuentas del lote. No se guardan: se calculan al puntuar, así cambian solas cuando la extensión lee más cuentas. Solo cuentan las cuentas de la empresa (enlazadas en su web o confirmadas). Con menos de 10 cuentas leídas en el lote, las que comparan con la mediana quedan como desconocidas.
+
+| id | Qué indica | Regla | Valor |
+| --- | --- | --- | --- |
+| `IG_INTERACCION_BAJA` | Su contenido no engancha | "Me gusta" + comentarios por seguidor por debajo de la mitad de la mediana del lote | sí/no + cifras |
+| `IG_PUBLICA_MENOS` | Publica menos que antes | En los últimos 45 días, la mitad o menos de publicaciones que en los 45 anteriores (con 3 o más antes) | sí/no + cifras |
+| `IG_A_RACHAS` | Publica a rachas | 21 días seguidos o más sin publicar dentro de los últimos 90 | sí/no + días |
+| `IG_AUDIENCIA` | Tiene audiencia | Más seguidores que la mediana del lote | sí/no + cifras |
 
 ## Señales de Sellbird que no se incluyen
 
@@ -140,7 +153,7 @@ Para Mafix, el estado de las redes de un negocio es la señal que más dice: si 
 
 ## Otras señales de Mafix que quedan como revisión manual
 
-El [plan piloto](../../Plan_Piloto_Murcia.md) pide comprobar a mano:
+El plan piloto (documento aparte, fuera del repositorio) pide comprobar a mano:
 - Anuncios activos con poca calidad visual.
 - Apertura reciente o cambio de local.
 

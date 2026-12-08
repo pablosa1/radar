@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline de Radar</title>
+<meta name="claude:search" content="Esquema del pipeline de Radar, la herramienta de prospección: de una lista de empresas a los CSV para Smartlead. Se lee como un plano de metro, con cada paso como estación, los pasos de pago marcados, las ramas opcionales y la línea del navegador en paralelo. Debajo, una tabla con el comando, el panel, el coste y lo que deja cada paso, y cómo se decide el grupo, el contacto y el tipo de negocio.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+<style>
+/* VOICE work: an engineering explainer to show to the team and the client
+   IDEA a transit map: the pipeline is one line, each step a station, optional lines branch off
+   PICTURE the line drawn full width; paid stations in red, the browser line in slate merging at Puntuar
+   COLOUR white ground, ink #121212, red #e3120b for what costs money, slate #2e6f8e for the browser line
+   TYPE Source Serif 4 600 for titles, Inter for everything else
+   LAYOUT title across the top, map full width beneath; on a phone the line runs down the left */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#eef2f4);--soft:light-dark(#5b6166,#a9b4ba);--rule:light-dark(#d9dee1,#2a3a42);--panel:light-dark(#e9f0f3,#172630);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d3)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,50px);max-width:20ch}
+h2{font-size:clamp(24px,2.6vw,32px);margin-bottom:14px}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:14px;padding:4px 10px;margin-bottom:18px}
+.lead{font-size:17px;max-width:68ch;color:var(--soft);margin:14px 0 0}
+.leyenda{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px;color:var(--soft);margin-top:18px}
+.leyenda span{display:inline-flex;align-items:center;gap:8px}
+.leyenda i{display:inline-block;width:14px;height:14px;border-radius:50%;border:3px solid var(--ink);background:var(--bg)}
+.leyenda i.pago{border-color:var(--red);background:var(--red)}
+.leyenda i.opc{border-style:dashed;border-color:var(--soft)}
+.leyenda i.nav{border-color:var(--slate)}
+.mapa{background:var(--panel);margin-top:22px}
+.fig{position:relative;height:380px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-size:13px;font-weight:600;color:var(--soft);border-bottom:2px solid var(--ink);padding:8px 10px}
+td{border-bottom:1px solid var(--rule);padding:9px 10px;vertical-align:top}
+td code{font:13px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+td.pago{color:var(--red);font-weight:600}
+.cuatro{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:28px;margin-top:8px}
+.cuatro h3{font-size:18px;margin:0 0 6px}
+.cuatro p{margin:0;color:var(--soft)}
+.barra{display:flex;height:34px;margin:10px 0 6px;font-size:13px;font-weight:600;color:#fff}
+.barra div{display:flex;align-items:center;padding-left:8px;white-space:nowrap;overflow:hidden}
+.nota{font-size:13px;color:var(--soft)}
+.salidas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:0 28px}
+.salidas div{border-top:2px solid var(--ink);padding:10px 0 14px}
+.salidas b{display:block;font-family:ui-monospace,Consolas,monospace;font-size:14px}
+.salidas span{color:var(--soft);font-size:15px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--soft)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <div class="in">
+    <span class="tab">Radar</span>
+    <h1>De una lista de empresas a una campaña, en nueve paradas</h1>
+    <p class="lead">Entra un CSV de Google Maps. Sale un CSV para Smartlead con quién decide, su email verificado y por qué escribirle. Cada paso se lanza solo con <code>radar &lt;paso&gt; --lote</code>, todos con <code>radar todo</code> o desde el panel con «Enriquecimiento de datos». Repetir un paso no duplica nada.</p>
+    <div class="leyenda">
+      <span><i></i> gratis</span>
+      <span><i class="pago"></i> gasta créditos (con tope y confirmación)</span>
+      <span><i class="opc"></i> opcional</span>
+      <span><i class="nav"></i> en el navegador, en paralelo</span>
+    </div>
+  </div>
+</header>
+
+<section class="mapa band" aria-label="Plano del pipeline">
+  <div class="in">
+    <figure style="margin:0">
+      <div class="fig" id="fig"><svg id="plano" role="img" aria-label="El pipeline de Radar como una línea de metro: importar, buscar web, perfil, señales, decisores, direcciones, verificar, puntuar y exportar; SerpApi, BORME, LibreBOR y Hunter como ramales opcionales; la extensión de Instagram, el estudio de redes y las revisiones a mano en paralelo hasta puntuar."></svg></div>
+      <figcaption class="nota">Las señales se repiten tras los decisores (para la página de empleo). Cualquier dato nuevo, venga de la línea principal o del navegador, rehace la puntuación al momento.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>Cada parada: comando, pantalla y coste</h2>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Paso</th><th>Comando</th><th>En el panel</th><th>Coste</th><th>Qué deja</th></tr></thead>
+        <tbody id="pasos"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--panel)">
+  <div class="in">
+    <h2>Qué decide la tabla</h2>
+    <div class="cuatro">
+      <div>
+        <h3>Grupo: el potencial</h3>
+        <p>A: una señal clave de la ficha y sus requisitos (sector objetivo). B: encaje, la suma de pesos de sus señales, de 8 o más. C: el resto. Descartada solo si el cliente no puede atenderla.</p>
+        <div class="barra" id="grupos" role="img" aria-label="Grupos del lote de prueba"></div>
+        <p class="nota">Lote inmobiliarias-maps, 733 empresas, 8 de diciembre de 2026.</p>
+      </div>
+      <div>
+        <h3>Contacto: si ya se le puede escribir</h3>
+        <p>Listo (email de persona verificado), plan B, por verificar, arriesgado, solo genérico o sin email. Solo sale en smartlead.csv quien tiene el contacto listo.</p>
+        <div class="barra" id="contactos" role="img" aria-label="Contacto del lote de prueba"></div>
+        <p class="nota">Mismo lote, antes de la primera verificación.</p>
+      </div>
+      <div>
+        <h3>Tipo de negocio</h3>
+        <p>Inmobiliaria, promotora, hotel… por puntos: el nombre y la categoría del CSV pesan 4, el dominio y el título 3, la descripción 2 y los encabezados 1. No descarta: dice si es sector objetivo y sirve para filtrar.</p>
+      </div>
+      <div>
+        <h3>Siempre al día</h3>
+        <p>Una lectura de la extensión, una revisión, una verificación o una exclusión rehacen la puntuación sola. La tabla, la lista de lotes y las exportaciones dicen siempre lo mismo.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>Lo que sale</h2>
+    <div class="salidas">
+      <div><b>smartlead.csv</b><span>A y B con el contacto listo, una fila por persona, con la señal principal, la evidencia, el servicio y la oferta de entrada.</span></div>
+      <div><b>smartlead_generico.csv</b><span>Plan B: el genérico verificado, a la atención de quien decide, para una campaña aparte.</span></div>
+      <div><b>completo.csv</b><span>Todas las empresas con todas las señales, tipo de negocio, grupo, contacto y personas.</span></div>
+      <div><b>descartes.csv</b><span>Las descartadas y por qué.</span></div>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const PRINCIPAL = [
+  {n:'Importar', c:'radar importar'},
+  {n:'Buscar web', c:'radar buscar-web'},
+  {n:'Perfil', c:'radar perfil'},
+  {n:'Señales', c:'radar senales'},
+  {n:'Decisores', c:'radar decisores'},
+  {n:'Direcciones', c:'radar direcciones'},
+  {n:'Verificar', c:'radar verificar', pago:true},
+  {n:'Puntuar', c:'grupo · contacto'},
+  {n:'Exportar', c:'radar exportar'}
+];
+const RAMALES = [
+  {de:1, a:2, paradas:[{n:'SerpApi', pago:true}]},
+  {de:5, a:6, paradas:[{n:'BORME'}, {n:'LibreBOR', pago:true}, {n:'Hunter', pago:true}]}
+];
+const NAVEGADOR = {de:2, a:7, paradas:['Extensión de Instagram', 'Estudio de redes', 'Revisiones a mano']};
+
+const PASOS = [
+  ['Importar', 'radar importar lista.csv --cliente mafix --lote nombre', '—', 'Gratis', 'Lote y empresas; fila sin web = señal SIN_WEB_MAPS'],
+  ['Buscar web', 'radar buscar-web', 'Buscar webs', 'Gratis', 'Webs probadas con el nombre: asignadas por teléfono o por confirmar'],
+  ['SerpApi (opcional)', 'radar buscar-web --buscador serpapi --max-creditos N', 'Enriquecimiento, con tope', '1 búsqueda por empresa', 'Webs propuestas, cruzadas con la fila'],
+  ['Perfil', 'radar perfil', 'Enriquecimiento', 'Gratis', 'Estado de la web y páginas en caché; sigue la redirección a su dominio nuevo'],
+  ['Señales', 'radar senales', 'Enriquecimiento', 'Gratis, sin peticiones', 'Señales con evidencia y tipo de negocio'],
+  ['Decisores', 'radar decisores', 'Enriquecimiento', 'Gratis', 'Hasta 2 personas, sus emails y el mejor genérico'],
+  ['Direcciones', 'radar direcciones', 'Enriquecimiento', 'Gratis, sin peticiones', 'Calle, código postal y coordenadas para el mapa'],
+  ['BORME (opcional)', 'radar borme', 'Enriquecimiento, casilla', 'Gratis', 'Administradores de las sociedades sin persona'],
+  ['LibreBOR (opcional)', 'radar borme --librebor --max-creditos N', 'Enriquecimiento, con tope', '1 crédito por empresa', 'Lo mismo, por API'],
+  ['Hunter (opcional)', 'radar hunter --max-creditos N', 'Enriquecimiento, con tope', '1 búsqueda por empresa', 'Personas y emails publicados del dominio'],
+  ['Verificar', 'radar verificar --max-creditos N', 'Enriquecimiento, con tope', '1 crédito por email', 'Verificado, arriesgado, inválido o desconocido'],
+  ['Extensión de Instagram', '— (Chrome o Edge)', 'Extensión', 'Gratis', 'Métricas de cada cuenta y cuentas encontradas por el nombre'],
+  ['Estudio de redes', 'radar redes', 'Estudio de redes', 'Gratis, manual', 'Señales de redes anotadas por una persona'],
+  ['Puntuar', 'radar puntuar (y solo, con cada dato)', 'Siempre al día', 'Gratis', 'Grupo, tipo de negocio y contacto'],
+  ['Exportar', 'radar exportar', 'Exportar', 'Gratis', 'Los cuatro CSV de la carpeta del lote']
+];
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+document.getElementById('pasos').innerHTML = PASOS.map(([p, c, pa, co, q]) =>
+  `<tr><td><b>${esc(p)}</b></td><td><code>${esc(c)}</code></td><td>${esc(pa)}</td>` +
+  `<td class="${/crédito|búsqueda por/.test(co) ? 'pago' : ''}">${esc(co)}</td><td>${esc(q)}</td></tr>`).join('');
+
+const barra = (id, datos) => {
+  const total = datos.reduce((s, d) => s + d[1], 0);
+  document.getElementById(id).innerHTML = datos.map(([t, n, col]) =>
+    `<div style="width:${(n / total * 100).toFixed(2)}%;background:${col}" title="${esc(t)}: ${n}">${n / total > .12 ? esc(t) + ' ' + n : ''}</div>`).join('');
+};
+barra('grupos', [['A', 132, 'var(--red)'], ['B', 283, 'var(--slate)'], ['C', 317, '#7d878c'], ['desc.', 1, '#333']]);
+barra('contactos', [['por verificar', 169, 'var(--slate)'], ['solo genérico', 206, '#7d878c'], ['sin email', 358, '#4a5257']]);
+
+const s = document.getElementById('plano');
+const fig = document.getElementById('fig');
+const estacion = (x, y, tipo) => {
+  const color = tipo === 'pago' ? 'var(--red)' : tipo === 'nav' ? 'var(--slate)' : tipo === 'opc' ? 'var(--soft)' : 'var(--ink)';
+  const relleno = tipo === 'pago' ? 'var(--red)' : 'var(--panel)';
+  return `<circle cx="${x}" cy="${y}" r="9" fill="${relleno}" stroke="${color}" stroke-width="4"${tipo === 'opc' ? ' stroke-dasharray="4 3"' : ''}/>`;
+};
+const texto = (x, y, t, o = {}) =>
+  `<text x="${x}" y="${y}" text-anchor="${o.a || 'middle'}" font-size="${o.size || 14}" font-weight="${o.w || 500}" fill="${o.fill || 'var(--ink)'}"${o.mono ? ' font-family="ui-monospace,Consolas,monospace"' : ''}>${esc(t)}</text>`;
+
+const horizontal = (W) => {
+  const H = 380, m = 56, yR = 86, yP = 190, yN = 300;
+  fig.style.height = H + 'px';
+  const paso = (W - 2 * m) / (PRINCIPAL.length - 1);
+  const X = i => m + i * paso;
+  let g = '';
+  for (const r of RAMALES) {
+    const x1 = X(r.de), x2 = X(r.a);
+    g += `<path d="M${x1} ${yP} C${x1 + 18} ${yP - 60} ${x1 + 10} ${yR} ${x1 + 40} ${yR} L${x2 - 40} ${yR} C${x2 - 10} ${yR} ${x2 - 18} ${yP - 60} ${x2} ${yP}" fill="none" stroke="var(--soft)" stroke-width="4" stroke-dasharray="8 6"/>`;
+    const xm = (x1 + x2) / 2, todas = r.paradas.every(p => p.pago);
+    g += estacion(xm, yR, todas ? 'pago' : 'opc');
+    r.paradas.forEach((p, j) => {
+      g += texto(xm, yR - 20 - (r.paradas.length - 1 - j) * 16, p.n, {size: 13, w: 600, fill: p.pago ? 'var(--red)' : 'var(--soft)'});
+    });
+  }
+  const n1 = X(NAVEGADOR.de) - paso / 2, n2 = X(NAVEGADOR.a);
+  g += `<path d="M${n1} ${yN} L${n2 - 50} ${yN} C${n2 - 10} ${yN} ${n2 - 10} ${yN} ${n2} ${yP}" fill="none" stroke="var(--slate)" stroke-width="5"/>`;
+  g += `<line x1="${n1}" y1="${yN - 10}" x2="${n1}" y2="${yN + 10}" stroke="var(--slate)" stroke-width="5"/>`;
+  NAVEGADOR.paradas.forEach((p, j) => {
+    const x = n1 + 30 + (n2 - n1 - 80) * (j + .5) / NAVEGADOR.paradas.length;
+    g += estacion(x, yN, 'nav') + texto(x, yN + 30, p, {size: 13, fill: 'var(--slate)', w: 600});
+  });
+  g += texto((n1 + n2) / 2, yN - 16, 'en el navegador, en paralelo', {size: 12, fill: 'var(--slate)'});
+  g += `<line x1="${X(0)}" y1="${yP}" x2="${X(PRINCIPAL.length - 1)}" y2="${yP}" stroke="var(--ink)" stroke-width="8" stroke-linecap="round"/>`;
+  PRINCIPAL.forEach((p, i) => {
+    const x = X(i), abajo = i % 2 === 0;
+    g += estacion(x, yP, p.pago ? 'pago' : '');
+    g += texto(x, abajo ? yP + 32 : yP - 24, p.n, {size: 15, w: 600, fill: p.pago ? 'var(--red)' : 'var(--ink)'});
+    if (W > 900) g += texto(x, abajo ? yP + 50 : yP - 42, p.c, {size: 12, fill: 'var(--soft)', mono: true});
+  });
+  return g;
+};
+
+const vertical = (W) => {
+  const x = 30, alto = 62, extra = {1: 'y SerpApi, de pago', 5: 'y BORME · LibreBOR · Hunter', 7: '← extensión, redes y revisiones'};
+  const H = 40 + (PRINCIPAL.length - 1) * alto + 40;
+  fig.style.height = H + 'px';
+  let g = `<line x1="${x}" y1="40" x2="${x}" y2="${H - 40}" stroke="var(--ink)" stroke-width="8" stroke-linecap="round"/>`;
+  PRINCIPAL.forEach((p, i) => {
+    const y = 40 + i * alto;
+    g += estacion(x, y, p.pago ? 'pago' : '');
+    g += texto(x + 26, y + 5, p.n, {a: 'start', size: 16, w: 600, fill: p.pago ? 'var(--red)' : 'var(--ink)'});
+    const sub = extra[i] || p.c;
+    g += texto(x + 26, y + 24, sub, {a: 'start', size: 13, fill: i === 7 ? 'var(--slate)' : 'var(--soft)'});
+  });
+  return g;
+};
+
+const dibujar = () => {
+  const W = fig.clientWidth;
+  s.setAttribute('viewBox', `0 0 ${W} ${W < 640 ? 40 + (PRINCIPAL.length - 1) * 62 + 40 : 380}`);
+  s.innerHTML = W < 640 ? vertical(W) : horizontal(W);
+};
+const observador = new ResizeObserver(dibujar);
+observador.observe(fig);
+}
+</script>
+</body>
+</html>

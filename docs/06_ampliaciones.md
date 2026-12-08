@@ -20,6 +20,11 @@ Ideas para después de la versión 1. **Ninguna está hecha**: cada una se decid
 | 12 | Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | SerpApi ya se usa para encontrar webs (`radar buscar-web --buscador`); falta usarlo para las redes | Pequeño |
 | 13 | Calendario de llamadas compartido | Crece y el cliente ven las mismas llamadas, cada una con su ficha, y el cliente marca cómo fue | 0 € o el del calendario/hosting | Elegir cómo compartirlo (calendario por API, `.ics` o página propia) y aprobarlo | Medio |
 | 14 | Respuesta al instante a los interesados | Contestar en segundos y no en horas a quien responde con interés, con el enlace para reservar la llamada | Por uso (IA) y lo que cobre el servicio de envío | Webhook o API de Smartlead, decidir qué se contesta solo y visto bueno del abogado | Medio |
+| 15 | Volumen de cartera (sitemap) | Inmuebles publicados y altas recientes: `CARTERA_GRANDE`, `CARTERA_ACTIVA` | 0 € | Nada (el sitemap ya se descarga) | Pequeño |
+| 16 | Tour virtual y captación de propietarios | Matterport y similares en la señal de vídeo; páginas «vende tu casa» o «valoración gratuita» | 0 € | Nada | Pequeño |
+| 17 | Personalización del email con cifras | Cifras listas para la plantilla (`dato_1`, `dato_2`); los casos y la plantilla de cada empresa están en docs/07 | 0 € | Las plantillas de Smartlead | Pequeño |
+| 18 | Fichas de inmueble | Precio medio (perfil premium), fotos por inmueble y vídeo en las fichas | 0 € | 3 peticiones más por empresa | Medio |
+| 19 | Varias oficinas | Empresas en crecimiento | 0 € | Guardar más de una dirección por empresa | Medio |
 
 ## Detalle
 
@@ -49,7 +54,7 @@ Python no trae consulta de MX, así que haría falta `dnspython` (licencia ISC).
 
 **8. Webs hechas con JavaScript.** Playwright, con un navegador sin ventana, solo para las empresas marcadas `web_js`. Es una dependencia grande (cientos de MB) y más lenta. docs/04 la dejó fuera de la versión 1.
 
-**9. IA para casos difíciles.** Ya prevista en docs/01: detrás de un interruptor y registrando qué dato vino de la IA. Serviría para sacar nombre y cargo de un párrafo libre o para clasificar el sector por el texto de la web. El proveedor recibiría texto con nombres, así que haría de encargado del tratamiento: consultarlo con el abogado.
+**9. IA para casos difíciles.** Ya prevista en docs/01: detrás de un interruptor y registrando qué dato vino de la IA. Serviría para sacar nombre y cargo de un párrafo libre o para afinar el tipo de negocio cuando las reglas no lo reconocen (hoy se hace con palabras y puntos: `src/radar/tipo_negocio.py`). El proveedor recibiría texto con nombres, así que haría de encargado del tratamiento: consultarlo con el abogado.
 
 **10. Subir a Smartlead por API.** Cargar `smartlead.csv` y `smartlead_generico.csv` en sus campañas sin pasar por la importación a mano. Radar escribiría en un servicio externo: siempre con confirmación y la clave en `.env`. Con la misma API se podrían traer los resultados del punto 3.
 
@@ -79,8 +84,14 @@ En Radar, en cualquier caso: tabla `llamadas(id, empresa_id, persona_id, empieza
 
 Reglas: solo se contesta solo a "interesado" y con plantillas aprobadas por el cliente; ante cualquier duda de la clasificación, a revisión humana. Todo queda registrado (qué llegó, cómo se clasificó, qué se contestó y cuándo) y se puede apagar con un interruptor. El envío lo hace Smartlead desde los buzones de la campaña, nunca Radar ni el correo del cliente: es la primera vez que Radar provocaría un email, así que cambia la regla de que Radar no envía nada y hay que decidirlo antes. La IA recibe el texto de las respuestas (datos personales): proveedor como encargado del tratamiento, como en el punto 9, y visto bueno del abogado. Antes de elegir, comprobar en la documentación oficial de Smartlead qué webhooks y qué API de respuesta tiene y en qué plan.
 
+**15–19. Del documento de investigación comercial para inmobiliarias (2026-12-08).** El usuario aportó una guía de investigación para vender contenido audiovisual y Meta Ads a inmobiliarias. Lo automático y gratis se añade aquí; lo que no se hace: sacar datos de Idealista o Fotocasa de forma automática (sus condiciones lo prohíben), entrar en TikTok, YouTube o Facebook de forma automática (solo una persona en el estudio de redes) y PageSpeed, BuiltWith o Screaming Frog (miden velocidad y SEO, no la necesidad de contenido o anuncios). Medido en el lote de inmobiliarias con las páginas ya guardadas (aproximado):
+- **15.** 311 empresas tienen inmuebles en el sitemap; 146 con 50 o más, mediana 39. La fecha de última modificación de cada inmueble da las altas recientes, que miden actividad comercial. Hay que quitar los repetidos por idioma.
+- **16.** Tour virtual en 36 webs y vídeo insertado en 25: casi ninguna. Captación de propietarios en unas 200 (el patrón hay que afinarlo).
+- **7.** La API de la biblioteca de anuncios de Meta (`ads_archive`) devuelve todos los anuncios mostrados en la UE, no solo los políticos; se filtra por España y por tipo (imagen o vídeo) y se busca por identificador de página o por palabras. No da gasto ni resultados. Falta comprobar qué verificación pide el acceso. Primer paso, a mano: enlace a la búsqueda en la ficha y campos «anuncios activos» y «solo imagen / usa vídeo» en el estudio de redes.
+
 ## Orden propuesto
 
+0. **Del documento de investigación** (acordado con el usuario el 2026-12-08): primero la columna Email del CSV (hecha), después 15 y 16, después 7 a mano y luego 17; 18 y 19 al final.
 1. **2 y 1 juntos** (MX y formatos aprendidos), en cuanto haya verificaciones reales. Son los que más bajan el coste por contacto.
 2. **3** (resultados de Smartlead), tras la primera campaña: cierra el círculo de bajas y rebotes.
 3. **4** (índice al día), tras la primera indexación real.

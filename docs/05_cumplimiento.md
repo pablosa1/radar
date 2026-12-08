@@ -1,6 +1,6 @@
 # 05. Cumplimiento, límites y costes
 
-Este documento recoge reglas técnicas, no asesoramiento legal. El abogado confirmó en diciembre de 2026 que se pueden obtener los emails profesionales de los dueños. El resto de puntos marcados con ⚖️ (conservación, base legal, envío) sigue pendiente de su revisión antes del primer envío real (ver el [plan piloto](../../Plan_Piloto_Murcia.md)).
+Este documento recoge reglas técnicas, no asesoramiento legal. El abogado confirmó en diciembre de 2026 que se pueden obtener los emails profesionales de los dueños. El resto de puntos marcados con ⚖️ (conservación, base legal, envío) sigue pendiente de su revisión antes del primer envío real (ver el plan piloto, documento aparte fuera del repositorio).
 
 ## 1. Rastreo respetuoso
 
@@ -45,6 +45,9 @@ Nombre, cargo y email profesional de una persona son **datos personales** aunque
 | Concepto | Coste |
 | --- | --- |
 | Perfil, señales, decisores, formato de email | 0 € (solo tiempo y conexión) |
+| Buscar web por el nombre, direcciones, tipo de negocio, puntuación | 0 € (las direcciones y la puntuación, sin peticiones) |
+| Buscar web con SerpApi (`radar buscar-web --buscador serpapi`) | 1 búsqueda por empresa sin web. Cupo gratis pequeño y planes de pago según su web (comprobar en serpapi.com) |
+| Extensión de Instagram | 0 €; usa la cuenta de Instagram de quien la abre, que puede acabar bloqueada (ver apartado 1) |
 | Verificación | 1 crédito por persona. Con unas 660 empresas al mes y el cupo gratis de Reoon (600 al mes, comprobar), el coste es casi 0 € |
 | Columna de decisor del CSV | 0 € |
 | Estudio de redes | 0 €; unos 2 minutos de una persona por empresa revisada, solo las que pueden salir en una campaña |
