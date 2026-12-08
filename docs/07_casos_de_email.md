@@ -21,13 +21,16 @@ Esta empresa es inventada, pero cada dato es de los que Radar puede llegar a ten
 | **Su caso** | `anuncios_y_redes_paradas` (paga anuncios y sus redes están paradas) |
 | **Otros casos que le encajarían** | Capta propietarios, mucha cartera sin vídeo y pocas fotos. Radar solo marca uno; estos se ven en su ficha y sirven para los seguimientos |
 | **Oferta para la llamada** | La calculadora: en 20 minutos le enseñamos cuántos clientes le saldrían con su inversión |
+| **Por qué esa prioridad** | Suma puntos por cada cosa que encaja: inmobiliaria (lo que buscamos), la lleva su dueña, sin vídeos, mucha cartera, varias oficinas… El motivo principal sale escrito en su ficha |
+| **Las dos cifras para el email** | `dato_1`: «última publicación en Instagram el 3 de agosto de 2026» · `dato_2`: «120 inmuebles publicados» |
 
 **La empresa**
 - **Nombre comercial:** Inmobiliaria Las Palmeras. **Sociedad:** Las Palmeras Gestión Inmobiliaria SL, con su CIF (sale en el aviso legal de su web).
 - **Qué es:** agencia inmobiliaria (categoría de Google Maps y lo que dice su web).
 - **Dónde:** Avenida de ejemplo 12, 30500 Molina de Segura (Murcia). Sale en el mapa del panel.
+- **Oficinas:** tiene otra en Murcia (Calle de ejemplo 3). Las dos salen en su página de contacto: es una empresa **que crece**.
 - **Teléfono:** el de su ficha de Google Maps. Atiende también por **WhatsApp**.
-- **Su ficha de Google Maps:** el enlace, para echarle un vistazo antes de escribir.
+- **Su ficha de Google Maps:** el enlace, para echarle un vistazo antes de escribir. Si la ficha no llevaba a ninguna web y se la encontramos nosotros, también lo sabemos: quien la busca en Maps no llega a su web.
 - **Empleados:** solo si el listado de empresas lo trae (el de Google Maps no lo trae).
 
 **Quién decide y cómo escribirle**
@@ -35,13 +38,17 @@ Esta empresa es inventada, pero cada dato es de los que Radar puede llegar a ten
 - **Segunda persona:** Javier Ruiz, director comercial (de la misma página).
 - **Email de Laura:** laura@laspalmeras-ejemplo.es, **comprobado** (existe y recibe correo).
 - **Email general:** info@laspalmeras-ejemplo.es, por si el de la persona falla.
+- **Cómo escriben sus emails:** nombre a secas (laura@, javier@). Lo sabemos porque en su web sale el de Javier. Si no sale ninguno, Radar prueba el formato que más acierta con empresas que usan el mismo correo.
+- **Su correo:** lo lleva Google (Google Workspace). Si un dominio no recibe correo, Radar no te pasa ningún email suyo.
+- **Formulario de contacto:** tiene, en su página de contacto.
 - **De dónde sacamos a Laura:** de su web. Se lo podemos decir si pregunta (la ley nos obliga).
 
 **Su web**
 - Hecha con WordPress por una **agencia** (sale su nombre en el pie). Puede que ya tenga a alguien, o que no esté contento.
+- Si la web estuviera hecha con Wix o similar (de las que se ven solo con JavaScript), Radar la abre con un navegador para poder leerla igual.
 - Unas 180 páginas. El **blog** no se toca desde marzo de 2025 y el pie dice «© 2022».
 - Tiene una página **«Vende tu casa»**: busca propietarios.
-- Tiene instalado el **píxel de Meta**: ha hecho o piensa hacer anuncios en Facebook e Instagram. No sabemos si están activos ni cuánto gasta.
+- Tiene instalado el **píxel de Meta**: ha hecho o piensa hacer anuncios en Facebook e Instagram. El píxel solo no dice si anuncia ahora ni cuánto gasta.
 - No tiene la etiqueta de **Google Ads**.
 - **Ningún vídeo** en la portada.
 - No tiene ofertas de empleo.
@@ -61,6 +68,11 @@ Esta empresa es inventada, pero cada dato es de los que Radar puede llegar a ten
 - Sus 3 publicaciones con más «me gusta» y comentarios, con el enlace para verlas: dos son vídeos. Pista de lo que le funciona.
 - En la biografía enlaza su web.
 
+**Sus anuncios** (si alguien los ha mirado a mano en la Biblioteca de anuncios de Meta, con el enlace de su ficha)
+- **Anuncia ahora:** 4 anuncios activos de pisos en venta.
+- **Solo con fotos:** ninguno es un vídeo. Si eso está anotado, ya puedes decir «he visto vuestros anuncios».
+- No sabemos cuánto gasta ni qué resultados le dan: eso Meta no lo enseña.
+
 **Sus otras redes** (si alguien las ha revisado a mano)
 - **Facebook:** tiene página, comparte lo mismo que en Instagram.
 - **TikTok:** no tiene.
@@ -68,6 +80,11 @@ Esta empresa es inventada, pero cada dato es de los que Radar puede llegar a ten
 **Por dónde podría ir el email** (solo para que se entienda la idea):
 
 > Hola Laura: he visto que en Las Palmeras tenéis la web preparada para anuncios en Meta, pero vuestro Instagram lleva desde agosto sin publicar. Si alguien ve un anuncio y entra a vuestro perfil, se encuentra eso. Nosotros llevamos las dos cosas: los anuncios y el contenido. ¿Te enseño en 20 minutos cuántos contactos os saldrían con lo que invertís ahora?
+
+**Qué datos son seguros y cuáles no**
+- **Seguros:** lo que sale tal cual en su web (su página «Vende tu casa», el pie, sus inmuebles), sus cifras de Instagram y lo que alguien ha mirado a mano (sus anuncios activos).
+- **Con cuidado:** el píxel de Meta (preparado no es lo mismo que anunciando), «no tiene Instagram» (puede tenerlo y no enlazarlo) y el precio medio (sale de unos pocos inmuebles).
+- **Nunca en el email:** cómo lo sabemos («nuestro programa ha detectado…»), ni nada que suene a que le hemos espiado. Dilo como lo diría alguien que ha visitado su web y su Instagram.
 
 **Lo que te llega en Smartlead por cada empresa:** nombre y apellido de quien decide, su cargo, la empresa, su web, el municipio, el sector, la prioridad (A o B), el servicio, el caso, la oferta para la llamada, el motivo principal, una nota con el dato concreto («última publicación el 3 de agosto») y **dos cifras listas para pegar**, `dato_1` y `dato_2` («última publicación en Instagram el 3 de agosto de 2026», «42 inmuebles publicados»). Las cifras sí se pueden poner tal cual en el texto (en Smartlead se insertan como cualquier otra columna); primero van las que tienen que ver con su caso. Pueden venir vacías: el texto tiene que funcionar también sin ellas. La nota es para ti: léela y dilo con tus palabras, no la pegues tal cual. El resto de la ficha (sus inmuebles, su Instagram con detalle…) está en el panel y en el archivo completo de la exportación, por si quieres afinar un email a mano o preparar los seguimientos.
 
@@ -162,6 +179,8 @@ Van en el orden en que Radar los elige. En cada uno: **qué hemos visto** y **po
 
 Si no contesta, el segundo y el tercer email pueden usar otro dato de la misma empresa:
 - **Su cartera se mueve:** mete o cambia inmuebles cada mes. Tiene actividad y presupuesto.
+- **Varias oficinas:** está creciendo; más zonas que anunciar y más cosas que contar.
+- **Su ficha de Google Maps no lleva a su web:** quien la busca en Maps no la encuentra.
 - **Atiende por WhatsApp:** los anuncios pueden llevar directamente a una conversación de WhatsApp en vez de a un formulario.
 - **Su web la hizo una agencia:** puede que ya tenga a alguien, o que no esté contento.
 - **Blog parado o web con el año antiguo en el pie:** la web está algo descuidada.
