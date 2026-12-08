@@ -10,6 +10,7 @@ from protego import Protego
 
 from radar.cartera import (Cartera, fotos_de_ficha, leer_cartera, precio_de_ficha, urls_con_fecha,
                            video_de_ficha)
+from radar.navegador import renderizada
 from radar.perfil import UMBRAL_PAGINAS, contar_urls_sitemap, es_indice_sitemap, subsitemaps_de
 from radar.senales.catalogo import Observacion, desconocido, senal
 from radar.senales.contexto import MAX_HTML, Contexto, compactar, contiene_palabra, enlace_dice, patrones, sin_tildes
@@ -54,6 +55,9 @@ def categoria_de(nombre: str) -> str:
 
 
 def web_js(ctx: Contexto) -> bool:
+    """La portada que se lee casi no tiene texto. Si ya se pintó con el navegador (`radar renderizar`), no."""
+    if renderizada(ctx):
+        return False
     return len(ctx.texto_visible) < patrones("patrones_senales")["web_js_min_caracteres"]
 
 
@@ -98,6 +102,9 @@ def web_pintada_con_js(ctx: Contexto) -> Observacion:
     if motivo := ctx.falta_web():
         return desconocido(motivo)
     caracteres = len(ctx.texto_visible)
+    if renderizada(ctx):
+        return Observacion(True, f"se pinta con JavaScript; leída con navegador: {caracteres} caracteres de texto",
+                           ctx.portada.url, "alta")
     if web_js(ctx):
         return Observacion(True, f"solo {caracteres} caracteres de texto en la portada", ctx.portada.url, "media")
     return Observacion(False, f"{caracteres} caracteres de texto en la portada", ctx.portada.url, "alta")

@@ -134,3 +134,36 @@ def email_status(ctx: Contexto) -> Observacion:
     evidencia = f"{tipo}, {mejor['verificador']} ({len(grupo)} comprobado(s))"
     confianza = "alta" if mejor["estado_verificacion"] in ("verificado", "invalido") else "media"
     return Observacion(mejor["estado_verificacion"], evidencia, None, confianza)
+
+
+MAX_MUNICIPIOS = 5  # los que se nombran en la nota (las franquicias pueden tener decenas)
+
+
+@senal("VARIAS_OFICINAS", "Varias oficinas",
+       "Sus páginas de contacto dan direcciones con calle en dos o más municipios: empresa que crece.",
+       fase="decisores")
+def varias_oficinas(ctx: Contexto) -> Observacion:
+    # Solo las páginas de contacto: en la portada de una inmobiliaria salen las direcciones de sus inmuebles.
+    from bs4 import BeautifulSoup
+
+    from radar.direcciones import _visible, de_schema, de_texto
+
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    paginas = ctx.internas_de("contacto")
+    if not paginas:
+        return desconocido("sin página de contacto descargada (radar decisores)")
+    oficinas: dict[str, str] = {}  # municipio → URL donde sale
+    for pagina in paginas:
+        sopa = BeautifulSoup(pagina.texto[:2_000_000], "lxml")
+        for d in de_schema(pagina, sopa)[0] + de_texto(_visible(sopa), pagina.url):
+            if d.calle and d.municipio:
+                oficinas.setdefault(d.municipio, pagina.url)
+    if len(oficinas) >= 2:
+        nombres = sorted(oficinas)
+        lista = ", ".join(nombres[:MAX_MUNICIPIOS]) + (f" y {len(nombres) - MAX_MUNICIPIOS} más"
+                                                       if len(nombres) > MAX_MUNICIPIOS else "")
+        return Observacion(nombres, f"oficinas en {len(nombres)} municipios: {lista}", next(iter(oficinas.values())),
+                           "media")
+    return Observacion(False, f"{len(oficinas)} municipio(s) con dirección en {len(paginas)} página(s) de contacto",
+                       paginas[0].url, "media")

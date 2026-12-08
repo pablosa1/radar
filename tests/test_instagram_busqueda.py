@@ -170,3 +170,47 @@ def test_tambien_las_webs_con_antibots_y_se_confirma_si_enlaza_su_web(con, tmp_p
     guardar_busqueda(con, s, {"estado": "resultados", "cuentas": CUENTAS})
     assert "confírmala en el panel" in guardar(con, s, "solvia_alicante",
                                                leida("solvia_alicante", web="https://otra-ejemplo.es/"), hoy=HOY)
+
+
+# --- Con SerpApi (ampliación 12) ------------------------------------------------------------------
+
+def test_cuentas_de_los_resultados_del_buscador():
+    from radar.instagram_busqueda import cuentas_de_resultados
+
+    enlaces = [{"link": "https://www.instagram.com/sonrisa.molina/", "title": "Clínica Sonrisa (@sonrisa.molina) • Instagram"},
+               {"link": "https://www.instagram.com/p/AbC123/", "title": "Una publicación"},
+               {"link": "https://instagram.com/reel/XyZ/", "title": "Un reel"},
+               {"link": "https://www.instagram.com/otra_cuenta/?hl=es", "title": "Sin arroba en el título"},
+               {"link": "https://www.facebook.com/sonrisa", "title": "Facebook"}]
+    assert cuentas_de_resultados(enlaces) == [{"usuario": "sonrisa.molina", "nombre": "Clínica Sonrisa"},
+                                              {"usuario": "otra_cuenta", "nombre": None}]
+
+
+def test_buscador_propone_la_cuenta_que_encaja_y_cuenta_el_credito(con, tmp_path):
+    import respx
+
+    from radar.fuentes.serpapi import SerpApi
+    from radar.instagram_busqueda import buscar_con_buscador, candidata, por_buscar_con_buscador
+    from test_buscar_web import preparar
+
+    lote_id = preparar(con, tmp_path)
+    pendientes = por_buscar_con_buscador(con, lote_id)
+    sonrisa = next(e for e in pendientes if e["nombre"] == "Clínica Dental Sonrisa S.L.")
+    assert sonrisa["consulta"] == "site:instagram.com clinica dental sonrisa Molina de Segura"
+    serp = {"organic_results": [
+        {"link": "https://www.instagram.com/dentalsonrisa_molina/", "title": "Dental Sonrisa (@dentalsonrisa_molina)"},
+        {"link": "https://www.instagram.com/pisos.levante/", "title": "Pisos Levante (@pisos.levante)"}]}
+    with respx.mock:
+        busqueda = respx.get("https://serpapi.com/search").respond(200, json=serp)
+        api = SerpApi("clave-de-prueba", esperar=lambda _s: None)
+        r = buscar_con_buscador(con, lote_id, [sonrisa], api, max_creditos=5)
+    assert busqueda.calls[0].request.url.params["q"] == sonrisa["consulta"]
+    assert (r["consultas"], r["creditos"], r["con_propuesta"]) == (1, 1.0, 1)
+    assert candidata(con, sonrisa["empresa_id"]) == "dentalsonrisa_molina"
+    assert con.execute("SELECT SUM(cantidad) FROM creditos WHERE verificador = 'serpapi'").fetchone()[0] == 1
+    # Ya buscada: ni el buscador ni la extensión la repiten.
+    assert all(e["empresa_id"] != sonrisa["empresa_id"] for e in por_buscar_con_buscador(con, lote_id))
+    assert all(e["empresa_id"] != sonrisa["empresa_id"] for e in por_buscar(con, lote_id))
+    # Con el límite a 0 no se gasta nada.
+    r = buscar_con_buscador(con, lote_id, pendientes, api, max_creditos=0)
+    assert r["consultas"] == 0 and "límite" in r["parada"]

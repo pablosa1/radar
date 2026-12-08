@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from radar import correo
 from radar.db import ahora
 from radar.exclusion import anadir, dominio_excluido, email_excluido, empresas_excluidas
 from radar.verificadores.base import ErrorVerificador, ResultadoVerificacion, SinCreditos, Verificador
@@ -50,6 +51,7 @@ class Plan:
     genericos_omitidos: int = 0
     persona_ya_verificada: int = 0  # otros candidatos de una persona con email verificado o arriesgado
     alternativas: int = 0  # genéricos del plan B (al final; solo si la persona no sale)
+    sin_correo: int = 0  # su dominio no recibe correo (sin MX, ya consultado): no se gasta en ellos
 
     def estimacion(self, verificador: Verificador) -> float:
         """Créditos como mucho (si una persona sale verificada a la primera, sus otros candidatos no se gastan)."""
@@ -106,12 +108,16 @@ def preparar(con: sqlite3.Connection, lote_id: int, *, genericos: bool = False, 
     resueltas |= {f["empresa_id"] for f in filas if f["tipo"] == "generico" and not forzar
                   and f["estado_verificacion"] in RESUELVEN_PERSONA
                   and _vigente(f["estado_verificacion"], f["verificado_en"], ahora_dt)}
+    sin_correo = correo.dominios_sin_correo(con)
     empresas: list[int] = []
     al_final: list = []
     con_alternativa: set[int] = set()
     for f in filas:
         if f["empresa_id"] in excluidas or email_excluido(con, f["email"]):
             plan.excluidos += 1
+            continue
+        if f["email"].rpartition("@")[2].lower() in sin_correo:
+            plan.sin_correo += 1
             continue
         if f["tipo"] == "generico" and not genericos:
             if (alternativa and f["empresa_id"] in con_persona and f["empresa_id"] not in resueltas

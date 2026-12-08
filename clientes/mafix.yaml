@@ -75,6 +75,7 @@ senales_apoyo:            # se muestran y se exportan
   - CARTERA_PREMIUM       # inmobiliarias: precio medio de venta desde 400.000 €
   - INMUEBLES_SIN_VIDEO   # inmobiliarias: sus inmuebles no tienen vídeo ni tour virtual
   - POCAS_FOTOS           # inmobiliarias: menos de 10 fotos por inmueble
+  - VARIAS_OFICINAS       # oficinas en dos o más municipios: empresa que crece
 
 # Encaje: decide entre B y C y ordena dentro de cada grupo.
 pesos:
@@ -101,6 +102,7 @@ pesos:
   INMUEBLES_SIN_VIDEO: 2  # ningún inmueble con vídeo: un vídeo por inmueble ya es un mes de contenido
   POCAS_FOTOS: 1          # pocas fotos por inmueble: la imagen vende y no la están cuidando
   CARTERA_PREMIUM: 1      # vende caro: la producción cuidada se nota más (y hay margen para pagarla)
+  VARIAS_OFICINAS: 1      # crece: más zonas que anunciar y más contenido que contar
 umbral_b: 8
 
 empleados: {min: 5, max: 50}   # solo cuenta si el CSV trae los empleados

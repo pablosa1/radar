@@ -268,3 +268,104 @@ def descartar(con: sqlite3.Connection, empresa_id: int, usuario: str) -> str:
                     " WHERE empresa_id = ? AND metodo = 'instagram' AND resultado = 'por_confirmar'"
                     " AND INSTR(LOWER(detalle) || ' ', ?) > 0", (empresa_id, f"@{usuario.lower()} "))
     return f"@{usuario} descartada: no es su Instagram."
+
+
+# --- Con un buscador (SerpApi, docs/06 ampliación 12) -------------------------------------------------
+# Para las empresas con nombre y sin Instagram conocido (su web no lo enlaza o no tienen web), una búsqueda de
+# pago en SerpApi («site:instagram.com nombre municipio», 1 crédito). De los resultados solo cuentan los perfiles
+# (instagram.com/<usuario>/) y, de ellos, los que encajan con el nombre, como en la búsqueda de la extensión:
+# quedan propuestos y la extensión los lee. Radar no abre instagram.com: solo lee la respuesta de SerpApi.
+
+NO_SON_PERFILES = frozenset({"p", "reel", "reels", "explore", "stories", "accounts", "tv", "direct", "about",
+                             "developer", "legal", "web", "popular", "directory"})
+_TITULO = re.compile(r"^(.*?)\s*\(@([A-Za-z0-9._]{1,30})\)")
+
+
+def consulta_buscador(nombre: str | None, municipio: str | None) -> str:
+    """Lo que se busca en SerpApi: el nombre (sin forma jurídica) y el municipio."""
+    texto = consulta(nombre)
+    return " ".join(x for x in ("site:instagram.com", texto, (municipio or "").strip()) if x) if texto else ""
+
+
+def cuentas_de_resultados(enlaces: list[dict]) -> list[dict]:
+    """Perfiles de Instagram de los resultados del buscador, en su orden: {usuario, nombre}."""
+    from urllib.parse import urlsplit
+
+    cuentas = []
+    for enlace in enlaces:
+        partes = urlsplit(str(enlace.get("link") or ""))
+        host = (partes.hostname or "").removeprefix("www.")
+        tramos = [t for t in partes.path.split("/") if t]
+        if host != "instagram.com" or not tramos or tramos[0].lower() in NO_SON_PERFILES:
+            continue
+        usuario = tramos[0]
+        if not USUARIO_VALIDO.fullmatch(usuario):
+            continue
+        titulo = _TITULO.match(str(enlace.get("title") or ""))
+        nombre = titulo.group(1) if titulo and titulo.group(2).lower() == usuario.lower() else None
+        cuentas.append({"usuario": usuario, "nombre": nombre or None})
+    return cuentas
+
+
+def por_buscar_con_buscador(con: sqlite3.Connection, lote_id: int) -> list[dict]:
+    """Empresas del lote con nombre, sin Instagram conocido, sin cuenta propuesta y sin buscar todavía."""
+    from radar.instagram_extension import usuario_de
+    from radar.puntuacion import cargar_empresas
+
+    ids = [f[0] for f in con.execute(
+        "SELECT e.id FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
+        " WHERE le.lote_id = ? AND TRIM(COALESCE(e.nombre, '')) != '' ORDER BY e.id", (lote_id,))]
+    if not ids:
+        return []
+    buscadas = {f[0] for f in con.execute("SELECT DISTINCT empresa_id FROM instagram_busquedas")}
+    con_cuenta = {f[0] for f in con.execute(
+        "SELECT DISTINCT empresa_id FROM instagram_candidatos WHERE resultado != 'descartada'")}
+    municipios = {f["id"]: f["municipio"] for f in con.execute(
+        f"SELECT id, municipio FROM empresas WHERE id IN ({', '.join('?' * len(ids))})", ids)}
+    salida = []
+    for e in cargar_empresas(con, lote_id, ids):
+        if e.excluida or e.id in buscadas or e.id in con_cuenta or usuario_de(e) is not None:
+            continue
+        texto = consulta_buscador(e.fila.get("nombre"), municipios.get(e.id))
+        if texto:
+            salida.append({"empresa_id": e.id, "nombre": e.fila.get("nombre") or "", "consulta": texto})
+    return salida
+
+
+def buscar_con_buscador(con: sqlite3.Connection, lote_id: int, empresas: list[dict], api, *, max_creditos: float,
+                        avisar=lambda *_: None) -> dict:
+    """Una búsqueda por empresa hasta `max_creditos`; guarda las cuentas que encajan (guardar_busqueda)."""
+    from radar.fuentes.cliente import ErrorFuente, SinCreditos, TiempoAgotado
+
+    resumen = {"consultas": 0, "creditos": 0.0, "con_propuesta": 0, "errores": 0, "parada": None, "sin_hacer": 0}
+    for i, e in enumerate(empresas):
+        if resumen["creditos"] + 1 > max_creditos:
+            resumen["parada"] = f"se alcanzó el límite de {max_creditos:g} créditos"
+            resumen["sin_hacer"] = len(empresas) - i
+            break
+        try:
+            resultado = api.buscar(e["consulta"])
+            creditos, enlaces = resultado.creditos, resultado.enlaces
+        except TiempoAgotado as error:  # pudo cobrarse
+            creditos, enlaces = 1.0, None
+            resumen["errores"] += 1
+            avisar(e["nombre"], str(error))
+        except ErrorFuente as error:
+            resumen["parada"] = f"sin créditos: {error}" if isinstance(error, SinCreditos) else str(error)
+            resumen["errores"] += not isinstance(error, SinCreditos)
+            resumen["sin_hacer"] = len(empresas) - i
+            break
+        resumen["consultas"] += 1
+        resumen["creditos"] += creditos
+        if creditos:
+            with con:
+                con.execute("INSERT INTO creditos (verificador, email_id, cantidad, lote_id, gastado_en)"
+                            " VALUES ('serpapi', NULL, ?, ?, ?)", (creditos, lote_id, ahora()))
+        if enlaces is None:
+            continue
+        texto, _leer = guardar_busqueda(con, e["empresa_id"], {
+            "estado": "resultados", "consulta": f"SerpApi: {e['consulta']}", "cuentas": cuentas_de_resultados(enlaces)})
+        propuesta = candidata(con, e["empresa_id"])
+        resumen["con_propuesta"] += propuesta is not None
+        avisar(e["nombre"], f"{texto}" + (f" · propuesta @{propuesta}" if propuesta else ""))
+    return resumen

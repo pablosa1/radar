@@ -30,7 +30,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import yaml
 from bs4 import BeautifulSoup
 
-from radar import emails as em
+from radar import correo, emails as em
 from radar.config import cargar_ficha
 from radar.csv_entrada import clave_columna
 from radar.db import ahora
@@ -38,8 +38,10 @@ from radar.descarga.cache import Cache
 from radar.descarga.cliente import Aplazado, ClienteDescarga, ErrorDescarga, es_desafio_antibots
 from radar.descarga.robots import Robots, interpretar
 from radar.exclusion import email_excluido, empresas_excluidas
+from radar.formatos import orden_de_formatos
 from radar.geo import buscar_municipio
 from radar.nombres import Nombre, analizar_nombre, es_razon_social, misma_persona, sin_tildes
+from radar.navegador import CABECERA as CABECERA_NAVEGADOR
 from radar.perfil import EMPRESAS_EN_PARALELO, PaginaDescargada
 from radar.zonas import nombre_provincia
 from radar.senales.contexto import MARCA_INTERNAS, Contexto, PaginaGuardada, cargar_contexto, compactar, contiene_palabra, enlace_dice
@@ -551,8 +553,13 @@ def elegir_generico(publicados: list[str], propios: list[str], dominio: str,
 
 
 def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidatos: int = 1,
-                   excluido: Callable[[str], bool] = lambda _e: False) -> None:
-    """Rellena resultado.formato y resultado.emails (publicados, deducidos y el mejor genérico)."""
+                   excluido: Callable[[str], bool] = lambda _e: False,
+                   recibe_correo: Callable[[str], bool] = lambda _d: True,
+                   orden_formatos: Callable[[str], list[str]] | None = None) -> None:
+    """Rellena resultado.formato y resultado.emails (publicados, deducidos y el mejor genérico).
+
+    `recibe_correo(dominio)` es False si se sabe que el dominio no recibe correo (sin MX): entonces no se deduce.
+    `orden_formatos(dominio)` da los formatos que se prueban sin formato propio (los aprendidos: formatos.py)."""
     publicados = resultado.publicados
     propios = [e for e in publicados if _misma_marca(em.dominio_de(e), dominio)]
     # Se deduce con el dominio que la empresa usa en sus emails (web .com y correo .es, por ejemplo).
@@ -588,7 +595,13 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
     if principales and not any(e in propios for e in principales):
         deducir = False
         resultado.avisos.append("los emails publicados son de otro dominio: no se deduce ninguno")
+    # Solo se pregunta por el correo del dominio si hay alguien a quien deducirle el email.
+    a_deducir = any(p.nombre.clave not in publicado_de for p in resultado.personas)
+    if deducir and a_deducir and not recibe_correo(dominio_correo):
+        deducir = False
+        resultado.avisos.append(f"{dominio_correo} no recibe correo (sin MX): no se deduce ningún email")
 
+    orden: list[str] | None = None  # se calcula una vez, solo si hace falta
     for p in resultado.personas:
         clave = p.nombre.clave
         if clave in publicado_de:
@@ -604,7 +617,9 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
         if resultado.formato:
             intentos = [resultado.formato]
         else:
-            intentos = [(f, "punto") for f in em.formatos_por_defecto()][:max_candidatos]
+            if orden is None:
+                orden = orden_formatos(dominio_correo) if orden_formatos else em.formatos_por_defecto()
+            intentos = [(f, "punto") for f in orden][:max_candidatos]
         for formato, compuesto in intentos:
             local = em.local_para(formato, p.nombre, compuesto)
             if not local:
@@ -742,11 +757,13 @@ def empresas_para_decisores(con: sqlite3.Connection, lote_id: int, limite: int |
 
 
 def _necesita_descarga(con: sqlite3.Connection, empresa_id: int, forzar: bool) -> bool:
-    """Sí con --forzar, si no hay tanda de páginas internas desde el último perfil o si la última se cortó."""
+    """Sí con --forzar, si no hay tanda de páginas internas desde el último perfil (o desde que se pintó la
+    portada con el navegador: sus enlaces pueden ser otros) o si la última se cortó."""
     if forzar:
         return True
-    perfil = con.execute("SELECT MAX(id) AS id FROM paginas WHERE empresa_id = ? AND tipo = 'robots'",
-                         (empresa_id,)).fetchone()["id"]
+    perfil = con.execute("SELECT MAX(id) AS id FROM paginas WHERE empresa_id = ? AND (tipo = 'robots'"
+                         " OR (tipo = 'portada' AND cabeceras_json LIKE ?))",
+                         (empresa_id, f'%"{CABECERA_NAVEGADOR}"%')).fetchone()["id"]
     marca = con.execute(
         "SELECT estado_http FROM paginas WHERE empresa_id = ? AND tipo = ? AND id > ? ORDER BY id DESC LIMIT 1",
         (empresa_id, MARCA_INTERNAS, perfil or 0)).fetchone()
@@ -848,7 +865,9 @@ def _procesar(con: sqlite3.Connection, empresas: list[int], cache_paginas: Cache
             resultado = extraer(ctx, max_personas=max_personas, externos=externos, formato_externo=formato_externo,
                                 emails_csv=emails_del_csv(con, empresa_id))
             deducir_emails(resultado, ctx.dominio, max_candidatos=resumen.max_candidatos,
-                           excluido=lambda e: email_excluido(con, e))
+                           excluido=lambda e: email_excluido(con, e),
+                           recibe_correo=lambda d: correo.recibe_correo(con, d),
+                           orden_formatos=lambda d: orden_de_formatos(con, correo.proveedor_de(con, d))[0])
         except Exception as error:  # una web rara no debe parar el lote
             resumen.errores += 1
             avisar(ctx.dominio or "?", f"error interno: {type(error).__name__}: {error}")
