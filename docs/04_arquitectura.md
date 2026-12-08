@@ -235,6 +235,8 @@ plantillas:                      # qué plantilla de Smartlead lleva cada empres
 municipios: []                   # filtro general; mejor la zona de cada servicio
 ```
 
+**Plantillas.** Se prueban en orden y se queda la primera que encaja, así que las concretas van primero y cada servicio acaba con una de reserva. Cada regla puede pedir `servicio` (el propuesto), `senales` (todas), `alguna` (al menos una; con varias listas, una de cada), `sin` (ninguna) y `grupos`; una señal de confianza baja no cuenta. El `id` sale en la columna `plantilla` de `smartlead.csv` y `smartlead_generico.csv` (el plan B usa el mismo `id` con su propia versión del texto). En el panel se filtra por plantilla y la ficha de la empresa dice cuál le toca; al exportar, Radar avisa de las filas sin plantilla. `ninguna` no puede ser un `id` (es el filtro de las que no tienen). Los casos, en palabras para quien escribe los textos, en docs/07.
+
 La provincia sale de la columna `provincia` del CSV, del código postal (`codigo_postal` o `cp`) o del
 municipio (lista parcial en `src/radar/datos/provincias.yaml`). Un dato que falta nunca descarta.
 

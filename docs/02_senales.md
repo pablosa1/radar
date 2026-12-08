@@ -19,13 +19,19 @@ Sellbird recoge 29 señales. Radar implementa las que se pueden sacar **de la pr
 | --- | --- | --- | --- |
 | `NO_WEBSITE` | No tiene web utilizable | Estado del perfil: `sin_web`, `no_encontrada`, `caida`, `aparcada` | sí/no |
 | `SIN_WEB_MAPS` | Sin web en Google Maps | La fila del CSV (sacado de Google Maps) no trae web, o trae una red social o un directorio. Sigue siendo cierta aunque después se le encuentre la web (docs/01, paso 1b): su ficha de Maps no lleva a nadie a esa web. Excepción: si es una oficina que usa la web de su marca (franquicia o cadena), dice no, porque no es un negocio sin web (decidido por el usuario el 2026-12-07) | sí/no |
-| `SITE_PAGE_COUNT` | Tamaño de la web | Número de URLs en el sitemap. Si es un índice, se leen sus sub-sitemaps (primero el del blog o las entradas) hasta contar 300 páginas o leer 3 sub-sitemaps. El perfil los descarga; la señal solo cuenta | número exacto si hay menos de 300 y se leyó todo; `300+`; o `al menos N` si se acabó el tope |
+| `SITE_PAGE_COUNT` | Tamaño de la web | Número de URLs en el sitemap. Si es un índice, se leen sus sub-sitemaps (primero el del blog o las entradas, después el de inmuebles) hasta contar 300 páginas o leer 3 sub-sitemaps; el primero de inmuebles se lee aunque ya haya 300. El perfil los descarga; la señal solo cuenta | número exacto si hay menos de 300 y se leyó todo; `300+`; o `al menos N` si se acabó el tope |
 | `TECH_STACK` | Herramientas que usa | Huellas en HTML, cabeceras y scripts: CMS (WordPress, Wix, Shopify, Squarespace, Webflow, PrestaShop, Joomla), analítica (GA4, GTM, Hotjar), marketing (HubSpot, Mailchimp, Klaviyo), reservas (TheFork, CoverManager, OpenTable, Booksy, Treatwell, Calendly), pedidos (Glovo, Just Eat, Uber Eats), chat (WhatsApp, Tidio) | lista |
 | `NO_SCHEMA_MARKUP` | SEO técnico descuidado | Ningún `<script type="application/ld+json">` ni microdatos en la portada | sí/no |
 | `BLOCKS_AI_CRAWLERS` | Bloquean a la IA | robots.txt prohíbe GPTBot, ClaudeBot, CCBot, Google-Extended o PerplexityBot | sí/no |
 | `BLOG_STALE` | Web abandonada | La fecha más reciente de las entradas de blog en el sitemap (`lastmod` en rutas tipo `/blog/`, `/noticias/`, `/post/`) tiene más de 180 días. Configurable | sí/no + fecha |
 | `COPYRIGHT_ANTIGUO` *(propia)* | Web sin actualizar | El año del pie (`© 2019`) es anterior al año actual menos 1 | sí/no + año |
 | `INCUMBENT_AGENCY` | Agencia que les hizo la web | Frases en el pie: "diseñado por", "desarrollado por", "diseño web", "web by", "made by", "powered by" + enlace externo. Se guarda el nombre y el dominio de la agencia | texto |
+| `CARTERA_GRANDE` *(propia, inmobiliarias; 2026-12-08)* | Mucha cartera | Fichas de inmueble en el sitemap: URLs con una ruta de inmueble (`/inmueble/`, `/propiedad/`, `/property/`, `/ficha/`…) seguida de algo con un número, o todas las de un sub-sitemap de inmuebles (`property-sitemap.xml`, `sitemap-posttype-realty.1.xml`; no las taxonomías como `property_city`). La misma ficha en varios idiomas cuenta una vez (se cuenta cada idioma y vale el mayor). 50 o más. Si quedan sub-sitemaps de inmuebles sin leer, «al menos N» y, si no llega a 50, desconocido | sí/no + número |
+| `CARTERA_ACTIVA` *(propia, inmobiliarias)* | Cartera que se mueve | 5 fichas o más con `lastmod` en los últimos 30 días. No se cuenta (desconocido) si la mayoría no trae fecha, si todas tienen la misma o si con 20 o más el 90 % es reciente: la web pone la fecha del día. Confianza media: un cambio de precio también mueve la fecha | sí/no + número |
+| `CAPTA_PROPIETARIOS` *(propia, inmobiliarias)* | Busca propietarios que venden | Enlace interno de la portada con un texto («Vender», «Vende tu casa», «Valoración gratuita», «Quiero vender»…) o una ruta (`/vender/`, `/captacion/`, `/valoracion-gratuita/`…), o esa ruta en el sitemap (primer tramo, para no contar entradas del blog). «Publica tu inmueble», que traen de serie algunos programas de webs inmobiliarias, cuenta con confianza baja | sí/no |
+| `CARTERA_PREMIUM` *(propia, inmobiliarias)* | Vende caro | Mediana del precio de las fichas de inmueble leídas (datos estructurados, o el primer precio con € después del título); por debajo de 20.000 € es un alquiler y no cuenta. Desde 400.000 € | sí/no + precio |
+| `POCAS_FOTOS` *(propia, inmobiliarias)* | Pocas fotos por inmueble | Mediana de fotos distintas de las fichas leídas (la misma en varios tamaños cuenta una vez; logos e iconos no). Menos de 10. Si ninguna tiene fotos en el HTML (galería con JavaScript), desconocido; «pocas» con confianza media | sí/no + número |
+| `INMUEBLES_SIN_VIDEO` *(propia, inmobiliarias)* | Sus inmuebles no tienen vídeo | Ninguna de las fichas leídas tiene `<video>`, un reproductor de YouTube o Vimeo ni un tour virtual (Matterport, Kuula, 3DVista…) | sí/no |
 
 ### Publicidad
 
@@ -42,7 +48,7 @@ Sellbird recoge 29 señales. Radar implementa las que se pueden sacar **de la pr
 | --- | --- | --- | --- |
 | `REDES_ENLAZADAS` | Qué redes enlaza la web | Enlaces a instagram.com, tiktok.com, facebook.com, youtube.com, linkedin.com, x.com. Se guarda el usuario de cada una. **No se visitan** | lista |
 | `SIN_INSTAGRAM` | No enlaza Instagram | Ningún enlace a instagram.com | sí/no |
-| `SIN_VIDEO` | Web sin vídeo | Ni `<video>` ni iframes de YouTube o Vimeo en la portada | sí/no |
+| `SIN_VIDEO` | Web sin vídeo | Ni `<video>` ni iframes de YouTube o Vimeo ni tours virtuales (Matterport, Kuula, 3DVista…) en la portada | sí/no |
 | `NO_ONLINE_BOOKING` | Sin reserva online | Ninguna herramienta de reservas en `TECH_STACK` ni enlace con texto "reservar", "reserva", "pide cita" hacia una herramienta de reservas | sí/no |
 | `WHATSAPP_CONTACTO` | Atienden por WhatsApp | Enlaces `wa.me` o `api.whatsapp.com` | sí/no |
 

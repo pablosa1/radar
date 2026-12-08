@@ -84,7 +84,7 @@ def sin_instagram(ctx: Contexto) -> Observacion:
     return Observacion(True, "ningún enlace a Instagram", ctx.portada.url, confianza_ausencia(ctx))
 
 
-@senal("SIN_VIDEO", "Web sin vídeo", "Ni <video> ni reproductores de YouTube o Vimeo en la portada.")
+@senal("SIN_VIDEO", "Web sin vídeo", "Ni <video> ni reproductores de YouTube o Vimeo ni tours virtuales en la portada.")
 def sin_video(ctx: Contexto) -> Observacion:
     if motivo := ctx.falta_web():
         return desconocido(motivo)
@@ -93,6 +93,9 @@ def sin_video(ctx: Contexto) -> Observacion:
     for patron in patrones("patrones_senales")["video"]:
         if patron in ctx.html_min:
             return Observacion(False, f"reproductor incrustado ({patron})", ctx.portada.url, "alta")
+    for patron in patrones("patrones_senales")["tour_virtual"]:
+        if patron in ctx.html_min:
+            return Observacion(False, f"tour virtual incrustado ({patron})", ctx.portada.url, "alta")
     return Observacion(True, "ningún vídeo en la portada", ctx.portada.url, confianza_ausencia(ctx))
 
 

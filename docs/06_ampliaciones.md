@@ -1,6 +1,6 @@
 # 06. Ampliaciones posibles
 
-Ideas para después de la versión 1. **Ninguna está hecha**: cada una se decide antes con el usuario. Las que necesitan una dependencia nueva, algo de pago o tocar la configuración del equipo lo dicen.
+Ideas para después de la versión 1. Cada una se decide antes con el usuario. **Hechas:** 15, 16 y 18 (2026-12-08); el resto, no. Las que necesitan una dependencia nueva, algo de pago o tocar la configuración del equipo lo dicen.
 
 ## Resumen
 
@@ -20,10 +20,10 @@ Ideas para después de la versión 1. **Ninguna está hecha**: cada una se decid
 | 12 | Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | SerpApi ya se usa para encontrar webs (`radar buscar-web --buscador`); falta usarlo para las redes | Pequeño |
 | 13 | Calendario de llamadas compartido | Crece y el cliente ven las mismas llamadas, cada una con su ficha, y el cliente marca cómo fue | 0 € o el del calendario/hosting | Elegir cómo compartirlo (calendario por API, `.ics` o página propia) y aprobarlo | Medio |
 | 14 | Respuesta al instante a los interesados | Contestar en segundos y no en horas a quien responde con interés, con el enlace para reservar la llamada | Por uso (IA) y lo que cobre el servicio de envío | Webhook o API de Smartlead, decidir qué se contesta solo y visto bueno del abogado | Medio |
-| 15 | Volumen de cartera (sitemap) | Inmuebles publicados y altas recientes: `CARTERA_GRANDE`, `CARTERA_ACTIVA` | 0 € | Nada (el sitemap ya se descarga) | Pequeño |
-| 16 | Tour virtual y captación de propietarios | Matterport y similares en la señal de vídeo; páginas «vende tu casa» o «valoración gratuita» | 0 € | Nada | Pequeño |
+| 15 | **Hecha.** Volumen de cartera (sitemap) | Inmuebles publicados y altas recientes: `CARTERA_GRANDE`, `CARTERA_ACTIVA` | 0 € | Nada (el sitemap ya se descarga) | Pequeño |
+| 16 | **Hecha.** Tour virtual y captación de propietarios | Matterport y similares en la señal de vídeo; páginas «vende tu casa» o «valoración gratuita» | 0 € | Nada | Pequeño |
 | 17 | Personalización del email con cifras | Cifras listas para la plantilla (`dato_1`, `dato_2`); los casos y la plantilla de cada empresa están en docs/07 | 0 € | Las plantillas de Smartlead | Pequeño |
-| 18 | Fichas de inmueble | Precio medio (perfil premium), fotos por inmueble y vídeo en las fichas | 0 € | 3 peticiones más por empresa | Medio |
+| 18 | **Hecha.** Fichas de inmueble | Precio medio (perfil premium), fotos por inmueble y vídeo en las fichas | 0 € | 3 peticiones más por empresa | Medio |
 | 19 | Varias oficinas | Empresas en crecimiento | 0 € | Guardar más de una dirección por empresa | Medio |
 
 ## Detalle
@@ -84,6 +84,8 @@ En Radar, en cualquier caso: tabla `llamadas(id, empresa_id, persona_id, empieza
 
 Reglas: solo se contesta solo a "interesado" y con plantillas aprobadas por el cliente; ante cualquier duda de la clasificación, a revisión humana. Todo queda registrado (qué llegó, cómo se clasificó, qué se contestó y cuándo) y se puede apagar con un interruptor. El envío lo hace Smartlead desde los buzones de la campaña, nunca Radar ni el correo del cliente: es la primera vez que Radar provocaría un email, así que cambia la regla de que Radar no envía nada y hay que decidirlo antes. La IA recibe el texto de las respuestas (datos personales): proveedor como encargado del tratamiento, como en el punto 9, y visto bueno del abogado. Antes de elegir, comprobar en la documentación oficial de Smartlead qué webhooks y qué API de respuesta tiene y en qué plan.
 
+**15, 16 y 18, hechas el 2026-12-08** (docs/02: `CARTERA_GRANDE`, `CARTERA_ACTIVA`, `CAPTA_PROPIETARIOS`, `CARTERA_PREMIUM`, `POCAS_FOTOS`, `INMUEBLES_SIN_VIDEO` y los tours en `SIN_VIDEO`). Para verlas en un lote ya perfilado hay que repetir el perfil (`radar perfil --forzar`): el de inmuebles es un sub-sitemap que antes no se abría y las fichas no se leían. Lo de abajo es lo que se midió antes de hacerlas.
+
 **15–19. Del documento de investigación comercial para inmobiliarias (2026-12-08).** El usuario aportó una guía de investigación para vender contenido audiovisual y Meta Ads a inmobiliarias. Lo automático y gratis se añade aquí; lo que no se hace: sacar datos de Idealista o Fotocasa de forma automática (sus condiciones lo prohíben), entrar en TikTok, YouTube o Facebook de forma automática (solo una persona en el estudio de redes) y PageSpeed, BuiltWith o Screaming Frog (miden velocidad y SEO, no la necesidad de contenido o anuncios). Medido en el lote de inmobiliarias con las páginas ya guardadas (aproximado):
 - **15.** 311 empresas tienen inmuebles en el sitemap; 146 con 50 o más, mediana 39. La fecha de última modificación de cada inmueble da las altas recientes, que miden actividad comercial. Hay que quitar los repetidos por idioma.
 - **16.** Tour virtual en 36 webs y vídeo insertado en 25: casi ninguna. Captación de propietarios en unas 200 (el patrón hay que afinarlo).
@@ -91,7 +93,7 @@ Reglas: solo se contesta solo a "interesado" y con plantillas aprobadas por el c
 
 ## Orden propuesto
 
-0. **Del documento de investigación** (acordado con el usuario el 2026-12-08): primero la columna Email del CSV (hecha), después 15 y 16, después 7 a mano y luego 17; 18 y 19 al final.
+0. **Del documento de investigación** (acordado con el usuario el 2026-12-08): la columna Email del CSV, 15, 16 y 18 ya están hechas; quedan 7 a mano, 17 y 19.
 1. **2 y 1 juntos** (MX y formatos aprendidos), en cuanto haya verificaciones reales. Son los que más bajan el coste por contacto.
 2. **3** (resultados de Smartlead), tras la primera campaña: cierra el círculo de bajas y rebotes.
 3. **4** (índice al día), tras la primera indexación real.

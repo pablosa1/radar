@@ -9,7 +9,7 @@ flowchart TD
     EXC --> BW["1b · Buscar web<br/>radar buscar-web"]
     BW -. "opcional, de pago" .-> SERP["SerpApi<br/>--buscador serpapi"]
     SERP -.-> PER
-    BW --> PER["3 · Perfil de la web<br/>radar perfil<br/>portada, robots.txt, sitemap, GTM<br/>sigue la redirección a su dominio nuevo"]
+    BW --> PER["3 · Perfil de la web<br/>radar perfil<br/>portada, robots.txt, sitemap, GTM<br/>y 3 fichas de inmueble<br/>sigue la redirección a su dominio nuevo"]
     PER --> SEN["4 · Señales<br/>radar senales<br/>anuncios, redes, empleo, web, tipo de negocio"]
     SEN --> DEC["5-6 · Decisores y email<br/>radar decisores<br/>hasta 6 páginas internas"]
     DEC --> SEN2["Señales otra vez<br/>(página de empleo)"]
@@ -47,7 +47,7 @@ flowchart TD
 | Exclusión | `radar exclusiones importar/anadir` | Exclusiones | Gratis | Dominios y emails que nunca se tocan; se cruza en cada paso |
 | 1b · Buscar web | `radar buscar-web` | Buscar webs | Gratis | Webs probadas con el nombre; asignadas (teléfono) o por confirmar |
 | 1b · Buscador | `radar buscar-web --buscador serpapi --max-creditos N` | Enriquecimiento (con tope) | 1 crédito por empresa | Webs propuestas por SerpApi, cruzadas con la fila |
-| 3 · Perfil | `radar perfil` | Enriquecimiento | Gratis | Estado de la web y páginas en caché; si redirige a su dominio nuevo, pasa a ese |
+| 3 · Perfil | `radar perfil` | Enriquecimiento | Gratis | Estado de la web y páginas en caché (con 3 fichas de inmueble si el sitemap las lista); si redirige a su dominio nuevo, pasa a ese |
 | 4 · Señales | `radar senales` | Enriquecimiento | Gratis (sin peticiones) | Observaciones con evidencia; tipo de negocio (`TIPO_NEGOCIO`) |
 | 5-6 · Decisores | `radar decisores` | Enriquecimiento | Gratis | Hasta 2 personas, emails publicados o deducidos, genérico |
 | Señales otra vez | `radar senales` | Enriquecimiento | Gratis | `HIRING_ROLE` con la página de empleo |

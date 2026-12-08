@@ -77,6 +77,7 @@ class Contexto:
     paginas: dict[str, PaginaGuardada] = field(default_factory=dict)
     subsitemaps: list[PaginaGuardada] = field(default_factory=list)
     internas: list[PaginaGuardada] = field(default_factory=list)  # páginas de la fase de decisores
+    inmuebles: list[PaginaGuardada] = field(default_factory=list)  # fichas de inmueble que leyó el perfil
     ficha: dict | None = None
     cliente: str | None = None
     hoy: date = field(default_factory=date.today)
@@ -205,6 +206,8 @@ def cargar_contexto(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: i
         )
         if f["tipo"] == "subsitemap":
             ctx.subsitemaps.append(pagina)
+        elif f["tipo"] == "inmueble":
+            ctx.inmuebles.append(pagina)
         elif f["tipo"] in TIPOS_INTERNOS:
             # Si se repite la fase, vale la última descarga de cada URL.
             ctx.internas = [p for p in ctx.internas if p.url != pagina.url] + [pagina]

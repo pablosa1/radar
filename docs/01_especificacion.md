@@ -42,6 +42,7 @@ CSV de empresas
   │
   3. PERFIL        3 peticiones por empresa: portada, robots.txt, sitemap.xml   (gratis)
   │                + 1 opcional: contenedor público de Google Tag Manager
+  │                + hasta 3 sub-sitemaps y 3 fichas de inmueble del sitemap
   │                si redirige a su dominio nuevo (misma marca), se perfila ese
   │
   4. SEÑALES       reglas sobre lo descargado; cada señal guarda su evidencia   (gratis)
@@ -109,6 +110,8 @@ Tres peticiones por dominio, como en Sellbird:
 1. `https://dominio/` (siguiendo redirecciones, máximo 5).
 2. `https://dominio/robots.txt`.
 3. `https://dominio/sitemap.xml`, o el sitemap que indique robots.txt.
+
+Si el sitemap es un índice, se leen hasta 3 sub-sitemaps (primero el del blog, después el de inmuebles). Si el sitemap lista fichas de inmueble, se leen las 3 más recientes (las de `lastmod` más nueva que robots.txt permita): de ellas salen el precio, las fotos y el vídeo de sus inmuebles (docs/02, `CARTERA_PREMIUM`, `POCAS_FOTOS` e `INMUEBLES_SIN_VIDEO`).
 
 Opcional (configurable, activado por defecto): si la portada carga Google Tag Manager (`GTM-XXXX`), se descarga el contenedor público `https://www.googletagmanager.com/gtm.js?id=GTM-XXXX`. Ahí suelen estar el píxel de Meta y la etiqueta de Google Ads, que no aparecen en el HTML.
 

@@ -64,6 +64,7 @@ def test_catalogo_tiene_todas_las_senales_de_la_fase_3():
         "BLOG_STALE", "COPYRIGHT_ANTIGUO", "INCUMBENT_AGENCY", "RUNNING_META_ADS", "RUNNING_GOOGLE_ADS",
         "REDES_ENLAZADAS", "SIN_INSTAGRAM", "SIN_VIDEO", "NO_ONLINE_BOOKING", "WHATSAPP_CONTACTO",
         "OPEN_ROLES", "HIRING_ROLE", "TIPO_NEGOCIO", "SECTOR_OBJETIVO", "SECTOR_DESCARTADO", "SIN_WEB_MAPS",
+        "CARTERA_GRANDE", "CARTERA_ACTIVA", "CAPTA_PROPIETARIOS", "CARTERA_PREMIUM", "POCAS_FOTOS", "INMUEBLES_SIN_VIDEO",
     }
     assert "ES_COMPETIDOR" not in catalogo()  # quitada el 2026-12-08 (falsos positivos)
     assert all(d.nombre and d.descripcion for d in catalogo().values())

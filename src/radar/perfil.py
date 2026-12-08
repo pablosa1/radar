@@ -6,8 +6,9 @@ Tag Manager si la portada lo carga. robots.txt se lee siempre lo primero.
 Estados: ok, sin_web (ya en la importación), caida, no_encontrada,
 bloqueada_robots, bloqueada_antibots, aparcada, redirige_fuera.
 
-Si el sitemap es un índice, se abren hasta 3 sub-sitemaps (primero el del blog)
-y se para en cuanto se cuentan 300 páginas (docs/02, SITE_PAGE_COUNT).
+Si el sitemap es un índice, se abren hasta 3 sub-sitemaps (primero el del blog y el de inmuebles)
+y se para en cuanto se cuentan 300 páginas (docs/02, SITE_PAGE_COUNT), salvo el de inmuebles, que se abre
+igual (docs/02, CARTERA_GRANDE).
 
 Web que redirige a un dominio nuevo de la misma empresa (`misma_empresa`: inmovegamurcia.com → inmovegamurcia.es,
 casanova.es → casanovamurcia.es, inmolar.remax.es → remaxinmolar.es): se perfila el dominio nuevo y, si sale bien
@@ -31,6 +32,7 @@ from urllib.parse import urlsplit
 import yaml
 from bs4 import BeautifulSoup
 
+from radar.cartera import es_subsitemap_de_inmuebles, fichas_para_leer
 from radar.config import DIAS_CACHE
 from radar.db import ahora
 from radar.descarga.cache import Cache
@@ -39,6 +41,7 @@ from radar.descarga.cliente import (Aplazado, ClienteDescarga, ErrorDescarga, Re
 from radar.descarga.robots import Robots, interpretar
 from radar.dominios import es_subdominio_de, normalizar_dominio, plataforma_de
 from radar.exclusion import dominio_excluido, empresas_excluidas
+from radar.senales.contexto import patrones
 
 ESTADOS = ("ok", "sin_web", "caida", "no_encontrada", "bloqueada_robots", "bloqueada_antibots",
            "aparcada", "redirige_fuera")
@@ -48,7 +51,7 @@ _ID_GTM = re.compile(r"\bGTM-[A-Z0-9]{4,10}\b")
 EMPRESAS_EN_PARALELO = 10
 MAX_SUBSITEMAPS = 3
 UMBRAL_PAGINAS = 300
-_LOC = re.compile(rb"<loc>\s*(.*?)\s*</loc>", re.IGNORECASE | re.DOTALL)
+_LOC = re.compile(rb"<loc>\s*(?:<!\[CDATA\[)?\s*(.*?)\s*(?:\]\]>)?\s*</loc>", re.IGNORECASE | re.DOTALL)
 _URL_EN_SITEMAP = re.compile(rb"<url[\s>]", re.IGNORECASE)
 # "post-sitemap" (Yoast) o "posts-post" (WordPress); no "posts-page", que son las páginas.
 _SUBSITEMAP_BLOG = re.compile(r"(?<![a-z])post(?!s-(?!post))|blog|noticia|news|entrada|articul", re.IGNORECASE)
@@ -72,9 +75,15 @@ def es_indice_sitemap(cuerpo: bytes) -> bool:
 
 
 def subsitemaps_de(cuerpo: bytes) -> list[str]:
-    """URLs de un sitemap índice, con las del blog o las entradas primero."""
+    """URLs de un sitemap índice: primero las del blog o las entradas, después las de inmuebles."""
     urls = [html_lib.unescape(m.decode("utf-8", "replace")) for m in _LOC.findall(cuerpo)]
-    return sorted(urls, key=lambda u: 0 if _SUBSITEMAP_BLOG.search(urlsplit(u).path) else 1)
+
+    def orden(url: str) -> int:
+        if _SUBSITEMAP_BLOG.search(urlsplit(url).path):
+            return 0
+        return 1 if es_subsitemap_de_inmuebles(url) else 2
+
+    return sorted(urls, key=orden)
 
 
 @dataclass
@@ -237,6 +246,8 @@ class Perfilador:
 
         # 3. Sitemap: el que indique robots.txt o /sitemap.xml (y sus sub-sitemaps si es un índice).
         paginas.extend(await self._sitemaps(dominio, robots, portada, intervalo, notas))
+        # 3b. Las fichas de inmueble más recientes del sitemap: precio, fotos y vídeo (docs/06, ampliación 18).
+        paginas.extend(await self._fichas_de_inmueble(dominio, robots, paginas, intervalo, notas))
 
         resultado = ResultadoPerfil("ok", "; ".join(notas) or None, paginas, texto_portada=portada.texto)
 
@@ -272,11 +283,16 @@ class Perfilador:
             return paginas
 
         # Índice: se intentan como mucho MAX_SUBSITEMAPS (fallen o no, para no pasar del límite
-        # de peticiones por empresa) y se para al contar UMBRAL_PAGINAS.
+        # de peticiones por empresa) y se para al contar UMBRAL_PAGINAS (salvo el primero de inmuebles).
         contadas = intentos = 0
+        inmuebles_leido = False
         for sub in subsitemaps_de(principal.cuerpo):
-            if intentos >= MAX_SUBSITEMAPS or contadas >= UMBRAL_PAGINAS:
+            if intentos >= MAX_SUBSITEMAPS:
                 break
+            de_inmuebles = es_subsitemap_de_inmuebles(sub)
+            # El primero de inmuebles se abre aunque ya se hayan contado 300 páginas: de él sale la cartera.
+            if contadas >= UMBRAL_PAGINAS and not (de_inmuebles and not inmuebles_leido):
+                continue
             if not mismo_sitio(urlsplit(sub).hostname, dominio):
                 continue
             if not robots.permite(sub):
@@ -292,7 +308,31 @@ class Perfilador:
             if pagina is not None:
                 paginas.append(pagina)
                 contadas += contar_urls_sitemap(pagina.cuerpo)
+                inmuebles_leido = inmuebles_leido or (de_inmuebles and bool(pagina.cuerpo))
         return paginas
+
+    async def _fichas_de_inmueble(self, dominio, robots, paginas, intervalo, notas) -> list[PaginaDescargada]:
+        sitemap = next((p for p in paginas if p.tipo == "sitemap"), None)
+        subsitemaps = [p for p in paginas if p.tipo == "subsitemap"]
+        leidas = []
+        cuantas, intentos = patrones("patrones_senales")["fichas"]["cuantas"], 0
+        for url in fichas_para_leer(sitemap, subsitemaps):
+            if intentos >= cuantas:
+                break
+            if not mismo_sitio(urlsplit(url).hostname, dominio) or not robots.permite(url):
+                continue
+            intentos += 1  # las que fallan también cuentan, para no pasar del límite de peticiones
+            try:
+                r = await self.cliente.obtener_siguiendo(url, sitio=dominio, intervalo=intervalo, permitido=robots.permite)
+            except Aplazado as error:
+                notas.append(f"fichas de inmueble: {error}, no se leen más")
+                break
+            except ErrorDescarga as error:
+                notas.append(f"ficha de inmueble {url}: {error}")
+                continue
+            if not r.redirige_a and r.estado_http == 200 and r.cuerpo:
+                leidas.append(_pagina("inmueble", r))
+        return leidas
 
     async def _un_sitemap(self, url, tipo, dominio, robots, intervalo, notas, avisar=True) -> PaginaDescargada | None:
         nombre = "sitemap" if tipo == "sitemap" else f"sub-sitemap {url}"
