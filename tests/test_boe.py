@@ -344,8 +344,9 @@ def test_cli_indexar_y_borme_gratis(con, tmp_path, carpeta_datos, monkeypatch):
     otra = runner.invoke(app, ["indexar-borme", "--provincias", "Murcia", "--desde", "2025-12-01", "--hasta",
                                "2025-12-04"])
     assert "Nada que indexar" in otra.output and "4 días revisados, del 2025-12-01 al 2025-12-04" in otra.output
-    b = runner.invoke(app, ["borme", "--lote", "l1"])
+    b = runner.invoke(app, ["borme", "--lote", "l1", "--sin-actualizar"])  # sin poner al día hasta hoy
     assert b.exit_code == 0, b.output
+    assert "Poniendo al día" not in b.output
     assert "BORME (índice propio, gratis)" in b.output
     assert "clinica-sonrisa.es: Juan Perez Garcia (socio único), Carlos Maria Lopez Casas" in b.output
 
@@ -411,3 +412,19 @@ def test_empresa_de_provincia_sin_indexar_se_busca_igual(con, tmp_path):
     indexar_semana(con)  # solo Murcia
     plan = plan_de(con, lote_id, FICHA, "boe")
     assert len(plan.objetivos) == 1 and plan.sin_indice == 1 and plan.provincias_sin_indice == {"Alicante"}
+
+
+def test_al_dia_solo_los_dias_nuevos_de_las_provincias_indexadas(con):
+    from datetime import date
+
+    from radar.fuentes.boe import plan_al_dia
+
+    assert plan_al_dia(con, ["Murcia"], date(2025, 12, 10)) is None  # sin indexar: no empieza un índice
+    with con:
+        con.execute("INSERT INTO borme_revisados VALUES ('2025-12-04', 'Murcia', '2025-12-05')")
+        con.execute("INSERT INTO borme_revisados VALUES ('2025-12-05', 'Alicante', '2025-12-06')")
+    plan = plan_al_dia(con, ["Alicante", "Murcia", "Valencia"], date(2025, 12, 9))
+    assert plan.provincias == ["Alicante", "Murcia"]  # Valencia no está indexada
+    # Del 5 al 9 (sin el fin de semana); el 5 solo le falta a Murcia.
+    assert plan.pendientes == [(date(2025, 12, 9), ["Alicante", "Murcia"]), (date(2025, 12, 8), ["Alicante", "Murcia"]),
+                               (date(2025, 12, 5), ["Murcia"])]

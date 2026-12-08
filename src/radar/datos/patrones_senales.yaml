@@ -67,6 +67,51 @@ estudio_redes:
 
 # SIN_VIDEO: un <video> o un reproductor incrustado de uno de estos (un enlace al canal no cuenta).
 video: [youtube.com/embed, youtube-nocookie.com/embed, player.vimeo.com, fast.wistia.]
+# Tours virtuales incrustados: también cuentan como vídeo (Matterport y similares).
+tour_virtual: [my.matterport.com/show, matterport.com/discover, kuula.co/share, 3dvista.com, momento360.com,
+               cloudpano.com, roundme.com/embed, panoee.com, lapentor.com, theta360.biz]
+
+# CARTERA_GRANDE y CARTERA_ACTIVA: fichas de inmueble en el sitemap (src/radar/cartera.py).
+cartera:
+  # Primer tramo de la ruta de una ficha (después del idioma); tiene que seguirle algo con un número.
+  rutas: [inmueble, inmuebles, propiedad, propiedades, property, properties, propriete, proprietes, immobilie,
+          immobilien, ficha, vivienda, viviendas, listing, listings, realty, estate_property, piso, pisos,
+          property-details, detalles-del-inmueble, promocion, promociones, detalles-de-la-promocion,
+          development-details]
+  # Sub-sitemaps cuyas URLs son todas fichas de inmueble…
+  subsitemaps: [property, properties, realty, estate_property, inmueble, propiedad, listing, vivienda]
+  # …salvo las taxonomías (ciudades, tipos, zonas…) y los agentes.
+  subsitemaps_no: [_type, -type, _city, _area, _status, _state, _feature, _label, _categor, _tag, agent, _location,
+                   _zona, _tipo, _ciudad]
+  minimo_grande: 50       # CARTERA_GRANDE: 50 inmuebles o más
+  dias_recientes: 30      # CARTERA_ACTIVA: fichas con cambios en estos días…
+  minimo_recientes: 5     # …5 o más
+  # Con 20 inmuebles o más, si casi todos «cambian» en esos días es que el sitemap pone la fecha del día.
+  maximo_proporcion_recientes: 0.9
+
+# Fichas de inmueble que lee el perfil (las más recientes del sitemap): CARTERA_PREMIUM, POCAS_FOTOS e
+# INMUEBLES_SIN_VIDEO (src/radar/cartera.py; docs/06, ampliación 18).
+fichas:
+  cuantas: 3                    # fichas que se leen por web (3 peticiones más; docs/05)
+  precio_minimo_venta: 20000    # por debajo es un alquiler: no cuenta para el precio medio
+  precio_premium: 400000        # CARTERA_PREMIUM: precio medio de venta desde aquí
+  minimo_fotos: 10              # POCAS_FOTOS: menos fotos por inmueble que esto
+  no_son_fotos: [logo, icon, favicon, avatar, banner, flag, bandera, placeholder, sprite, loading, blank, pixel,
+                 marker, whatsapp, facebook, instagram, twitter, youtube, linkedin, tiktok, google, apple, sello]
+
+# CAPTA_PROPIETARIOS: la web busca propietarios que venden (enlace de la portada o página del sitemap).
+captacion:
+  textos: [vender, vende, vendes, quiero vender, quieres vender, quiere vender, vende tu casa, vende tu vivienda,
+           vende tu piso, vende tu inmueble, vende tu propiedad, vender tu casa, vender tu vivienda, vender mi casa,
+           vender mi vivienda, vender mi propiedad, vendemos su inmueble, vendemos tu casa, vende con nosotros,
+           valoracion gratuita, valoracion de inmuebles, valoracion inmuebles, solicitar valoracion, valora tu vivienda,
+           valora tu inmueble, valora tu casa, valoramos tu casa, valorar mi vivienda, tasacion gratuita,
+           tasa tu inmueble, cuanto vale tu piso, cuanto vale tu casa, servicios al propietario, soy propietario,
+           propietarios, soy vendedor, sell your property, sell with us, sell your home]
+  # Primer tramo de la ruta (después del idioma) de una página para propietarios.
+  rutas: '^(vender|vende|vendes|quiero-vender|quieres-vender|vende-tu|vender-tu|vender-mi|vender-casa|vender-piso|vender-vivienda|vender-su|vende-con|captacion|form_captacion|valoracion|valorar|valora-tu|tasacion|tasaciones|propietarios?|soy-propietario|soy-vendedor|sell-your|sell-with)([-_.].*)?$'
+  # Enlaces que traen de serie algunos programas de webs inmobiliarias: cuentan con confianza baja.
+  de_serie: [publica tu inmueble, publica-tu-inmueble, publicainmueble.php, insertapiso.php]
 
 # NO_ONLINE_BOOKING: textos de enlace que llevan a una reserva o cita.
 reserva_textos: [reservar, reserva, reservas, reserva online, reserva tu mesa, pide cita, pedir cita, cita online,

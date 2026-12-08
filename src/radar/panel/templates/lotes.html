@@ -2,7 +2,7 @@
 {% block titulo %}Lotes{% endblock %}
 {% block contenido %}
 <h1>Lotes</h1>
-<p class="sub">Avance de cada fase, créditos gastados y empresas por grupo (según la última puntuación guardada).</p>
+<p class="sub">Avance de cada fase, créditos gastados y empresas por grupo (al día: se recalcula sola cuando cambia un dato).</p>
 {% if not lotes %}
 <p>No hay lotes. Crea uno con <code>radar importar &lt;archivo.csv&gt; --cliente &lt;cliente&gt; --lote &lt;nombre&gt;</code>.</p>
 {% else %}

@@ -19,13 +19,19 @@ Sellbird recoge 29 señales. Radar implementa las que se pueden sacar **de la pr
 | --- | --- | --- | --- |
 | `NO_WEBSITE` | No tiene web utilizable | Estado del perfil: `sin_web`, `no_encontrada`, `caida`, `aparcada` | sí/no |
 | `SIN_WEB_MAPS` | Sin web en Google Maps | La fila del CSV (sacado de Google Maps) no trae web, o trae una red social o un directorio. Sigue siendo cierta aunque después se le encuentre la web (docs/01, paso 1b): su ficha de Maps no lleva a nadie a esa web. Excepción: si es una oficina que usa la web de su marca (franquicia o cadena), dice no, porque no es un negocio sin web (decidido por el usuario el 2026-12-07) | sí/no |
-| `SITE_PAGE_COUNT` | Tamaño de la web | Número de URLs en el sitemap. Si es un índice, se leen sus sub-sitemaps (primero el del blog o las entradas) hasta contar 300 páginas o leer 3 sub-sitemaps. El perfil los descarga; la señal solo cuenta | número exacto si hay menos de 300 y se leyó todo; `300+`; o `al menos N` si se acabó el tope |
+| `SITE_PAGE_COUNT` | Tamaño de la web | Número de URLs en el sitemap. Si es un índice, se leen sus sub-sitemaps (primero el del blog o las entradas, después el de inmuebles) hasta contar 300 páginas o leer 3 sub-sitemaps; el primero de inmuebles se lee aunque ya haya 300. El perfil los descarga; la señal solo cuenta | número exacto si hay menos de 300 y se leyó todo; `300+`; o `al menos N` si se acabó el tope |
 | `TECH_STACK` | Herramientas que usa | Huellas en HTML, cabeceras y scripts: CMS (WordPress, Wix, Shopify, Squarespace, Webflow, PrestaShop, Joomla), analítica (GA4, GTM, Hotjar), marketing (HubSpot, Mailchimp, Klaviyo), reservas (TheFork, CoverManager, OpenTable, Booksy, Treatwell, Calendly), pedidos (Glovo, Just Eat, Uber Eats), chat (WhatsApp, Tidio) | lista |
 | `NO_SCHEMA_MARKUP` | SEO técnico descuidado | Ningún `<script type="application/ld+json">` ni microdatos en la portada | sí/no |
 | `BLOCKS_AI_CRAWLERS` | Bloquean a la IA | robots.txt prohíbe GPTBot, ClaudeBot, CCBot, Google-Extended o PerplexityBot | sí/no |
 | `BLOG_STALE` | Web abandonada | La fecha más reciente de las entradas de blog en el sitemap (`lastmod` en rutas tipo `/blog/`, `/noticias/`, `/post/`) tiene más de 180 días. Configurable | sí/no + fecha |
 | `COPYRIGHT_ANTIGUO` *(propia)* | Web sin actualizar | El año del pie (`© 2019`) es anterior al año actual menos 1 | sí/no + año |
 | `INCUMBENT_AGENCY` | Agencia que les hizo la web | Frases en el pie: "diseñado por", "desarrollado por", "diseño web", "web by", "made by", "powered by" + enlace externo. Se guarda el nombre y el dominio de la agencia | texto |
+| `CARTERA_GRANDE` *(propia, inmobiliarias; 2026-12-08)* | Mucha cartera | Fichas de inmueble en el sitemap: URLs con una ruta de inmueble (`/inmueble/`, `/propiedad/`, `/property/`, `/ficha/`…) seguida de algo con un número, o todas las de un sub-sitemap de inmuebles (`property-sitemap.xml`, `sitemap-posttype-realty.1.xml`; no las taxonomías como `property_city`). La misma ficha en varios idiomas cuenta una vez (se cuenta cada idioma y vale el mayor). 50 o más. Si quedan sub-sitemaps de inmuebles sin leer, «al menos N» y, si no llega a 50, desconocido | sí/no + número |
+| `CARTERA_ACTIVA` *(propia, inmobiliarias)* | Cartera que se mueve | 5 fichas o más con `lastmod` en los últimos 30 días. No se cuenta (desconocido) si la mayoría no trae fecha, si todas tienen la misma o si con 20 o más el 90 % es reciente: la web pone la fecha del día. Confianza media: un cambio de precio también mueve la fecha | sí/no + número |
+| `CAPTA_PROPIETARIOS` *(propia, inmobiliarias)* | Busca propietarios que venden | Enlace interno de la portada con un texto («Vender», «Vende tu casa», «Valoración gratuita», «Quiero vender»…) o una ruta (`/vender/`, `/captacion/`, `/valoracion-gratuita/`…), o esa ruta en el sitemap (primer tramo, para no contar entradas del blog). «Publica tu inmueble», que traen de serie algunos programas de webs inmobiliarias, cuenta con confianza baja | sí/no |
+| `CARTERA_PREMIUM` *(propia, inmobiliarias)* | Vende caro | Mediana del precio de las fichas de inmueble leídas (datos estructurados, o el primer precio con € después del título); por debajo de 20.000 € es un alquiler y no cuenta. Desde 400.000 € | sí/no + precio |
+| `POCAS_FOTOS` *(propia, inmobiliarias)* | Pocas fotos por inmueble | Mediana de fotos distintas de las fichas leídas (la misma en varios tamaños cuenta una vez; logos e iconos no). Menos de 10. Si ninguna tiene fotos en el HTML (galería con JavaScript), desconocido; «pocas» con confianza media | sí/no + número |
+| `INMUEBLES_SIN_VIDEO` *(propia, inmobiliarias)* | Sus inmuebles no tienen vídeo | Ninguna de las fichas leídas tiene `<video>`, un reproductor de YouTube o Vimeo ni un tour virtual (Matterport, Kuula, 3DVista…) | sí/no |
 
 ### Publicidad
 
@@ -42,7 +48,7 @@ Sellbird recoge 29 señales. Radar implementa las que se pueden sacar **de la pr
 | --- | --- | --- | --- |
 | `REDES_ENLAZADAS` | Qué redes enlaza la web | Enlaces a instagram.com, tiktok.com, facebook.com, youtube.com, linkedin.com, x.com. Se guarda el usuario de cada una. **No se visitan** | lista |
 | `SIN_INSTAGRAM` | No enlaza Instagram | Ningún enlace a instagram.com | sí/no |
-| `SIN_VIDEO` | Web sin vídeo | Ni `<video>` ni iframes de YouTube o Vimeo en la portada | sí/no |
+| `SIN_VIDEO` | Web sin vídeo | Ni `<video>` ni iframes de YouTube o Vimeo ni tours virtuales (Matterport, Kuula, 3DVista…) en la portada | sí/no |
 | `NO_ONLINE_BOOKING` | Sin reserva online | Ninguna herramienta de reservas en `TECH_STACK` ni enlace con texto "reservar", "reserva", "pide cita" hacia una herramienta de reservas | sí/no |
 | `WHATSAPP_CONTACTO` | Atienden por WhatsApp | Enlaces `wa.me` o `api.whatsapp.com` | sí/no |
 
@@ -67,14 +73,28 @@ Se calculan en la fase de decisores. Detalle en [03_decisores_y_emails.md](03_de
 | `LIKELY_OWNER` | Probablemente es el dueño | sí/no |
 | `EMAIL_PATTERN` | Formato de email de la empresa | texto (`nombre.apellido`) |
 | `EMAIL_STATUS` 💰 | Resultado de la verificación | `verificado`, `arriesgado`, `invalido`, `desconocido` |
+| `VARIAS_OFICINAS` *(propia; 2026-12-08)* | Oficinas en dos o más municipios (empresa que crece). Solo las páginas de contacto: direcciones con calle (schema.org o texto) en municipios distintos; en la portada de una inmobiliaria salen las de sus inmuebles. Sin página de contacto, desconocido | lista de municipios / no |
 
 ### Descarte *(propia)*
 
 | id | Qué indica | Cómo se detecta | Valor |
 | --- | --- | --- | --- |
-| `ES_COMPETIDOR` | La empresa es competencia del cliente | Palabras de la ficha en el título, la descripción y los encabezados. Para Mafix: "agencia de marketing", "social media", "community manager", "marketing digital", "agencia de publicidad" | sí/no + palabra encontrada |
-| `SECTOR_OBJETIVO` | Es de un sector que el cliente quiere (alto ticket para Mafix) | Palabras de `sectores_objetivo` de la ficha en el título, la descripción y los encabezados. Al puntuar también cuenta la columna `sector` del CSV | nombre del sector o no |
-| `SECTOR_DESCARTADO` | Es de un sector que el cliente no quiere (hostelería para Mafix) | Igual, con `sectores_descartados`. Descarta solo si no es también un sector objetivo | nombre del sector o no |
+| `TIPO_NEGOCIO` | Tipo de negocio (inmobiliaria, clínica dental, tienda…) | Palabras de los sectores de la ficha y de `src/radar/datos/tipos_negocio.yaml` en el nombre (4 puntos), la columna de sector del CSV (4), el dominio (3), el título (3), la descripción (2) y los encabezados (1 cada uno, como mucho 3). Gana el tipo con más puntos (src/radar/tipo_negocio.py) | nombre del tipo o no |
+| `SECTOR_OBJETIVO` | Es de un sector que el cliente quiere (alto ticket para Mafix) | Su tipo de negocio está en `sectores_objetivo` de la ficha | nombre del sector o no |
+| `SECTOR_DESCARTADO` | Es de un sector que el cliente no quiere (hostelería para Mafix) | Su tipo de negocio está en `sectores_descartados`. Ya no descarta (2026-12-08): se informa | nombre del sector o no |
+
+`ES_COMPETIDOR` (palabras de competencia en la portada) se quitó el 2026-12-08 a petición del usuario: daba falsos positivos, como inmobiliarias con un encabezado de "social media".
+
+### Métricas de Instagram *(propia; 2026-12-08)*
+
+Salen de la última lectura de la extensión de Instagram (abajo, "Estudio de redes") y de las medianas de las cuentas del lote. No se guardan: se calculan al puntuar, así cambian solas cuando la extensión lee más cuentas. Solo cuentan las cuentas de la empresa (enlazadas en su web o confirmadas). Con menos de 10 cuentas leídas en el lote, las que comparan con la mediana quedan como desconocidas.
+
+| id | Qué indica | Regla | Valor |
+| --- | --- | --- | --- |
+| `IG_INTERACCION_BAJA` | Su contenido no engancha | "Me gusta" + comentarios por seguidor por debajo de la mitad de la mediana del lote | sí/no + cifras |
+| `IG_PUBLICA_MENOS` | Publica menos que antes | En los últimos 45 días, la mitad o menos de publicaciones que en los 45 anteriores (con 3 o más antes) | sí/no + cifras |
+| `IG_A_RACHAS` | Publica a rachas | 21 días seguidos o más sin publicar dentro de los últimos 90 | sí/no + días |
+| `IG_AUDIENCIA` | Tiene audiencia | Más seguidores que la mediana del lote | sí/no + cifras |
 
 ## Señales de Sellbird que no se incluyen
 
@@ -98,7 +118,7 @@ Para Mafix, el estado de las redes de un negocio es la señal que más dice: si 
 - Se para sola si Instagram pide iniciar sesión o verificar la cuenta (no intenta esquivarlo), si el panel no responde o rechaza el token, o tras 5 errores seguidos (señal de que Instagram ha cambiado su página).
 - **Métricas en la ficha de la empresa** (panel): seguidores, publicaciones en total, días desde la última, publicaciones en 90 días y por semana, reels en 90 días (y qué parte son), interacción ("me gusta" + comentarios por publicación, en las 12 últimas, y sobre los seguidores), comentarios por publicación, vistas por reel, publicaciones por mes (6 meses), interacción por formato (reels, vídeos, carruseles, imágenes), las 3 publicaciones con más interacción (con su enlace), la bio y la web del perfil. Debajo, unas frases con lo que dicen las cifras: cuenta parada, publica a rachas, publica menos (o más) que antes, sin reels, qué formato funciona mejor y, si hay al menos 3 cuentas en el lote, cómo está frente a la mediana del lote. No se compara con cifras del sector: Radar no se las inventa. Si el dueño oculta los "me gusta", la interacción no se puede medir y se dice.
 - No se ven guardados, compartidos ni a quién sigue la cuenta. Del texto de cada publicación solo se cuentan los hashtags; el texto no se guarda.
-- **Búsqueda por el nombre** (decidido por el usuario el 2026-12-07): después de los perfiles conocidos, la extensión abre la búsqueda de Instagram con el nombre de la tabla de cada empresa sin Instagram conocido que no tiene web o cuya web bloquea a Radar con un antibots (de su web no sale el enlace a su Instagram; decidido por el usuario el mismo día) (una búsqueda por empresa, al mismo ritmo) y manda al panel el usuario y el nombre de las cuentas que salen. El panel se queda solo con las que encajan con el nombre: tienen que salir todas sus palabras que distinguen (no "inmobiliaria", "agencia", "servicios"…), en el nombre de la cuenta o dentro del usuario. Del resto de cuentas no se guarda nada. La mejor se lee a continuación: si el teléfono de la tabla sale en su bio o en su teléfono de contacto, o si enlaza la web de la empresa, se confirma sola; si no, sus cifras se guardan pero no cuentan (ni en las señales ni en las medianas del lote) hasta que una persona la confirme en "Buscar webs". Al descartarla se borra lo leído de ella. El teléfono del perfil solo se usa para comparar: no se guarda.
+- **Búsqueda por el nombre** (decidido por el usuario el 2026-12-07): después de los perfiles conocidos, la extensión abre la búsqueda de Instagram con el nombre de la tabla de cada empresa sin Instagram conocido que no tiene web o cuya web bloquea a Radar con un antibots (de su web no sale el enlace a su Instagram; decidido por el usuario el mismo día) y, después, las que tienen web legible que no enlaza ningún Instagram (2026-12-08, para no pagar SerpApi; solo si ya se calculó `REDES_ENLAZADAS`) (una búsqueda por empresa, al mismo ritmo) y manda al panel el usuario y el nombre de las cuentas que salen. El panel se queda solo con las que encajan con el nombre: tienen que salir todas sus palabras que distinguen (no "inmobiliaria", "agencia", "servicios"…), en el nombre de la cuenta o dentro del usuario. Del resto de cuentas no se guarda nada. La mejor se lee a continuación: si el teléfono de la tabla sale en su bio o en su teléfono de contacto, o si enlaza la web de la empresa, se confirma sola; si no, sus cifras se guardan pero no cuentan (ni en las señales ni en las medianas del lote) hasta que una persona la confirme en "Buscar webs". Al descartarla se borra lo leído de ella. El teléfono del perfil solo se usa para comparar: no se guarda.
 - Cómo se instala y se usa: página "Extensión" del panel y README.
 
 **Quién entra en la cola.** Las empresas del lote no descartadas y con quien decide (también las del plan B): las que pueden salir en una campaña, incluidas las de C, que pueden subir a B con lo que se anote. Primero las pendientes y las caducadas, por grupo y encaje; al final las revisadas. `radar redes --lote <lote>` la lista en la terminal y el panel la recorre ("Estudio de redes").
@@ -140,8 +160,10 @@ Para Mafix, el estado de las redes de un negocio es la señal que más dice: si 
 
 ## Otras señales de Mafix que quedan como revisión manual
 
-El [plan piloto](../../Plan_Piloto_Murcia.md) pide comprobar a mano:
+El plan piloto (documento aparte, fuera del repositorio) pide comprobar a mano:
 - Anuncios activos con poca calidad visual.
 - Apertura reciente o cambio de local.
+
+Para los anuncios, la ficha de la empresa enlaza la búsqueda de su nombre en la Biblioteca de anuncios de Meta (anuncios activos en España), y hay dos campos: «anuncios activos» y «sus anuncios usan vídeo» (`anuncios_con_video`; docs/06, ampliación 7, primer paso a mano). Con anuncios y sin vídeo, la plantilla de Mafix es `captacion_anuncios_sin_video`.
 
 El panel tiene un campo por empresa para anotar estas revisiones (`revisiones_manuales`: sí/no, nota, fecha y quién), y la ficha del cliente puede usarlas como señal clave (`revision_manual:anuncios_activos`…). El campo `redes_abandonadas` ya no está en el formulario: lo sustituye el estudio de redes. Las revisiones antiguas se conservan, y una ficha aún puede usar `revision_manual:redes_abandonadas`.

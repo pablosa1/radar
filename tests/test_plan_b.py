@@ -85,10 +85,11 @@ def lote(con, tmp_path, monkeypatch):
 
 def test_grupo_alternativo_solo_con_persona_y_generico_verificado(con, lote):
     resultados = {r.empresa.fila["dominio"]: r for r in puntuar(con, lote, cargar_ficha("prueba"), "prueba")}
-    assert {d: (r.grupo, r.alternativa) for d, r in resultados.items()} == {
-        "p.es": ("C", "A"), "q.es": ("C", "B"), "r.es": ("C", None), "s.es": ("A", None), "t.es": ("C", None),
-        "u.es": ("C", None), "v.es": ("C", None)}
-    assert "plan B: A con el genérico, a la atención de quien decide" in resultados["p.es"].motivo
+    assert {d: (r.grupo, r.alternativa, r.contacto) for d, r in resultados.items()} == {
+        "p.es": ("A", "A", "plan_b"), "q.es": ("B", "B", "plan_b"), "r.es": ("A", None, "generico"),
+        "s.es": ("A", None, "listo"), "t.es": ("A", None, "generico"), "u.es": ("A", None, "generico"),
+        "v.es": ("C", None, "plan_b")}
+    assert "contacto: genérico verificado, a la atención de quien decide" in resultados["p.es"].motivo
     assert "Pablo" not in resultados["p.es"].motivo  # el motivo no lleva nombres
     assert resultados["p.es"].alternativa_email.email == "info@p.es"
 
@@ -112,7 +113,8 @@ def test_exportar_el_generico_a_la_atencion_de_quien_decide(con, lote, tmp_path)
     assert filas[0]["cargo"] == "administrador único"
     assert [f["email"] for f in leer_csv(carpeta / "smartlead.csv")] == ["sara@s.es"]
     completo = {f["dominio"]: f for f in leer_csv(carpeta / "completo.csv", ";")}
-    assert (completo["p.es"]["grupo"], completo["p.es"]["alternativa"]) == ("C", "A")
+    assert (completo["p.es"]["grupo"], completo["p.es"]["alternativa"], completo["p.es"]["contacto"]) == (
+        "A", "A", "plan_b")
     assert r.filas_alternativa == 2 and r.filas_smartlead == 1
     registradas = con.execute("SELECT m.email, x.persona_id IS NOT NULL FROM exportaciones x JOIN emails m"
                               " ON m.id = x.email_id ORDER BY m.email").fetchall()

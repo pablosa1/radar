@@ -209,8 +209,9 @@ def test_el_instagram_revisado_manda_sobre_los_enlaces_de_la_web(con, lote):  # 
 def test_cola_solo_con_las_que_pueden_salir_y_en_orden(con, lote):  # noqa: F811
     ficha = cargar_ficha("prueba")
     elementos = cola(con, lote, ficha)
-    # Descartadas fuera; d.es tampoco: solo tiene el genérico y nadie que decida.
-    assert [x.dominio for x in elementos] == ["a.es", "l.es", "b.es", "e.es", "c.es"]
+    # Descartadas fuera; d.es tampoco (solo el genérico y nadie que decida), ni f.es y g.es (ningún email posible).
+    # Por grupo (potencial) y encaje: k.es, con su email por verificar, también.
+    assert [x.dominio for x in elementos] == ["a.es", "e.es", "k.es", "l.es", "b.es", "c.es"]
     assert {x.estado for x in elementos} == {"pendiente"}
     guardar(con, _id(con, "a.es"), leer_formulario({"instagram_perfil": "no"}))
     elementos = cola(con, lote, ficha)
@@ -251,7 +252,7 @@ def test_smartlead_lleva_lo_que_vio_la_persona(con, lote, tmp_path):  # noqa: F8
 def test_comando_redes(con, lote):  # noqa: F811
     resultado = runner.invoke(app, ["redes", "--lote", "l1"])
     assert resultado.exit_code == 0, resultado.output
-    assert "5 empresas pueden salir en una campaña → 5 por revisar" in resultado.output
+    assert "6 empresas pueden salir en una campaña → 6 por revisar" in resultado.output
     assert "Instagram (buscar): https://www.google.com/search?q=site%3Ainstagram.com" in resultado.output
     assert "Radar no visita las redes ni busca en Google" in resultado.output
     assert runner.invoke(app, ["redes", "--lote", "no-existe"]).exit_code != 0
@@ -263,22 +264,22 @@ def test_panel_cola_y_formulario(cliente, con, lote):  # noqa: F811
     assert 'href="/redes"' in cliente.get("/").text
     assert f'href="/lotes/{lote}/redes"' in cliente.get("/redes").text
     html = cliente.get(f"/lotes/{lote}/redes").text
-    assert "5</strong> por revisar" in html and "Empezar por la primera" in html
+    assert "6</strong> por revisar" in html and "Empezar por la primera" in html
     assert 'target="_blank" rel="noopener noreferrer"' in html and "(buscar)" in html
     a = _id(con, "a.es")
     html = cliente.get(f"/lotes/{lote}/redes/{a}").text
-    assert "empresa 1 de 5 por revisar" in html and 'name="instagram_perfil"' in html
+    assert "empresa 1 de 6 por revisar" in html and 'name="instagram_perfil"' in html
     assert cliente.get(f"/lotes/{lote}/redes/999").status_code == 404
 
 
 def test_panel_guardar_pasa_a_la_siguiente(cliente, con, lote):  # noqa: F811
-    a, l = _id(con, "a.es"), _id(con, "l.es")
+    a, l = _id(con, "a.es"), _id(con, "e.es")  # la siguiente en la cola
     r = cliente.post(f"/lotes/{lote}/redes/{a}", data={
         "instagram_perfil": "si", "instagram_url": "@aclinica", "instagram_ultima": "2026-06-12",
         "instagram_publicaciones": "0", "instagram_videos": "0", "instagram_calidad": "pobre"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith(f"/lotes/{lote}/redes/{l}?aviso=")
     html = cliente.get(r.headers["location"]).text
-    assert "Guardado el estudio de Empresa a.es" in html and "Siguiente: Empresa l.es" in html
+    assert "Guardado el estudio de Empresa a.es" in html and "Siguiente: Empresa e.es" in html
     html = cliente.get(f"/lotes/{lote}/redes/{a}").text  # vuelve relleno
     assert 'value="https://www.instagram.com/aclinica/"' in html and 'value="2026-06-12"' in html
     assert "Redes abandonadas" in html

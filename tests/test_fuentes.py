@@ -364,11 +364,11 @@ def test_borme_por_razon_social_sin_cif(con, tmp_path, carpeta_datos):
 @respx.mock
 def test_borme_respeta_el_tope_y_no_mira_las_descartadas(con, tmp_path, carpeta_datos):
     simular_web(respx.mock)
-    bar = PORTADA.replace("Clínica dental Sonrisa", "Bar Pepe, restaurante")  # sin sector objetivo
+    bar = PORTADA.replace("Clínica dental Sonrisa", "Bar Pepe, restaurante")
     simular_web(respx.mock, dominio="bar-pepe.es", portada=bar)
-    lote_id = montar(con, tmp_path, filas=f"web;sector\n{D};\nbar-pepe.es;Restaurante\n")
+    lote_id = montar(con, tmp_path, filas=f"web;sector;empleados\n{D};;\nbar-pepe.es;Restaurante;2\n")
     plan = plan_de(con, lote_id, FICHA, "librebor")
-    assert len(plan.objetivos) == 1 and plan.descartadas == 1  # hostelería: no se paga por ella
+    assert len(plan.objetivos) == 1 and plan.descartadas == 1  # 2 empleados (Mafix: 5-50): no se paga por ella
     ruta = respx.get(f"{LIBREBOR}/company/by-nif/{NIF}/").respond(200, json=EMPRESA)
     r = ejecutar(con, lote_id, plan, librebor(), Cache(carpeta_datos), max_creditos=0, ficha=FICHA)
     assert r.parada == "se alcanzó el límite de 0 créditos" and r.sin_hacer == 1 and not ruta.called
@@ -539,7 +539,7 @@ def test_exportar_dice_de_donde_salio_el_contacto(con, tmp_path, carpeta_datos, 
     with con:
         con.execute("UPDATE emails SET estado_verificacion = 'verificado', verificador = 'reoon',"
                     " verificado_en = '2026-12-06T10:00:00+00:00' WHERE email = 'pedro@clinica-sonrisa.es'")
-    r = exportar(con, lote_id, "l1", FICHA, "mafix")
+    r = exportar(con, lote_id, "l1", dict(FICHA, umbral_b=3), "mafix")  # que la clínica de prueba sea B
     assert r.filas_smartlead == 1
     with open(tmp_path / "exportaciones" / "l1" / "smartlead.csv", encoding="utf-8") as archivo:
         fila = next(csv_mod.DictReader(archivo))

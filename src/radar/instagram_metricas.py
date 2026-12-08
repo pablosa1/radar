@@ -244,16 +244,24 @@ def metricas_de(fila: sqlite3.Row) -> MetricasInstagram | None:
     return analizar(datos, date.fromisoformat(fila["leida_en"][:10])) if isinstance(datos, dict) else None
 
 
-def medianas_lote(con: sqlite3.Connection, lote_id: int) -> MedianasLote:
-    """Medianas de las cuentas del lote leídas por la extensión (la última lectura de cada empresa). Sin las
-    cuentas propuestas por la búsqueda por el nombre que nadie ha confirmado."""
+def metricas_lote(con: sqlite3.Connection, lote_id: int) -> dict[int, MetricasInstagram]:
+    """Métricas de la última lectura de cada empresa del lote (empresa → métricas). Sin las cuentas propuestas por
+    la búsqueda por el nombre que nadie ha confirmado: puede que no sean suyas."""
     filas = con.execute(
         "SELECT il.* FROM instagram_lecturas il JOIN lote_empresas le ON le.empresa_id = il.empresa_id"
         " WHERE le.lote_id = ? AND NOT EXISTS (SELECT 1 FROM instagram_candidatos c WHERE c.empresa_id = il.empresa_id"
         " AND LOWER(c.usuario) = LOWER(il.usuario) AND c.resultado != 'confirmada')"
         " ORDER BY il.leida_en, il.id", (lote_id,)).fetchall()
     ultima = {f["empresa_id"]: f for f in filas}
-    metricas = [m for m in map(metricas_de, ultima.values()) if m is not None]
+    return {empresa_id: m for empresa_id, f in ultima.items() if (m := metricas_de(f)) is not None}
+
+
+def medianas(metricas: list[MetricasInstagram]) -> MedianasLote:
     return MedianasLote(len(metricas), _mediana([m.seguidores for m in metricas]),
                         _mediana([m.publicaciones_90d for m in metricas]),
                         _mediana([m.tasa_interaccion for m in metricas]))
+
+
+def medianas_lote(con: sqlite3.Connection, lote_id: int) -> MedianasLote:
+    """Medianas de las cuentas del lote leídas por la extensión (la última lectura de cada empresa)."""
+    return medianas(list(metricas_lote(con, lote_id).values()))

@@ -65,6 +65,8 @@ def _valido(email: str) -> bool:
         return False
     if len(local) >= 24 and re.fullmatch(r"[0-9a-f]+", local):  # identificadores internos (Sentry, Wix...)
         return False
+    if re.fullmatch(r"x+", local) or local in _datos()["locales_de_ejemplo"]:  # xxxxxx@xxxxxxx.es, ejemplo@gmail.com
+        return False
     return True
 
 
@@ -109,6 +111,11 @@ def mejor_generico(emails: list[str]) -> str | None:
 
 def es_gratuito(email: str) -> bool:
     return dominio_de(email) in _datos()["dominios_gratuitos"]
+
+
+def palabras_sector() -> list[str]:
+    """Palabras del sector que no identifican la marca, de la más larga a la más corta."""
+    return sorted(_datos()["palabras_sector"], key=len, reverse=True)
 
 
 def formatos_por_defecto() -> list[str]:

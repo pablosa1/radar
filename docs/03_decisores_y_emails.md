@@ -57,7 +57,7 @@ En muchas pymes la web no da ningún nombre (bares, comercios, sociedades cuyo a
 El BORME (sección A, actos inscritos) publica cada día laborable, por provincia, los nombramientos, ceses, cambios de socio único, disoluciones y extinciones de las sociedades mercantiles. El BOE lo ofrece en [datos abiertos](https://www.boe.es/datosabiertos/): un sumario diario en JSON (`/datosabiertos/api/borme/sumario/AAAAMMDD`, desde 2009) y cada documento en HTML (`/diario_borme/txt.php?id=BORME-A-…`), así que no hace falta leer el PDF.
 
 1. **`radar indexar-borme --provincias Murcia,Alicante`** (o `--lote X`, con las provincias de sus empresas; `--desde`/`--hasta` para acotar). Recorre los sumarios del más reciente al más antiguo y, de cada documento de esas provincias, guarda **solo sociedades**: hoja registral (`MU-112795`, que no cambia aunque cambie el nombre), razón social actual y anteriores, y qué anuncios traen cargos. Ningún nombre de persona. Se puede cortar con Ctrl+C y seguir otro día: cada día revisado queda anotado (`borme_revisados`). Un día sin boletín (festivo) también; hoy, no, si aún no ha salido. A 1 petición por segundo, una provincia desde 2009 son unas 4.300 días y otras tantas peticiones de documentos: unas 2–3 horas por provincia (la primera vez).
-2. **`radar borme --lote X`**. Para cada empresa sin persona busca su razón social (del aviso legal o, si no, la columna `nombre` del CSV cuando es la de una sociedad) en el índice: la única sociedad con ese nombre, actual o anterior. La razón social es única en toda España, así que vale una de otra provincia indexada (el domicilio social puede no estar donde está el negocio); si hay varias, las no extinguidas, la de la provincia de la empresa y la que la lleva como nombre actual, y si aún hay varias, ninguna. Después **vuelve a leer del BOE solo los anuncios con cargos** de esa sociedad (como mucho los 40 más recientes) y aplica los actos por orden de fecha:
+2. **`radar borme --lote X`**. Antes, pone al día el índice con los días nuevos desde el último revisado, solo de las provincias del lote que ya están indexadas (unos minutos a la semana; `--sin-actualizar` para saltarlo; una provincia nueva sigue siendo `radar indexar-borme`). Para cada empresa sin persona busca su razón social (del aviso legal o, si no, la columna `nombre` del CSV cuando es la de una sociedad) en el índice: la única sociedad con ese nombre, actual o anterior. La razón social es única en toda España, así que vale una de otra provincia indexada (el domicilio social puede no estar donde está el negocio); si hay varias, las no extinguidas, la de la provincia de la empresa y la que la lleva como nombre actual, y si aún hay varias, ninguna. Después **vuelve a leer del BOE solo los anuncios con cargos** de esa sociedad (como mucho los 40 más recientes) y aplica los actos por orden de fecha:
    - nombramientos y reelecciones suman; ceses/dimisiones, revocaciones y cancelaciones de oficio restan ese cargo;
    - declaración de unipersonalidad o cambio de socio único: el nuevo socio único sustituye al anterior; pérdida de la unipersonalidad: deja de haberlo;
    - disolución o extinción: nadie (los liquidadores no dirigen la empresa).
@@ -94,7 +94,7 @@ Límites: los sumarios abiertos empiezan en **2009** (un administrador nombrado 
 
 - Solo empresas con perfil `ok` y ya pasadas por `radar decisores` que no tienen persona. Con `--todas`, también las que tienen persona pero ningún email de persona verificado.
 - Se saltan:
-  - las que la ficha descarta por otra razón (sector, zona, tamaño, competidor…): no merece la pena pagar por ellas;
+  - las que la ficha descarta por otra razón (zona, tamaño, ningún servicio posible…): no merece la pena pagar por ellas;
   - las excluidas;
   - las que tienen la web caducada en la caché (90 días): lo que se pagara no se podría usar. Antes hay que repetir `radar perfil --forzar` y `radar decisores`.
 - Cada consulta se anota en la tabla `consultas`, también las que no encuentran nada, y no se repite sin `--forzar`. Si una consulta se queda sin respuesta a tiempo, se anota 1 crédito por si se cobró, y se reintenta en la siguiente ejecución.
@@ -119,19 +119,29 @@ Límites: los sumarios abiertos empiezan en **2009** (un administrador nombrado 
 ### Candidato
 
 - Si se conoce el formato → **un único candidato** por persona.
-- Si no se conoce → el formato más frecuente en pymes españolas, por orden configurable (por defecto `nombre`, luego `nombre.apellido1`). Se verifica **solo el primero** (opción `--max-candidatos`, por defecto 1, como Sellbird). Así no se gastan créditos probando combinaciones.
+- Si no se conoce → primero el formato que más acierta en nuestras verificaciones (formatos aprendidos, abajo) y, mientras no haya bastantes, el más frecuente en pymes españolas, por orden configurable (por defecto `nombre`, luego `nombre.apellido1`). Se verifica **solo el primero** (opción `--max-candidatos`, por defecto 1, como Sellbird). Así no se gastan créditos probando combinaciones.
 - Si el email de la persona ya aparece publicado tal cual en la web → se usa ese, con confianza alta.
 - Dominio del email: el de la web. Si todos los emails publicados usan otro dominio (por ejemplo `@gmail.com` o un dominio de grupo), se guarda como aviso y **no se inventa** un email en ese otro dominio, salvo que esté publicado.
-- Posibles mejoras del acierto (formatos aprendidos de nuestras verificaciones, proveedor de correo por MX): ver [06_ampliaciones.md](06_ampliaciones.md).
+- **Proveedor de correo** (2026-12-08, `src/radar/correo.py`): antes de deducir se consulta el registro MX del dominio del email (una consulta DNS, sin tocar la web; se guarda 90 días en `correo_dominios`). Si el dominio no existe, no tiene MX o declara que no recibe correo (MX nulo), no se deduce ningún email (queda un aviso) y `radar verificar` no gasta en los emails de ese dominio. Si la consulta falla (sin red), no se salta nada.
+- **Formatos aprendidos** (2026-12-08, `src/radar/formatos.py`): cada email deducido que sale «verificado» cuenta un acierto para su formato. Sin formato propio, se prueba primero el que más acierta entre los dominios con el mismo proveedor de correo (Google, Microsoft, el hosting…) y, si de ese aún no hay 30 aciertos, entre todos; con menos de 30 en total, el orden fijo. Los «arriesgados» no cuentan (el servidor acepta cualquier dirección). Se cuenta sobre la tabla `emails`, sin guardar nada aparte.
 
 ### Email genérico como alternativa
 
-Si no hay persona, o no se puede verificar su email, se guarda el mejor genérico publicado (prioridad: `hola`, `info`, `contacto`…). Siempre va marcado como `generico` y por defecto cae en el grupo C.
+Si no hay persona, o no se puede verificar su email, se guarda el mejor genérico publicado, en este orden:
+
+1. Un genérico conocido (`hola`, `info`, `contacto`, `gestion`, `central`…) de su dominio o de **su marca hermana**: la misma marca sin las palabras del sector (`inmobiliaria@norvia.es` para norviainmobiliaria.com, `ventas@inmoteral.com` para grupoteral.es; lista `palabras_sector` en `emails.yaml`).
+2. Un genérico conocido en un correo gratuito (`info.bar@gmail.com` no; `info@gmail.com` sí cuenta como genérico).
+3. El **buzón con el nombre de la marca**, en su dominio o en un correo gratuito: `casaclaramurcia@gmail.com`, `perez@inmobiliariaperez.net`, `holasolarea@gmail.com`. Primero el que es la marca tal cual.
+4. El buzón de una de sus oficinas en su dominio: `albacete@`, `jumilla@` (un municipio o una provincia).
+
+**Columna Email del CSV** (el de Google Maps la trae: la herramienta que lo hizo los sacó de su web): sus emails cuentan como publicados, con los mismos filtros, y quedan con fuente `csv`. Para asignar uno a una persona tiene que ser del dominio de la empresa (o de su marca hermana) o de un correo gratuito: el de una agencia o una franquicia con el formato de su nombre no es el suyo. Si la web no se puede leer (antibots, caída, robots), de la columna solo se guarda el genérico, elegido con estas mismas reglas, sin tocar nada más de la empresa.
+
+Nunca el de un tercero (la consultora de protección de datos, la agencia que hizo la web), el Gmail de una persona ni los de ejemplo de los formularios (`xxxxxx@xxxxxxx.es`, `ejemplo@gmail.com`). Los emails con nombre de pila de personas que no se han identificado (`ana@`, `javier@`) no se usan. Siempre va marcado como `generico`: no cambia el grupo (que mide el potencial), pero deja el contacto en «solo email genérico» y no sale en `smartlead.csv`.
 
 **Plan B** (`alternativa_generico: true` en la ficha; activado para Mafix): si sabemos quién decide pero ningún email suyo se puede usar (ninguno deducido, o salieron inválidos o desconocidos), se escribe al genérico **a la atención de esa persona**:
 
 - `radar verificar` añade al final, por cada empresa con persona, un genérico, y solo lo comprueba si al llegar su turno ningún email de persona de esa empresa ha salido verificado (o arriesgado) ni queda alguno por comprobar. No se paga otro si la empresa ya tiene un genérico comprobado y utilizable.
-- La empresa sigue en el grupo C, pero `radar puntuar` le pone una **alternativa**: el grupo que tendría con el email de la persona (A o B; si sería C, nada). El motivo lo dice sin nombres.
+- Si la empresa es A o B, `radar puntuar` le pone el contacto «plan B» y una **alternativa** (su grupo). El motivo lo dice sin nombres.
 - `radar exportar` la saca en **`smartlead_generico.csv`**: una fila por empresa con el genérico verificado y el nombre y cargo de quien decide (el probable dueño o el cargo más alto, nunca alguien que pidió la baja). Mismas columnas que `smartlead.csv`, para una **campaña aparte** con un texto pensado para un buzón compartido ("¿Podéis hacérselo llegar a Juan?"). `origen_contacto` añade "email: genérico de la empresa".
 - No se escribe dos veces a la misma persona: quien ya salió por un camino (su email o el genérico) no sale por el otro (`exportaciones.persona_id`), salvo con `--repetir`.
 

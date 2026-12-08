@@ -51,15 +51,18 @@ def test_paso_a_paso_con_lo_que_cambia_en_cada_uno(con, lote):
     empresa = _id(con, D)
     por_paso = {}
     for c in trabajo.cambios:
-        if c["empresa"] != empresa:  # la que no tiene web: su señal de "sin web" y descartada al puntuar
-            assert (c["paso"], c["campo"]) in {("senales", "senales"), ("puntuar", "grupo")}
+        if c["empresa"] != empresa:  # la que no tiene web: su señal de "sin web" (y lo que cambie con ella)
+            assert c["campo"] in {"senales", "grupo", "tipo", "contacto"}
             continue
         por_paso.setdefault(c["paso"], {})[c["campo"]] = c
     assert por_paso["perfil"]["web"]["antes"] == "pendiente" and por_paso["perfil"]["web"]["despues"] == "ok"
     assert por_paso["senales"]["senales"]["antes"] == [] and por_paso["senales"]["senales"]["despues"]
     assert por_paso["decisores"]["persona"]["despues"] and "@bar-ejemplo.es" in por_paso["decisores"]["email"]["despues"]
     assert por_paso["direcciones"]["direccion"]["despues"].startswith("Calle Mayor 1")
-    assert por_paso["puntuar"]["grupo"]["antes"] == "" and por_paso["puntuar"]["grupo"]["despues"]
+    # El grupo, el tipo y el contacto se calculan al momento: están desde el principio y cambian con cada dato.
+    assert trabajo.filas[empresa]["grupo"] in ("A", "B", "C") and trabajo.filas[empresa]["tipo"] == "hostelería"
+    assert por_paso["decisores"]["contacto"]["antes"] == "sin email"
+    assert "puntuar" not in por_paso  # el paso de puntuar ya no cambia nada que la tabla no enseñara
     # Cada paso cuenta lo suyo y deja un resumen.
     perfil = trabajo.pasos[1]
     assert perfil.cambios >= 1 and perfil.empresas == 1 and "peticiones" in perfil.resumen
@@ -78,8 +81,8 @@ def test_sin_contacto_solo_los_pasos_sin_internet(con, lote, monkeypatch):
         trabajo = empezar(lote, con_red=False, ejecutar_en_hilo=False)
     assert [p.id for p in trabajo.pasos] == ["senales", "direcciones", "puntuar", "exportar"]
     assert trabajo.estado == "terminado"
-    con_web = _id(con, D)  # sin perfil, la que tiene web no tiene señales ni dirección: solo grupo
-    assert {c["campo"] for c in trabajo.cambios if c["empresa"] == con_web} == {"grupo"}
+    con_web = _id(con, D)  # sin perfil, la que tiene web no tiene señales ni dirección: no cambia nada
+    assert [c for c in trabajo.cambios if c["empresa"] == con_web] == []
 
 
 def test_un_enriquecimiento_a_la_vez(lote):
@@ -172,8 +175,8 @@ def test_pagina_y_boton_del_panel(panel, lote):
     estado = panel.get(f"/lotes/{lote}/enriquecer/estado").json()
     assert estado["estado"] == "terminado" and [p["id"] for p in estado["pasos"]] == ["senales", "direcciones",
                                                                                      "puntuar", "exportar"]
-    assert estado["n_cambios"] == len(estado["cambios"]) >= 2  # al menos el grupo de las dos empresas
-    assert {c["empresa"] for c in estado["cambios"] if c["campo"] == "grupo"} == {1, 2}
+    assert estado["n_cambios"] == len(estado["cambios"]) >= 1  # al menos la señal "sin web" de la que no tiene
+    assert 'class="grupo grupo-C"' in panel.get(f"/lotes/{lote}/enriquecer").text  # el grupo, desde el principio
     siguiente = panel.get(f"/lotes/{lote}/enriquecer/estado?cambios={estado['n_cambios']}").json()
     assert siguiente["cambios"] == []
     # Parar sin nada en marcha avisa.

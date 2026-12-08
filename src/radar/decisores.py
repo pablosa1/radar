@@ -30,15 +30,20 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import yaml
 from bs4 import BeautifulSoup
 
-from radar import emails as em
+from radar import correo, emails as em
 from radar.config import cargar_ficha
+from radar.csv_entrada import clave_columna
 from radar.db import ahora
 from radar.descarga.cache import Cache
 from radar.descarga.cliente import Aplazado, ClienteDescarga, ErrorDescarga, es_desafio_antibots
 from radar.descarga.robots import Robots, interpretar
 from radar.exclusion import email_excluido, empresas_excluidas
+from radar.formatos import orden_de_formatos
+from radar.geo import buscar_municipio
 from radar.nombres import Nombre, analizar_nombre, es_razon_social, misma_persona, sin_tildes
+from radar.navegador import CABECERA as CABECERA_NAVEGADOR
 from radar.perfil import EMPRESAS_EN_PARALELO, PaginaDescargada
+from radar.zonas import nombre_provincia
 from radar.senales.contexto import MARCA_INTERNAS, Contexto, PaginaGuardada, cargar_contexto, compactar, contiene_palabra, enlace_dice
 
 MAX_PAGINAS_INTERNAS = 6
@@ -395,9 +400,10 @@ def _juntar(actual: Persona, otra: Persona) -> None:
 
 
 def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS, externos: list[Persona] | tuple = (),
-            formato_externo: str | None = None) -> ResultadoDecisores:
+            formato_externo: str | None = None, emails_csv: list[str] | tuple = ()) -> ResultadoDecisores:
     """Personas, razón social y formulario a partir de la portada y las páginas internas, más las
-    personas de otras fuentes (`externos`) y el formato de email que dio Hunter (`formato_externo`)."""
+    personas de otras fuentes (`externos`), el formato de email que dio Hunter (`formato_externo`) y los
+    emails de la columna Email del CSV (`emails_csv`)."""
     resultado = ResultadoDecisores()
     cargos = cargos_conocidos(ctx.ficha)
     candidatas: list[Persona] = []
@@ -422,6 +428,10 @@ def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS, externos: list[P
     resultado.principales = list(resultado.publicados)
     for pagina in ctx.internas_de("aviso_legal", "privacidad"):
         resultado.publicados += [e for e in em.extraer_emails(pagina.texto) if e not in resultado.publicados]
+    for email in emails_csv:  # como los del aviso legal: cuentan como publicados, no como principales
+        if email not in resultado.publicados:
+            resultado.publicados.append(email)
+            resultado.fuente_email[email] = "csv"
     candidatas += [replace(p) for p in externos]  # copias: el contexto de la empresa se puede reutilizar
     for p in externos:  # los emails de Hunter cuentan como publicados (no como principales)
         if p.email and p.email not in resultado.publicados:
@@ -457,10 +467,68 @@ def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS, externos: list[P
 # --- 3. Emails ----------------------------------------------------------------------------------
 
 def _misma_marca(dominio_email: str, dominio: str) -> bool:
-    """El dominio de la empresa, un subdominio o la misma marca con otra terminación (bar.es / bar.com)."""
+    """El dominio de la empresa, un subdominio, la misma marca con otra terminación (bar.es / bar.com)
+    o con palabras del sector (norvia.es / norviainmobiliaria.com, inmoteral.com / grupoteral.es)."""
     if dominio_email == dominio or dominio_email.endswith("." + dominio):
         return True
-    return _marca(dominio_email) == _marca(dominio)
+    if _marca(dominio_email) == _marca(dominio):
+        return True
+    # Núcleos de 4 letras o más: con 3 ("sol" de solinmobiliarias) se confundiría con inmosol.com.
+    a, b = _nucleos(_marca(dominio_email), minimo=4), _nucleos(_marca(dominio), minimo=4)
+    return bool(a & b) or any(_contiene(x, y) for x in a for y in b)
+
+
+def _nucleos(marca: str, minimo: int = 3) -> set[str]:
+    """La marca sin guiones, con y sin los números del final, y su núcleo sin palabras del sector:
+    "inmobiliaria-casamayor" → {inmobiliariacasamayor, casamayor}. Nunca una palabra del sector sola
+    (inmobiliaria10.es no hace suyos los emails de inmobiliaria.es)."""
+    entera = re.sub(r"[^a-z0-9]", "", sin_tildes(marca).lower())
+    sin_numeros = re.sub(r"\d+$", "", entera)
+    sector = set(em.palabras_sector())
+    nucleo, cambiado = sin_numeros, True
+    while cambiado and nucleo not in sector:  # "inmobiliaria" no se recorta a "biliaria"
+        cambiado = False
+        for palabra in em.palabras_sector():
+            if len(nucleo) > len(palabra) and nucleo.startswith(palabra):
+                nucleo, cambiado = nucleo[len(palabra):], True
+            elif len(nucleo) > len(palabra) and nucleo.endswith(palabra):
+                nucleo, cambiado = nucleo[:-len(palabra)], True
+    return {n for n in (entera, sin_numeros, nucleo) if len(n) >= minimo and n not in sector}
+
+
+def _contiene(a: str, b: str) -> bool:
+    """Una marca dentro de la otra, si la corta tiene 5 letras o más y es al menos la mitad de la larga
+    ("jaimecoves" y "jaimecovespedrajas" sí; "costa" y "costablancaabogados" no)."""
+    corta, larga = sorted((a, b), key=len)
+    return len(corta) >= 5 and 2 * len(corta) >= len(larga) and corta in larga
+
+
+def _buzon_de_marca(email: str, dominio: str) -> int:
+    """2 si la parte local es la marca (casaclaramurcia@gmail.com para casaclaramurcia.es,
+    perez@inmobiliariaperez.net); 1 si la lleva dentro o va dentro de ella (holasolarea@gmail.com para
+    solarea.com, inmolar@remax.es para remaxinmolar.es); 0 si no."""
+    local = re.sub(r"\d+$", "", re.sub(r"[^a-z0-9]", "", em.local_de(email)))
+    nucleos = _nucleos(_marca(dominio))
+    if local in nucleos or _nucleos(local) & nucleos:  # zz9inmobiliaria@gmail.com para zz9grupo.es
+        return 2
+    return int(any((len(n) >= 4 and n in local) or _contiene(local, n) for n in nucleos))
+
+
+def _buzon_de_oficina(email: str) -> bool:
+    """La parte local es un municipio o una provincia: albacete@, jumilla@ (la oficina de allí)."""
+    local = em.local_de(email)
+    return len(local) >= 4 and (buscar_municipio(local) is not None or nombre_provincia(local) is not None)
+
+
+def _buzon_de_la_empresa(validos: list[str], propios: list[str], dominio: str) -> str | None:
+    """Sin genérico conocido: el buzón con el nombre de la marca, en su dominio o en un correo gratuito
+    (primero el que es la marca tal cual); si no, el de una de sus oficinas en su dominio."""
+    candidatos = [e for e in validos if e in propios or em.es_gratuito(e)]
+    for nivel in (2, 1):
+        for email in candidatos:
+            if _buzon_de_marca(email, dominio) == nivel:
+                return email
+    return next((e for e in validos if e in propios and _buzon_de_oficina(e)), None)
 
 
 _SUFIJOS_DOBLES = {"com.es", "org.es", "nom.es", "gob.es", "edu.es", "co.uk", "org.uk", "com.mx", "com.ar", "com.co"}
@@ -473,9 +541,25 @@ def _marca(dominio: str) -> str:
     return partes[-sufijo - 1] if len(partes) > sufijo else dominio
 
 
+def elegir_generico(publicados: list[str], propios: list[str], dominio: str,
+                    excluido: Callable[[str], bool] = lambda _e: False) -> str | None:
+    """El genérico, del dominio de la empresa; si no tiene, de un correo gratuito; si no, el buzón con el
+    nombre de la marca (perez@inmobiliariaperez.net, casaclaramurcia@gmail.com). Nunca de
+    terceros (plantillas de WordPress con info@<tema>.com, la agencia que hizo la web...)."""
+    validos = [e for e in publicados if not excluido(e)]
+    return (em.mejor_generico([e for e in validos if e in propios])
+            or em.mejor_generico([e for e in validos if em.es_gratuito(e)])
+            or _buzon_de_la_empresa(validos, propios, dominio))
+
+
 def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidatos: int = 1,
-                   excluido: Callable[[str], bool] = lambda _e: False) -> None:
-    """Rellena resultado.formato y resultado.emails (publicados, deducidos y el mejor genérico)."""
+                   excluido: Callable[[str], bool] = lambda _e: False,
+                   recibe_correo: Callable[[str], bool] = lambda _d: True,
+                   orden_formatos: Callable[[str], list[str]] | None = None) -> None:
+    """Rellena resultado.formato y resultado.emails (publicados, deducidos y el mejor genérico).
+
+    `recibe_correo(dominio)` es False si se sabe que el dominio no recibe correo (sin MX): entonces no se deduce.
+    `orden_formatos(dominio)` da los formatos que se prueban sin formato propio (los aprendidos: formatos.py)."""
     publicados = resultado.publicados
     propios = [e for e in publicados if _misma_marca(em.dominio_de(e), dominio)]
     # Se deduce con el dominio que la empresa usa en sus emails (web .com y correo .es, por ejemplo).
@@ -489,11 +573,14 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
         for email in publicados:
             if em.es_generico(email):
                 continue
+            # Un email del CSV de otro dominio (la agencia, la franquicia) no es el de la persona.
+            if resultado.fuente_email.get(email) == "csv" and email not in propios and not em.es_gratuito(email):
+                continue
             formato = em.aprender_formato(email, p.nombre)
             if formato:
                 publicado_de.setdefault(p.nombre.clave, email)
                 if email in propios:
-                    (vistos_hunter if email in resultado.fuente_email else vistos)[formato] += 1
+                    (vistos_hunter if resultado.fuente_email.get(email) == "hunter" else vistos)[formato] += 1
     if vistos:  # lo visto en los emails de la propia web manda sobre lo que diga Hunter
         resultado.formato, resultado.formato_evidencias = vistos.most_common(1)[0]
         resultado.formato_fuente = "web"
@@ -508,7 +595,13 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
     if principales and not any(e in propios for e in principales):
         deducir = False
         resultado.avisos.append("los emails publicados son de otro dominio: no se deduce ninguno")
+    # Solo se pregunta por el correo del dominio si hay alguien a quien deducirle el email.
+    a_deducir = any(p.nombre.clave not in publicado_de for p in resultado.personas)
+    if deducir and a_deducir and not recibe_correo(dominio_correo):
+        deducir = False
+        resultado.avisos.append(f"{dominio_correo} no recibe correo (sin MX): no se deduce ningún email")
 
+    orden: list[str] | None = None  # se calcula una vez, solo si hace falta
     for p in resultado.personas:
         clave = p.nombre.clave
         if clave in publicado_de:
@@ -524,7 +617,9 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
         if resultado.formato:
             intentos = [resultado.formato]
         else:
-            intentos = [(f, "punto") for f in em.formatos_por_defecto()][:max_candidatos]
+            if orden is None:
+                orden = orden_formatos(dominio_correo) if orden_formatos else em.formatos_por_defecto()
+            intentos = [(f, "punto") for f in orden][:max_candidatos]
         for formato, compuesto in intentos:
             local = em.local_para(formato, p.nombre, compuesto)
             if not local:
@@ -540,14 +635,11 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
         resultado.emails = [e for e in resultado.emails if e["persona"] not in bajas]
         resultado.avisos.append(f"{len(bajas)} persona(s) en la lista de exclusión: no se guardan")
 
-    # El genérico, del dominio de la empresa; si no tiene, de un correo gratuito. Nunca de terceros
-    # (plantillas de WordPress con info@<tema>.com, la agencia que hizo la web...).
-    validos = [e for e in publicados if not excluido(e)]
-    generico = (em.mejor_generico([e for e in validos if e in propios])
-                or em.mejor_generico([e for e in validos if em.es_gratuito(e)]))
+    generico = elegir_generico([e for e in publicados if e not in set(publicado_de.values())], propios, dominio,
+                               excluido)
     if generico:
-        resultado.emails.append({"email": generico, "persona": None, "tipo": "generico",
-                                 "origen": "publicado", "patron": None, "fuente": "web"})
+        resultado.emails.append({"email": generico, "persona": None, "tipo": "generico", "origen": "publicado",
+                                 "patron": None, "fuente": resultado.fuente_email.get(generico, "web")})
 
 
 # --- 4. Guardar y ejecutar ------------------------------------------------------------------------
@@ -618,7 +710,23 @@ class ResumenDecisores:
     errores: int = 0
     ficha: bool = True
     de_otras_fuentes: int = 0  # personas elegidas que vienen del CSV, el BORME o Hunter
+    genericos_csv: int = 0  # genéricos del CSV guardados en empresas cuya web no se puede analizar
     max_candidatos: int = 1
+
+
+COLUMNAS_EMAIL = ("email", "emails", "e-mail", "e_mail", "correo", "correo_electronico", "mail")
+
+
+def emails_del_csv(con: sqlite3.Connection, empresa_id: int) -> list[str]:
+    """Emails de la columna Email del CSV de entrada (el de Google Maps la trae: los sacó de su web),
+    con los mismos filtros que los de la web. Varios en una celda: "info@bar.es | bar@gmail.com"."""
+    fila = con.execute("SELECT extra_json FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
+    extra = json.loads(fila["extra_json"] or "{}") if fila else {}
+    salida: list[str] = []
+    for columna, valor in extra.items():
+        if clave_columna(columna) in COLUMNAS_EMAIL and isinstance(valor, str):
+            salida += [e for e in em.extraer_emails(valor) if e not in salida]
+    return salida
 
 
 def candidatos_de(con: sqlite3.Connection, empresa_id: int) -> tuple[list[Persona], str | None]:
@@ -649,11 +757,13 @@ def empresas_para_decisores(con: sqlite3.Connection, lote_id: int, limite: int |
 
 
 def _necesita_descarga(con: sqlite3.Connection, empresa_id: int, forzar: bool) -> bool:
-    """Sí con --forzar, si no hay tanda de páginas internas desde el último perfil o si la última se cortó."""
+    """Sí con --forzar, si no hay tanda de páginas internas desde el último perfil (o desde que se pintó la
+    portada con el navegador: sus enlaces pueden ser otros) o si la última se cortó."""
     if forzar:
         return True
-    perfil = con.execute("SELECT MAX(id) AS id FROM paginas WHERE empresa_id = ? AND tipo = 'robots'",
-                         (empresa_id,)).fetchone()["id"]
+    perfil = con.execute("SELECT MAX(id) AS id FROM paginas WHERE empresa_id = ? AND (tipo = 'robots'"
+                         " OR (tipo = 'portada' AND cabeceras_json LIKE ?))",
+                         (empresa_id, f'%"{CABECERA_NAVEGADOR}"%')).fetchone()["id"]
     marca = con.execute(
         "SELECT estado_http FROM paginas WHERE empresa_id = ? AND tipo = ? AND id > ? ORDER BY id DESC LIMIT 1",
         (empresa_id, MARCA_INTERNAS, perfil or 0)).fetchone()
@@ -680,6 +790,8 @@ def ejecutar_decisores(con: sqlite3.Connection, lote_id: int, cliente: ClienteDe
 
     # 2-4. Extracción, emails y señales de contacto (sin peticiones).
     _procesar(con, empresas, cache_paginas, ficha, cliente_lote, resumen, forzar=forzar, hoy=hoy, avisar=avisar)
+    if limite is None:  # con --limite solo se tocan las empresas que se han procesado
+        resumen.genericos_csv = genericos_sin_web(con, lote_id, avisar=avisar)
 
     with con:
         con.execute(
@@ -688,6 +800,37 @@ def ejecutar_decisores(con: sqlite3.Connection, lote_id: int, cliente: ClienteDe
             (lote_id, inicio, ahora(), resumen.procesadas, resumen.errores,
              json.dumps(asdict(resumen), ensure_ascii=False)))
     return resumen
+
+
+def genericos_sin_web(con: sqlite3.Connection, lote_id: int,
+                      avisar: Callable[[str, str], None] = lambda *_: None) -> int:
+    """Empresas con web que Radar no puede leer (antibots, caída, robots...) pero con emails en la columna
+    Email del CSV: se guarda su genérico, elegido con las mismas reglas, sin tocar personas ni otros emails.
+    Devuelve cuántos genéricos nuevos."""
+    excluidas = set(empresas_excluidas(con, lote_id))
+    nuevos = 0
+    filas = con.execute(
+        "SELECT e.id, e.dominio FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id WHERE le.lote_id = ?"
+        " AND e.dominio IS NOT NULL AND COALESCE(e.estado_perfil, '') != 'ok' ORDER BY e.id", (lote_id,)).fetchall()
+    for f in filas:
+        if f["id"] in excluidas:
+            continue
+        publicados = emails_del_csv(con, f["id"])
+        if not publicados:
+            continue
+        propios = [e for e in publicados if _misma_marca(em.dominio_de(e), f["dominio"])]
+        generico = elegir_generico(publicados, propios, f["dominio"], lambda e: email_excluido(con, e))
+        if generico is None or con.execute("SELECT 1 FROM emails WHERE empresa_id = ? AND tipo = 'generico'",
+                                           (f["id"],)).fetchone():
+            continue
+        if con.execute("SELECT 1 FROM emails WHERE email = ?", (generico,)).fetchone():
+            avisar(f["dominio"], f"{generico} ya es de otra empresa")
+            continue
+        with con:
+            con.execute("INSERT INTO emails (empresa_id, persona_id, email, tipo, origen, patron, fuente)"
+                        " VALUES (?, NULL, ?, 'generico', 'publicado', NULL, 'csv')", (f["id"], generico))
+        nuevos += 1
+    return nuevos
 
 
 def reprocesar(con: sqlite3.Connection, lote_id: int, empresas: list[int], cache_paginas: Cache, *,
@@ -719,9 +862,12 @@ def _procesar(con: sqlite3.Connection, empresas: list[int], cache_paginas: Cache
             if ctx.falta_web():
                 continue
             externos, formato_externo = candidatos_de(con, empresa_id)
-            resultado = extraer(ctx, max_personas=max_personas, externos=externos, formato_externo=formato_externo)
+            resultado = extraer(ctx, max_personas=max_personas, externos=externos, formato_externo=formato_externo,
+                                emails_csv=emails_del_csv(con, empresa_id))
             deducir_emails(resultado, ctx.dominio, max_candidatos=resumen.max_candidatos,
-                           excluido=lambda e: email_excluido(con, e))
+                           excluido=lambda e: email_excluido(con, e),
+                           recibe_correo=lambda d: correo.recibe_correo(con, d),
+                           orden_formatos=lambda d: orden_de_formatos(con, correo.proveedor_de(con, d))[0])
         except Exception as error:  # una web rara no debe parar el lote
             resumen.errores += 1
             avisar(ctx.dominio or "?", f"error interno: {type(error).__name__}: {error}")

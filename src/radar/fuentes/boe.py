@@ -276,6 +276,16 @@ def cobertura(con: sqlite3.Connection, provincia: str) -> tuple[str, str, int] |
     return (f[0], f[1], f[2]) if f and f[2] else None
 
 
+def plan_al_dia(con: sqlite3.Connection, provincias: list[str], hoy: date) -> "PlanIndice | None":
+    """Los días que faltan desde el último revisado, solo de las provincias ya indexadas (no empieza un índice
+    nuevo, que son horas: eso es `radar indexar-borme`). None si ninguna está indexada (docs/06, ampliación 4)."""
+    ultimos = {p: c[1] for p in provincias if (c := cobertura(con, p))}
+    if not ultimos:
+        return None
+    desde = date.fromisoformat(min(ultimos.values())) + timedelta(days=1)
+    return planear_indice(con, sorted(ultimos), desde, hoy)
+
+
 @dataclass
 class PlanIndice:
     provincias: list[str]

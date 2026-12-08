@@ -1,7 +1,14 @@
-"""Señales de descarte y de sector (docs/02_senales.md). Dependen de la ficha del cliente."""
+"""Señales de tipo de negocio y de sector (docs/02_senales.md). Dependen de la ficha del cliente.
+
+El tipo de negocio sale del nombre, la columna de sector del CSV y la portada (src/radar/tipo_negocio.py); el
+sector objetivo o descartado es ese tipo, si la ficha lo tiene en `sectores_objetivo` o `sectores_descartados`.
+La detección de competencia (ES_COMPETIDOR) se quitó el 2026-12-08 a petición del usuario: daba falsos positivos
+(inmobiliarias con un encabezado de "social media") y ninguna empresa se descarta ya por ser de otro tipo.
+"""
 
 from radar.senales.catalogo import Observacion, desconocido, senal
-from radar.senales.contexto import Contexto, compactar, contiene_palabra
+from radar.senales.contexto import Contexto, compactar
+from radar.tipo_negocio import TipoNegocio, detectar
 
 
 def _zonas(ctx: Contexto) -> list[tuple[str, str]]:
@@ -17,51 +24,49 @@ def _zonas(ctx: Contexto) -> list[tuple[str, str]]:
     return [(zona, compactar(texto)) for zona, texto in zonas]
 
 
-def _buscar(ctx: Contexto, palabras: list[str]) -> tuple[str, str, str] | None:
-    """(palabra, zona, texto) de la primera palabra que aparece, o None."""
-    for zona, texto in _zonas(ctx):
-        palabra = next((p for p in palabras if contiene_palabra(texto, p)), None)
-        if palabra:
-            return palabra, zona, texto
-    return None
+def tipo_de_contexto(ctx: Contexto) -> TipoNegocio | None:
+    """El tipo de negocio por el nombre, el sector del CSV y (si se pudo abrir) la portada."""
+    if "tipo" not in ctx.memo:
+        zonas = [("nombre", ctx.nombre), ("sector del CSV", ctx.sector), ("dominio", ctx.dominio)]
+        if ctx.falta_web() is None:
+            zonas += _zonas(ctx)
+        ctx.memo["tipo"] = detectar(zonas, ctx.ficha)
+    return ctx.memo["tipo"]
 
 
-@senal("ES_COMPETIDOR", "Es competencia del cliente",
-       "Palabras de la ficha del cliente en el título, la descripción o los encabezados de la portada.")
-def es_competidor(ctx: Contexto) -> Observacion:
-    if motivo := ctx.falta_web():
-        return desconocido(motivo)
-    palabras = (ctx.ficha or {}).get("palabras_competidor")
-    if not palabras:
-        return desconocido(f"la ficha del cliente {ctx.cliente or '?'} no tiene palabras_competidor")
-    if encontrada := _buscar(ctx, palabras):
-        palabra, zona, texto = encontrada
-        return Observacion(True, f"ficha {ctx.cliente}: «{palabra}» en {zona}: «{texto}»", ctx.portada.url, "alta")
-    return Observacion(False, f"ficha {ctx.cliente}: ninguna palabra de competidor", ctx.portada.url, "alta")
+def _url(ctx: Contexto) -> str | None:
+    return ctx.portada.url if ctx.falta_web() is None else None
+
+
+@senal("TIPO_NEGOCIO", "Tipo de negocio",
+       "Por el nombre, la columna de sector del CSV, el dominio y el título, la descripción y los encabezados de la portada"
+       " (src/radar/datos/tipos_negocio.yaml y los sectores de la ficha). Gana el tipo con más puntos.")
+def tipo_negocio(ctx: Contexto) -> Observacion:
+    tipo = tipo_de_contexto(ctx)
+    if tipo is None:
+        dice = "ni el nombre ni el sector del CSV" + (" ni la portada" if ctx.falta_web() is None else "")
+        return Observacion(False, f"{dice} dicen un tipo de negocio conocido", _url(ctx), "media")
+    return Observacion(tipo.tipo, f"{tipo.evidencia} ({tipo.puntos} puntos)", _url(ctx), "media")
 
 
 def _sector(ctx: Contexto, campo: str) -> Observacion:
-    if motivo := ctx.falta_web():
-        return desconocido(motivo)
     sectores = (ctx.ficha or {}).get(campo)
     if not sectores:
         return desconocido(f"la ficha del cliente {ctx.cliente or '?'} no tiene {campo}")
-    for zona, texto in _zonas(ctx):  # el título manda sobre la descripción, y esta sobre los encabezados
-        for nombre, palabras in sectores.items():
-            if palabra := next((p for p in palabras if contiene_palabra(texto, p)), None):
-                return Observacion(nombre, f"ficha {ctx.cliente}: «{palabra}» en {zona}: «{texto}»",
-                                   ctx.portada.url, "media")
-    return Observacion(False, f"ficha {ctx.cliente}: ninguna palabra de {campo.replace('_', ' ')}",
-                       ctx.portada.url, "media")
+    tipo = tipo_de_contexto(ctx)
+    if tipo is not None and tipo.tipo in sectores:
+        return Observacion(tipo.tipo, f"ficha {ctx.cliente}: {tipo.evidencia}", _url(ctx), "media")
+    return Observacion(False, f"ficha {ctx.cliente}: es {tipo.tipo if tipo else 'de un tipo sin reconocer'}",
+                       _url(ctx), "media")
 
 
 @senal("SECTOR_OBJETIVO", "Sector objetivo del cliente",
-       "Un sector de `sectores_objetivo` de la ficha en el título, la descripción o los encabezados de la portada.")
+       "Su tipo de negocio es un sector de `sectores_objetivo` de la ficha.")
 def sector_objetivo(ctx: Contexto) -> Observacion:
     return _sector(ctx, "sectores_objetivo")
 
 
 @senal("SECTOR_DESCARTADO", "Sector que el cliente no quiere",
-       "Un sector de `sectores_descartados` de la ficha en el título, la descripción o los encabezados de la portada.")
+       "Su tipo de negocio es un sector de `sectores_descartados` de la ficha (no descarta: se informa).")
 def sector_descartado(ctx: Contexto) -> Observacion:
     return _sector(ctx, "sectores_descartados")

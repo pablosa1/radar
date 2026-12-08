@@ -1,13 +1,28 @@
 """Fase 6: puntuar (docs/01_especificacion.md, apartado 8), según la ficha del cliente.
 
-Reglas, en este orden:
-1. Descartada: excluida; sin web; fuera de `municipios`; empleados fuera del rango de la ficha; un
-   sector descartado que no sea también objetivo; una señal de `descartar_si`; ningún servicio de
-   la ficha posible (por zona o por sector); o sin email utilizable.
-2. A: email de persona verificado (o arriesgado, si la ficha acepta arriesgados) + una señal clave
-   + todas las de `requisitos_a`.
-3. B: email de persona verificado, con encaje >= `umbral_b` (sin señal clave o sin los requisitos de A).
-4. C: email arriesgado (el dominio acepta todo), solo email genérico o encaje bajo.
+El grupo mide el POTENCIAL de la empresa para el cliente; si ya se le puede escribir es otra cosa, el CONTACTO, que
+se enseña aparte y decide qué se exporta (cambio del 2026-12-08: antes A y B exigían un email de persona verificado y
+el lote entero acababa en C hasta verificar).
+
+Grupo, en este orden:
+1. Descartada, solo por lo que el cliente no puede atender: excluida; fuera de `municipios`; empleados fuera del
+   rango de la ficha; una señal de `descartar_si`; o ningún servicio de la ficha posible (por zona o por sector).
+   No descarta: no tener web, una web caída, no tener email ni ser de un tipo de negocio que no es objetivo (se
+   aplica la misma lógica a todos los tipos; decidido por el usuario el 2026-12-08).
+2. A: una señal clave + todas las de `requisitos_a`.
+3. B: encaje >= `umbral_b` (sin señal clave o sin los requisitos de A).
+4. C: el resto (encaje bajo).
+
+Contacto (`contacto_de`): listo (email de persona verificado, o arriesgado si la ficha los acepta), plan_b (genérico
+verificado a la atención de quien decide), por_verificar, arriesgado, generico o sin_email. Solo se exportan las
+empresas de `exportar_grupos` con el contacto listo (smartlead.csv) o en plan B (smartlead_generico.csv).
+
+Tipo de negocio (src/radar/tipo_negocio.py): el de la señal TIPO_NEGOCIO (nombre, sector del CSV y portada) o, si
+aún no se ha calculado, el del nombre y el sector del CSV. Es sector objetivo si la ficha lo tiene en
+`sectores_objetivo` (SECTOR_OBJETIVO se pone así al puntuar, para el encaje, los filtros y la exportación).
+
+Señales de Instagram (src/radar/senales/instagram.py): se calculan al cargar las empresas con la última lectura de
+la extensión y las medianas del lote; cuentan para el encaje como las demás (con su peso en la ficha).
 
 Servicio: de los posibles (la provincia está en su zona, o no se sabe; y el sector vale), el que
 tiene más de sus `senales` presentes. Se exporta con su oferta de entrada.
@@ -21,13 +36,13 @@ Una señal de confianza baja (p. ej. "sin Instagram" en una web pintada con Java
 ni como clave ni para el encaje; el motivo lo dice.
 Estudio de redes (src/radar/estudio_redes.py): si una persona revisó su Instagram, SIN_INSTAGRAM sale de
 lo que vio y no de los enlaces de la web (una web puede no enlazar un Instagram que sí existe).
-Una web caída, no encontrada o aparcada solo descarta si no hay email utilizable: un contacto ya
-verificado sigue valiendo aunque la web falle hoy.
 Un email excluido nunca cuenta como utilizable, aunque esté verificado.
 
-Plan B (`alternativa_generico` en la ficha): una empresa sin email de persona utilizable, pero con
-persona y con un genérico verificado, sigue en C; su `alternativa` es el grupo que tendría con un email
-de persona (A o B), y con él sale en smartlead_generico.csv, a la atención de esa persona.
+Plan B (`alternativa_generico` en la ficha): una empresa A o B sin email de persona utilizable, pero con persona y
+con un genérico verificado, tiene `alternativa` = su grupo y sale en smartlead_generico.csv, a la atención de esa
+persona.
+
+La puntuación guardada (tabla puntuaciones) la mantiene al día src/radar/motor.py.
 """
 
 import json
@@ -35,19 +50,22 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 
-from radar.db import ahora
 from radar.direcciones import direcciones_de
 from radar.estudio_redes import cargar_revisiones, sin_instagram_revisado
 from radar.exclusion import email_excluido, empresas_excluidas
 from radar.ficha import PREFIJO_REVISION
 from radar.nombres import sin_tildes
-from radar.senales.contexto import contiene_palabra
+from radar.tipo_negocio import detectar, zonas_de_fila
 from radar.zonas import provincia_de
 
 PUNTOS_CLAVE = 10
 VALORES_SI = {"si", "sí", "true", "1", "x", "yes"}
 _WEB_CAIDA = {"caida": "web caída", "no_encontrada": "web no encontrada", "aparcada": "dominio aparcado",
-              "sin_web": "sin web"}
+              "sin_web": "sin web", "bloqueada_antibots": "web con antibots", "bloqueada_robots": "web cerrada a Radar",
+              "redirige_fuera": "web que redirige fuera"}
+CONTACTOS = {"listo": "listo para escribir", "plan_b": "plan B (genérico a la atención de quien decide)",
+             "por_verificar": "email sin verificar", "arriesgado": "email de persona arriesgado",
+             "generico": "solo email genérico", "sin_email": "sin email"}
 
 
 @dataclass
@@ -101,6 +119,11 @@ class Puntuacion:
     alternativa: str | None = None  # plan B: grupo escribiendo al genérico a la atención de quien decide
     alternativa_persona: dict | None = None
     alternativa_email: EmailEmpresa | None = None
+    contacto: str = "sin_email"  # clave de CONTACTOS
+    contacto_detalle: str = ""
+    tipo: str | None = None  # tipo de negocio
+    tipo_evidencia: str | None = None
+    plantilla: str = ""  # id de la plantilla de Smartlead (`plantillas` de la ficha); vacío si ninguna encaja
 
 
 def presente(valor) -> bool:
@@ -135,6 +158,8 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
     marcas = ",".join("?" * len(empresas))
     ids = list(empresas)
     for f in con.execute(f"SELECT * FROM senales_actuales WHERE empresa_id IN ({marcas})", ids):
+        if f["senal"] not in nombres:  # una señal que se quitó del catálogo (ES_COMPETIDOR): su historia queda
+            continue
         valor = json.loads(f["valor_json"]) if f["valor_json"] is not None else None
         empresas[f["empresa_id"]].senales[f["senal"]] = Senal(
             f["senal"], nombres.get(f["senal"], f["senal"]), valor, f["evidencia"], f["url_origen"], f["confianza"])
@@ -156,7 +181,29 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
             obs = sin_instagram_revisado(redes["instagram"])
             e.senales["SIN_INSTAGRAM"] = Senal("SIN_INSTAGRAM", nombres.get("SIN_INSTAGRAM", "SIN_INSTAGRAM"),
                                                obs.valor, obs.evidencia, obs.url_origen, obs.confianza)
+    _senales_instagram(con, lote_id, empresas)
     return list(empresas.values())
+
+
+def _senales_instagram(con: sqlite3.Connection, lote_id: int, empresas: dict[int, Empresa]) -> None:
+    """Las señales de las métricas de Instagram (no se guardan: dependen de las medianas del lote de ahora)."""
+    from radar.instagram_metricas import medianas, metricas_lote
+    from radar.senales.catalogo import catalogo
+    from radar.senales.instagram import FASE, DatosInstagram
+
+    metricas = metricas_lote(con, lote_id)
+    if not metricas:
+        return
+    lote = medianas(list(metricas.values()))
+    definiciones = [d for d in catalogo().values() if d.fase == FASE]
+    for empresa_id, m in metricas.items():
+        if empresa_id not in empresas:
+            continue
+        datos = DatosInstagram(m, lote)
+        for d in definiciones:
+            obs = d.funcion(datos)
+            empresas[empresa_id].senales[d.id] = Senal(d.id, d.nombre, obs.valor, obs.evidencia, obs.url_origen,
+                                                       obs.confianza)
 
 
 def _con_columnas_antiguas(fila: dict) -> dict:
@@ -232,37 +279,38 @@ def plan_b(empresa: Empresa, ficha: dict) -> tuple[dict, EmailEmpresa] | None:
     return persona, verificados[0]
 
 
-def _sector_csv(empresa: Empresa, sectores: dict[str, list[str]]) -> tuple[str, str] | None:
-    """(sector de la ficha, palabra) que aparece en la columna `sector` del CSV."""
-    texto = empresa.fila.get("sector") or ""
-    if not texto.strip():
-        return None
-    for nombre, palabras in sectores.items():
-        if palabra := next((p for p in palabras if contiene_palabra(texto, p)), None):
-            return nombre, palabra
-    return None
+def tipo_de(empresa: Empresa, ficha: dict) -> tuple[str | None, str | None]:
+    """(tipo de negocio, evidencia): el de la señal TIPO_NEGOCIO; si aún no se calculó (señales de antes del
+    2026-12-08), el SECTOR_OBJETIVO guardado si sigue en la ficha; y si no, por el nombre, el sector del CSV y el
+    dominio."""
+    s = empresa.senales.get("TIPO_NEGOCIO")
+    if s is not None and isinstance(s.valor, str) and s.valor.strip():
+        return s.valor, s.evidencia
+    if s is None:
+        guardado = empresa.senales.get("SECTOR_OBJETIVO")
+        if guardado is not None and isinstance(guardado.valor, str) and guardado.valor in (
+                ficha.get("sectores_objetivo") or {}):
+            return guardado.valor, guardado.evidencia
+    t = detectar(zonas_de_fila(empresa.fila), ficha)
+    return (t.tipo, t.evidencia) if t else (None, None)
 
 
 def sector_de(empresa: Empresa, ficha: dict) -> tuple[Senal | None, Senal | None]:
-    """(sector objetivo, sector descartado): de la columna `sector` del CSV o de la web.
+    """(sector objetivo, sector descartado): el tipo de negocio, si la ficha lo tiene en esa lista.
 
-    Si el CSV dice un sector objetivo y la web no, se añade a las señales de la empresa como
-    `SECTOR_OBJETIVO` (para el encaje, el filtro del panel y la exportación)."""
-    sectores_objetivo = ficha.get("sectores_objetivo") or {}
-    objetivo = senal_presente(empresa, "SECTOR_OBJETIVO")
-    if objetivo is not None and objetivo.valor not in sectores_objetivo:
-        objetivo = None  # guardada con una ficha anterior que tenía ese sector: ya no cuenta
-    if objetivo is None and (csv := _sector_csv(empresa, sectores_objetivo)):
-        objetivo = Senal("SECTOR_OBJETIVO", _nombres_senales().get("SECTOR_OBJETIVO", "SECTOR_OBJETIVO"), csv[0],
-                         f"columna sector del CSV: «{empresa.fila['sector']}» («{csv[1]}»)", None, "alta")
-        empresa.senales["SECTOR_OBJETIVO"] = objetivo
-    descartado = senal_presente(empresa, "SECTOR_DESCARTADO")
-    if descartado is not None and descartado.valor not in (ficha.get("sectores_descartados") or {}):
-        descartado = None
-    if descartado is None and (csv := _sector_csv(empresa, ficha.get("sectores_descartados") or {})):
-        descartado = Senal("SECTOR_DESCARTADO", "Sector que el cliente no quiere", csv[0],
-                           f"columna sector del CSV: «{empresa.fila['sector']}» («{csv[1]}»)", None, "alta")
-    return objetivo, descartado
+    Pone SECTOR_OBJETIVO en las señales de la empresa según el tipo (para el encaje, el filtro del panel y la
+    exportación): manda sobre lo guardado, que pudo calcularse con otra ficha."""
+    tipo, evidencia = tipo_de(empresa, ficha)
+    nombres = _nombres_senales()
+    salida = []
+    for id_senal, campo in (("SECTOR_OBJETIVO", "sectores_objetivo"), ("SECTOR_DESCARTADO", "sectores_descartados")):
+        es = tipo is not None and tipo in (ficha.get(campo) or {})
+        s = Senal(id_senal, nombres.get(id_senal, id_senal), tipo if es else False,
+                  f"tipo de negocio: {tipo}" + (f" ({evidencia})" if evidencia else "") if tipo else
+                  "tipo de negocio sin reconocer", None, "media")
+        empresa.senales[id_senal] = s
+        salida.append(s if es else None)
+    return salida[0], salida[1]
 
 
 def rango_empleados(texto: str | None) -> tuple[int, float] | None:
@@ -309,23 +357,51 @@ def provincia_empresa(empresa: Empresa) -> str | None:
     return provincia
 
 
-def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
-    def descartada(motivo: str) -> Puntuacion:
-        return Puntuacion(empresa, "descartada", motivo, provincia=provincia)
+def contacto_de(empresa: Empresa, ficha: dict) -> tuple[str, str]:
+    """(estado del contacto, explicación): si ya se le puede escribir y por qué no (clave de CONTACTOS)."""
+    buenos, arriesgados, genericos = utilizables(empresa, ficha)
+    if buenos:
+        return "listo", f"email de persona {buenos[0].estado}"
+    if plan_b(empresa, ficha):
+        return "plan_b", "genérico verificado, a la atención de quien decide"
+    if [m for m in empresa.emails if m.tipo == "personal" and not m.excluido and m.estado is None]:
+        return "por_verificar", "email de persona sin verificar (radar verificar)"
+    if arriesgados:
+        return "arriesgado", "email de persona arriesgado (el dominio acepta todo)"
+    if genericos:
+        return "generico", "solo email genérico" + ("" if any(m.estado == "verificado" for m in genericos)
+                                                    else " (sin verificar)")
+    fila = empresa.fila
+    if not fila["dominio"]:
+        por_que = "sin web" + (" (usa la de su marca)" if fila.get("web_marca") else "")
+    elif fila["estado_perfil"] in _WEB_CAIDA:
+        por_que = _WEB_CAIDA[fila["estado_perfil"]]
+    elif fila["estado_perfil"] is None:
+        por_que = "falta el perfil de su web"
+    elif not empresa.emails:
+        por_que = "no se encontró ninguno (radar decisores)"
+    else:
+        por_que = "inválidos, desconocidos o excluidos"
+    return "sin_email", f"sin email: {por_que}"
 
+
+def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
     fila = empresa.fila
     provincia = provincia_empresa(empresa)
+    tipo, tipo_evidencia = tipo_de(empresa, ficha)
+    objetivo, _descartado = sector_de(empresa, ficha)
+    contacto, contacto_detalle = contacto_de(empresa, ficha)
+
+    def descartada(motivo: str) -> Puntuacion:
+        return Puntuacion(empresa, "descartada", motivo, provincia=provincia, contacto=contacto,
+                          contacto_detalle=contacto_detalle, tipo=tipo, tipo_evidencia=tipo_evidencia)
+
     if empresa.excluida:
         return descartada("excluida (lista de exclusión)")
-    if not fila["dominio"]:
-        return descartada("sin web")
     if _fuera(fila.get("municipio"), ficha.get("municipios") or []):
         return descartada(f"fuera de zona: {fila['municipio']}")
     if motivo := _empleados_fuera(empresa, ficha):
         return descartada(motivo)
-    objetivo, descartado = sector_de(empresa, ficha)
-    if descartado is not None and objetivo is None:
-        return descartada(f"sector que no se trabaja: {descartado.valor} ({descartado.evidencia})")
     for id_senal in ficha.get("descartar_si") or []:
         s = senal_presente(empresa, id_senal)
         if s is not None:
@@ -380,44 +456,48 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
                            [s.id for s in claves], [(s.id, p) for s, p in encaje], principal,
                            servicio=servicio["nombre"] if servicio else "",
                            oferta_entrada=(servicio or {}).get("oferta_entrada") or "", provincia=provincia,
-                           sector=str(objetivo.valor) if objetivo else "")
+                           sector=str(objetivo.valor) if objetivo else "", contacto=contacto,
+                           contacto_detalle=contacto_detalle, tipo=tipo, tipo_evidencia=tipo_evidencia)
 
     faltan = [k for k in ficha.get("requisitos_a") or [] if not cuenta(senal_presente(empresa, k))]
     nombres = _nombres_senales()
-    buenos, arriesgados, genericos = utilizables(empresa, ficha)
-    if buenos and claves and not faltan:
+    umbral_b = int(ficha.get("umbral_b", 1))
+    if claves and not faltan:
         resultado.grupo, resultado.motivo = "A", f"A: {', '.join(s.nombre for s in claves)} · {detalle_encaje}"
-    elif buenos and puntos_encaje >= int(ficha.get("umbral_b", 1)):
+    elif puntos_encaje >= umbral_b:
         sin_a = (f"{', '.join(s.nombre for s in claves)}, pero falta {', '.join(nombres.get(k, k) for k in faltan)}"
                  if claves else "sin señal clave")
         resultado.grupo, resultado.motivo = "B", f"B: {sin_a} · {detalle_encaje}"
-    elif buenos:
-        resultado.motivo = f"C: encaje bajo (umbral {ficha.get('umbral_b', 1)}) · {detalle_encaje}"
-    elif arriesgados:
-        resultado.motivo = f"C: email de persona arriesgado (el dominio acepta todo) · {detalle_encaje}"
-    elif genericos:
-        resultado.motivo = f"C: solo email genérico · {detalle_encaje}"
     else:
-        if fila["estado_perfil"] in _WEB_CAIDA:
-            return descartada(_WEB_CAIDA[fila["estado_perfil"]])
-        if fila["estado_perfil"] is None:
-            return descartada("sin email utilizable (falta el perfil)")
-        if fila["estado_perfil"] != "ok":
-            return descartada(f"sin email utilizable (perfil: {fila['estado_perfil']})")
-        pendientes = [m for m in empresa.emails if m.tipo == "personal" and not m.excluido and m.estado is None]
-        if pendientes:
-            return descartada("sin email utilizable: email de persona sin verificar (radar verificar)")
-        if not empresa.emails:
-            return descartada("sin email utilizable: no se encontró ninguno (radar decisores)")
-        return descartada("sin email utilizable: inválidos, desconocidos o excluidos")
-    if resultado.grupo == "C" and not buenos and (alternativa := plan_b(empresa, ficha)):
-        grupo = ("A" if claves and not faltan else "B" if puntos_encaje >= int(ficha.get("umbral_b", 1)) else None)
-        if grupo:
-            resultado.alternativa = grupo
-            resultado.alternativa_persona, resultado.alternativa_email = alternativa
-            resultado.motivo += f" · plan B: {grupo} con el genérico, a la atención de quien decide"
+        resultado.motivo = f"C: encaje bajo (umbral {umbral_b}) · {detalle_encaje}"
+    resultado.motivo += f" · contacto: {contacto_detalle}"
+    if contacto == "plan_b" and resultado.grupo in ("A", "B") and (alternativa := plan_b(empresa, ficha)):
+        resultado.alternativa = resultado.grupo
+        resultado.alternativa_persona, resultado.alternativa_email = alternativa
     resultado.motivo += detalle_servicio
+    resultado.plantilla = elegir_plantilla(empresa, ficha, resultado.servicio, resultado.grupo)
     return resultado
+
+
+def elegir_plantilla(empresa: Empresa, ficha: dict, servicio: str, grupo: str) -> str:
+    """La primera plantilla de la ficha que encaja (docs/07): su servicio y sus grupos, todas sus `senales`, al
+    menos una de cada lista de `alguna` y ninguna de `sin`. Las señales de confianza baja no cuentan."""
+    def esta(id_senal: str) -> bool:
+        s = senal_presente(empresa, id_senal)
+        return s is not None and s.confianza != "baja"
+
+    for p in ficha.get("plantillas") or []:
+        if (p.get("servicio") and p["servicio"] != servicio) or (p.get("grupos") and grupo not in p["grupos"]):
+            continue
+        if (all(esta(k) for k in p.get("senales") or []) and all(any(esta(k) for k in lista)
+                                                                 for lista in p.get("alguna") or [])
+                and not any(esta(k) for k in p.get("sin") or [])):
+            return p["id"]
+    return ""
+
+
+def nombre_plantilla(ficha: dict | None, id_plantilla: str) -> str:
+    return next((p["nombre"] for p in (ficha or {}).get("plantillas") or [] if p["id"] == id_plantilla), "")
 
 
 ORDEN_GRUPOS = {"A": 0, "B": 1, "C": 2, "descartada": 3}
@@ -425,12 +505,10 @@ ORDEN_GRUPOS = {"A": 0, "B": 1, "C": 2, "descartada": 3}
 
 def puntuar(con: sqlite3.Connection, lote_id: int, ficha: dict, cliente: str) -> list[Puntuacion]:
     """Puntúa todas las empresas del lote y guarda el resultado (sustituye la puntuación anterior)."""
+    from radar import motor
+
+    version = motor.version(con)
     resultados = [puntuar_empresa(e, ficha) for e in cargar_empresas(con, lote_id)]
     resultados.sort(key=lambda r: (ORDEN_GRUPOS[r.grupo], -r.puntos, r.empresa.fila["dominio"] or ""))
-    momento = ahora()
-    with con:
-        con.execute("DELETE FROM puntuaciones WHERE lote_id = ?", (lote_id,))
-        con.executemany(
-            "INSERT INTO puntuaciones (lote_id, empresa_id, cliente, grupo, motivo, puntuada_en) VALUES (?, ?, ?, ?, ?, ?)",
-            [(lote_id, r.empresa.id, cliente, r.grupo, r.motivo, momento) for r in resultados])
+    motor.guardar(con, lote_id, ficha, cliente, resultados, version)
     return resultados

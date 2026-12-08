@@ -13,73 +13,93 @@
 | Línea de comandos | `typer` | Comandos y ayuda en pocas líneas |
 | Panel | `FastAPI` + plantillas `Jinja2` + HTML/CSS sin compilación, servido con `uvicorn` | Sin Node ni paso de build |
 | Pruebas | `pytest` + `respx` para simular HTTP | Pruebas sin internet |
+| Registro MX | `dnspython` (licencia ISC) | Python no trae consulta de MX: proveedor de correo de cada dominio (docs/06, ampliación 2; aprobado el 2026-12-08) |
+| Navegador (opcional) | `playwright` + Chromium, extra `navegador` de `pyproject.toml` | Solo `radar renderizar`: las webs hechas con JavaScript (docs/06, ampliación 8; aprobado el 2026-12-08). Cientos de MB: `pip install -e .[navegador]` y `python -m playwright install chromium` |
 | Entorno | `uv` o `venv` + `pip`, con `pyproject.toml` | Instalación reproducible |
 
-Sin Playwright ni navegador en la versión 1. Las webs que solo se ven con JavaScript (Wix, algunas de Squarespace) dan menos datos, y se marcan con el aviso `web_js`.
+Las webs que solo se ven con JavaScript (Wix, algunas de Squarespace) dan menos datos y se marcan con la señal `WEB_JS`. Desde el 2026-12-08, `radar renderizar` las abre con Chromium sin ventana (solo esas) y guarda lo que pintan como una portada nueva, marcada con la cabecera `x-radar-navegador`; las señales y `radar decisores` leen esa. Repetir `radar perfil --forzar` la deja sin pintar.
 
 ## Estructura de carpetas
 
 ```
 radar/
 ├─ pyproject.toml
-├─ .env.example            # claves de verificadores, LibreBOR y Hunter (sin valores reales)
+├─ .env.example            # claves (sin valores reales)
 ├─ .gitignore              # .env, datos/, exportaciones/
-├─ README.md
-├─ docs/
+├─ README.md · CAMBIOS.md · CLAUDE.md
+├─ docs/                   # 00_pipeline.md (esquema) y 01–06
 ├─ clientes/
 │  └─ mafix.yaml           # ficha del cliente
-├─ datos/                  # radar.db y caché (no se sube a git)
-├─ exportaciones/
+├─ datos/                  # radar.db, caché de páginas, token de la extensión (no se sube a git)
+├─ exportaciones/          # CSV de cada lote (no se sube a git)
+├─ extension-instagram/    # extensión de Chrome/Edge que lee Instagram (ver más abajo)
+├─ scripts/
+│  └─ generar_datos_geo.mjs  # genera municipios.csv y provincias.json una vez (npm); Radar no depende de npm
 ├─ src/radar/
-│  ├─ cli.py               # comandos
-│  ├─ config.py            # ajustes generales + carga de la ficha
-│  ├─ db.py                # conexión, esquema y migraciones
+│  ├─ cli.py               # comandos (typer)
+│  ├─ config.py            # rutas, .env y carga de la ficha
+│  ├─ ficha.py             # validación de la ficha del cliente (pydantic)
+│  ├─ db.py                # conexión y migraciones
+│  ├─ migraciones/         # 001_inicial.sql … 017_motor.sql
+│  ├─ errores.py           # ErrorRadar: errores que se explican al usuario
+│  ├─ csv_entrada.py       # lectura de CSV (separador y codificación)
 │  ├─ importar.py          # CSV → empresas y lote
-│  ├─ dominios.py          # normalización de dominios
+│  ├─ dominios.py          # normalización de dominios, redes y directorios
 │  ├─ exclusion.py         # lista de exclusión central
+│  ├─ buscar_web.py        # web de las empresas sin web (nombre, SerpApi, web de su marca)
 │  ├─ descarga/
 │  │  ├─ cliente.py        # httpx, límites, reintentos, User-Agent
 │  │  ├─ robots.py
 │  │  └─ cache.py          # páginas guardadas con fecha y hash
-│  ├─ perfil.py            # 3 peticiones + GTM
+│  ├─ perfil.py            # portada, robots.txt, sitemap y GTM; redirección a su dominio nuevo
 │  ├─ senales/
 │  │  ├─ catalogo.py       # registro de señales
-│  │  ├─ presencia.py
-│  │  ├─ publicidad.py
-│  │  ├─ redes.py
-│  │  ├─ empleo.py
-│  │  ├─ descarte.py
-│  │  └─ estudio.py        # señales del estudio de redes (las anota una persona)
+│  │  ├─ contexto.py       # lo descargado de una empresa, para las señales
+│  │  ├─ ejecucion.py      # radar senales
+│  │  ├─ informe.py        # radar informe
+│  │  ├─ presencia.py · publicidad.py · redes.py · empleo.py
+│  │  ├─ descarte.py       # tipo de negocio y sector
+│  │  ├─ contacto.py       # señales de contacto (las calcula radar decisores)
+│  │  ├─ estudio.py        # señales del estudio de redes (las anota una persona)
+│  │  └─ instagram.py      # señales de las métricas de Instagram (se calculan al puntuar)
+│  ├─ tipo_negocio.py      # tipo de negocio por puntos (nombre, CSV, dominio, portada)
 │  ├─ decisores.py
 │  ├─ nombres.py           # nombres y apellidos españoles
 │  ├─ emails.py            # extracción, genéricos, formato y candidatos
-│  ├─ fuentes/             # otras fuentes de quien decide (docs/03, apartado 1b)
+│  ├─ fuentes/             # otras fuentes de quien decide (docs/03, apartado 1b) y SerpApi
 │  │  ├─ cliente.py        # HTTP común: reintentos, tiempo agotado, la clave nunca en un mensaje
 │  │  ├─ librebor.py       # API de LibreBOR (BORME): por NIF, por slug, búsqueda y saldo
 │  │  ├─ borme.py          # qué cargos deciden y qué sociedad es la buscada
 │  │  ├─ boe.py            # índice propio del BORME con los datos abiertos del BOE (gratis)
 │  │  ├─ hunter.py         # búsqueda por dominio de Hunter
+│  │  ├─ serpapi.py        # búsqueda de webs con SerpApi (buscar_web --buscador)
 │  │  └─ ejecucion.py      # plan, tope de créditos, consultas y reparto con decisores.reprocesar
+│  ├─ verificacion.py      # radar verificar: plan, tope, caché y plan B
 │  ├─ verificadores/
 │  │  ├─ base.py
-│  │  ├─ reoon.py
-│  │  ├─ zerobounce.py
-│  │  ├─ hunter.py
-│  │  └─ reacher.py
+│  │  ├─ reoon.py · zerobounce.py · hunter.py · reacher.py
 │  ├─ estudio_redes.py     # cola, formulario y señales del estudio de redes
-│  ├─ direcciones.py       # dirección física de la empresa con lo ya descargado (docs/03, apartado 5)
+│  ├─ instagram_extension.py  # cola de la extensión y comprobación de lo que manda
+│  ├─ instagram_busqueda.py   # cuentas encontradas por el nombre
+│  ├─ instagram_metricas.py   # métricas de cada cuenta y medianas del lote
+│  ├─ direcciones.py       # dirección física con lo ya descargado (docs/03, apartado 5)
 │  ├─ geo.py               # municipios, códigos postales y centroides (INE/IGN), sin red
-│  ├─ enriquecimiento.py   # fases gratuitas una a una desde el panel, con lo que cambia en cada una
-│  ├─ puntuacion.py
+│  ├─ zonas.py             # provincia de cada empresa, para las zonas de servicio
+│  ├─ puntuacion.py        # grupo, contacto, tipo, servicio y plan B
+│  ├─ motor.py             # puntuación guardada siempre al día (migración 017)
+│  ├─ estado.py            # radar estado y la lista de lotes
+│  ├─ enriquecimiento.py   # todo el pipeline desde el panel, con lo que cambia en cada paso
 │  ├─ exportar.py
-│  ├─ datos/               # YAML de patrones: tecnologías, cargos, nombres, genéricos, frases de agencia;
-│  │                       # municipios.csv (INE/IGN, generado con scripts/generar_datos_geo.mjs)
+│  ├─ olvidar.py           # radar olvidar (derecho de supresión)
+│  ├─ datos/               # YAML de patrones: tecnologías, cargos, nombres, genéricos, tipos de negocio,
+│  │                       # webs aparcadas, plataformas; municipios.csv (INE/IGN)
 │  └─ panel/
-│     ├─ app.py
+│     ├─ app.py            # rutas, seguridad (token, origen) y API de la extensión
+│     ├─ datos.py          # consultas de cada pantalla
 │     ├─ templates/
-│     └─ static/           # radar.css, mapa.js + provincias.json (IGN), enriquecer.js
+│     └─ static/           # radar.css, mapa.js + provincias.json (IGN), filtros.js, enriquecer.js
 └─ tests/
-   ├─ fixtures/            # HTML, robots.txt y sitemaps reales guardados
+   ├─ fixtures/            # HTML inventado que imita casos reales (sin datos personales)
    └─ test_*.py
 ```
 
@@ -136,7 +156,10 @@ creditos(id, verificador, email_id, cantidad, lote_id, gastado_en)
 exclusiones(id, tipo, valor, motivo, origen, creada_en)      -- tipo: dominio | email
 
 puntuaciones(lote_id, empresa_id, cliente, grupo, motivo, puntuada_en,
+             contacto, tipo, puntos,                -- contacto: listo | plan_b | por_verificar | arriesgado | generico | sin_email
              PRIMARY KEY(lote_id, empresa_id))
+puntuaciones_lote(lote_id PK, version, huella, puntuada_en)  -- con qué versión del motor y qué ficha se puntuó
+motor(id = 1, version)                               -- la suben disparadores con cada cambio de los datos
 
 revisiones_manuales(id, empresa_id, campo, valor, nota, autor, revisada_en)
 
@@ -167,7 +190,7 @@ direcciones(empresa_id PK, calle, codigo_postal, municipio, provincia, lat, lon,
 ejecuciones(id, fase, lote_id, inicio, fin, procesadas, errores, resumen_json)
 ```
 
-Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_buscar_web.sql`, `empresas.sin_web_origen` (por qué la fila no traía web: señal `SIN_WEB_MAPS`), `empresas.web_encontrada` y la tabla `webs_buscadas`; la `010_buscador.sql` admite el método `buscador` (SerpApi; su gasto va a `creditos` como `serpapi`); las `011` a `013` crearon y cambiaron `instagram_api` (la API oficial de Instagram, que se quitó el mismo día) y la `014_instagram_lecturas.sql` la sustituye por `instagram_lecturas`, solo con lo leído por la extensión; la `015_marca_e_instagram_busqueda.sql` añade `empresas.web_marca` (sin web propia: la página de su oficina en la web de su marca), `webs_buscadas.url` y el método `instagram`, e `instagram_busquedas` e `instagram_candidatos`; la `016_direcciones.sql`, la tabla `direcciones` (era la 009 en su rama; se renumeró al integrarla).
+Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_buscar_web.sql`, `empresas.sin_web_origen` (por qué la fila no traía web: señal `SIN_WEB_MAPS`), `empresas.web_encontrada` y la tabla `webs_buscadas`; la `010_buscador.sql` admite el método `buscador` (SerpApi; su gasto va a `creditos` como `serpapi`); las `011` a `013` crearon y cambiaron `instagram_api` (la API oficial de Instagram, que se quitó el mismo día) y la `014_instagram_lecturas.sql` la sustituye por `instagram_lecturas`, solo con lo leído por la extensión; la `015_marca_e_instagram_busqueda.sql` añade `empresas.web_marca` (sin web propia: la página de su oficina en la web de su marca), `webs_buscadas.url` y el método `instagram`, e `instagram_busquedas` e `instagram_candidatos`; la `016_direcciones.sql`, la tabla `direcciones` (era la 009 en su rama; se renumeró al integrarla); la `018_correo.sql`, `correo_dominios` (proveedor de correo de cada dominio por su MX, guardado 90 días: src/radar/correo.py); la `017_motor.sql`, el motor de la tabla: la tabla `motor` con una versión que suben disparadores en cada cambio de los datos de las empresas, `puntuaciones_lote` (con qué versión y ficha se puntuó cada lote) y las columnas `contacto`, `tipo` y `puntos` de `puntuaciones` (src/radar/motor.py).
 
 **Extensión de Instagram** (`extension-instagram/`, Chrome, Manifest V3, JavaScript sin dependencias): `background.js` recorre la cola y habla con el panel; `gancho.js` (en la página) copia las respuestas JSON de Instagram; `contenido.js` las lee con `parser.js` cuando se lo piden; `popup.*` es la ventana de la extensión. Pruebas en el navegador: `pruebas/pruebas.html` y `pruebas/contenido.html`. El panel le abre `/api/extension/lotes`, `/api/extension/cola?lote=N` (perfiles por leer y, después, búsquedas por el nombre), `POST /api/extension/instagram` y `POST /api/extension/instagram/busqueda` (las cuentas de una búsqueda por el nombre; lo comprueba `radar/instagram_busqueda.py`) con su propio token (`datos/token_extension.txt`, en la cabecera `Authorization`; no abre el resto del panel) y la página `/extension` con las instrucciones. Lo recibido se comprueba en `radar/instagram_extension.py` antes de guardarlo.
 
@@ -192,13 +215,12 @@ servicios:                       # lo que vende, cada uno con su zona y su ofert
 senales_clave: [RUNNING_META_ADS, RUNNING_GOOGLE_ADS, HIRING_ROLE, REDES_ABANDONADAS, SIN_REDES, CONTENIDO_POBRE]
 requisitos_a: [SECTOR_OBJETIVO]  # además de una señal clave, para el grupo A
 senales_apoyo: [SIN_VIDEO, BLOG_STALE, SIN_INSTAGRAM]
-pesos: {SECTOR_OBJETIVO: 3, LIKELY_OWNER: 2, SIN_INSTAGRAM: 2, SIN_REELS: 2, INCUMBENT_AGENCY: -1}
-umbral_b: 3                      # encaje mínimo para B
+pesos: {SECTOR_OBJETIVO: 3, LIKELY_OWNER: 2, SIN_INSTAGRAM: 2, SIN_REELS: 2, IG_INTERACCION_BAJA: 2, INCUMBENT_AGENCY: -1}
+umbral_b: 8                      # encaje mínimo para B
 empleados: {min: 5, max: 50}     # si el CSV trae empleados
-descartar_si: [ES_COMPETIDOR, NO_WEBSITE]
-sectores_objetivo: {clínica dental: [clínica dental, dentista], inmobiliaria: [inmobiliaria]}
-sectores_descartados: {hostelería: [restaurante, bar, cafetería]}
-palabras_competidor: [agencia de marketing, marketing digital, social media]
+descartar_si: []                 # señales que descartan (ninguna para Mafix)
+sectores_objetivo: {clínica dental: [clínica dental, dentista], inmobiliaria: [inmobiliaria]}   # tipos de negocio
+sectores_descartados: {hostelería: [restaurante, bar, cafetería]}   # se informa; ya no descarta
 palabras_vacante: [community manager, marketing, redes sociales]
 cargos_preferidos:               # orden de prioridad
   - [propietario, dueño, fundador, gerente, director general]
@@ -207,8 +229,17 @@ max_personas_por_empresa: 2
 exportar_grupos: [A, B]
 aceptar_arriesgados: false
 alternativa_generico: true       # plan B: genérico a la atención de quien decide (smartlead_generico.csv)
+plantillas:                      # qué plantilla de Smartlead lleva cada empresa: la primera que encaja (docs/07)
+  - id: captacion_pixel_meta     # sale en la columna `plantilla` de smartlead.csv
+    nombre: Ya tiene el píxel de Meta
+    servicio: Sistema de captación   # solo si es el servicio propuesto
+    senales: [RUNNING_META_ADS]      # todas; también `alguna` (una de cada lista), `sin` (ninguna) y `grupos`
 municipios: []                   # filtro general; mejor la zona de cada servicio
 ```
+
+**Plantillas.** Se prueban en orden y se queda la primera que encaja, así que las concretas van primero y cada servicio acaba con una de reserva. Cada regla puede pedir `servicio` (el propuesto), `senales` (todas), `alguna` (al menos una; con varias listas, una de cada), `sin` (ninguna) y `grupos`; una señal de confianza baja no cuenta. El `id` sale en la columna `plantilla` de `smartlead.csv` y `smartlead_generico.csv` (el plan B usa el mismo `id` con su propia versión del texto). En el panel se filtra por plantilla y la ficha de la empresa dice cuál le toca; al exportar, Radar avisa de las filas sin plantilla. `ninguna` no puede ser un `id` (es el filtro de las que no tienen). Los casos, en palabras para quien escribe los textos, en docs/07.
+
+**Cifras para el email** (`dato_1`, `dato_2`, después de `plantilla`): dos frases listas para pegar, sacadas de la nota de las señales de la empresa con las frases de `src/radar/datos/datos_email.yaml` (src/radar/datos_email.py). Primero las señales de su plantilla, luego la principal y luego el resto por peso; las de confianza baja no se dicen. Vacías en las descartadas.
 
 La provincia sale de la columna `provincia` del CSV, del código postal (`codigo_postal` o `cp`) o del
 municipio (lista parcial en `src/radar/datos/provincias.yaml`). Un dato que falta nunca descarta.
@@ -223,16 +254,19 @@ radar exclusiones anadir dominio ejemplo.es --motivo "pidió baja"
 radar buscar-web --lote murcia-clinicas-01                # web de las empresas sin web, por su nombre (gratis)
 radar buscar-web --lote murcia-clinicas-01 --buscador serpapi --max-creditos 50   # y con SerpApi (de pago)
 radar perfil --lote murcia-clinicas-01
+radar renderizar --lote murcia-clinicas-01                # portadas hechas con JavaScript, con Chromium (gratis)
 radar senales --lote murcia-clinicas-01
 radar decisores --lote murcia-clinicas-01
 radar direcciones --lote murcia-clinicas-01               # dirección física con lo ya descargado (sin peticiones)
 radar indexar-borme --provincias Murcia,Alicante          # índice propio del BORME (gratis; horas la 1.ª vez)
 radar indexar-borme --lote murcia-clinicas-01 [--desde 2015-01-01] [--hasta ...]  # provincias del lote
-radar borme --lote murcia-clinicas-01                     # administradores en el índice propio (gratis)
+radar borme --lote murcia-clinicas-01                     # administradores en el índice propio (gratis);
+                                                          # antes pone al día los días nuevos (--sin-actualizar)
 radar borme --probar                                      # credenciales de LibreBOR en el sandbox (gratis)
 radar borme --lote murcia-clinicas-01 --librebor --max-creditos 20   # vía LibreBOR (de pago)
 radar hunter --lote murcia-clinicas-01 --max-creditos 10  # búsqueda por dominio (de pago, último recurso)
 radar verificar --lote murcia-clinicas-01 --verificador reoon --max-creditos 100
+radar buscar-instagram --lote murcia-clinicas-01 --max-creditos 50   # Instagram con SerpApi (de pago)
 radar redes --lote murcia-clinicas-01 [--limite 20]       # cola del estudio de redes (se rellena en el panel)
 radar puntuar --lote murcia-clinicas-01
 radar exportar --lote murcia-clinicas-01
@@ -255,15 +289,17 @@ Todas las fases admiten `--limite N` (procesar solo N empresas) y `--forzar` (ig
 
 Pantallas:
 
-1. **Lotes**: lista con el avance de cada fase, créditos gastados y número de empresas por grupo.
-2. **Empresas del lote**: tabla con filtros por grupo, señal, estado del email, municipio, provincia y servicio. Columnas: nombre, dominio (y dirección, si la hay), grupo, señales clave (etiquetas), persona, email y estado. Encima, un **mapa** propio (`mapa.js`, SVG sin teselas ni servicios externos): las provincias del IGN y un punto por empresa con el color de su grupo, en su dirección exacta si su web da coordenadas o en el centro de su municipio (más claro) si no. Clic en una provincia filtra por ella; "Filtrar por esta zona" filtra por lo que se ve tras acercar o moverse (parámetro `zona=sur,oeste,norte,este`). Canarias va en un recuadro. El mapa no lleva datos de personas.
+1. **Lotes**: lista con el avance de cada fase, créditos gastados y número de empresas por grupo (siempre al día: motor de la tabla).
+2. **Empresas del lote**: tabla con un buscador (nombre, web, municipio, provincia, código postal y dirección) y filtros por grupo, señal, tipo de negocio, contacto, estado del email, municipio, provincia, servicio y plantilla. Cada filtro admite varios valores (desplegable con casillas, `?grupo=A&grupo=B`): dentro de un filtro basta con uno (A o B) y entre filtros se cumplen todos; con varias señales se elige si basta con alguna o hacen falta todas (`senal_modo=todas`). Columnas: nombre, dominio (y dirección, si la hay), tipo, grupo, señales clave (etiquetas), persona, email y estado. Encima, un **mapa** propio (`mapa.js`, SVG sin teselas ni servicios externos): las provincias del IGN y un punto por empresa con el color de su grupo, en su dirección exacta si su web da coordenadas o en el centro de su municipio (más claro) si no. Clic en una provincia filtra por ella; "Filtrar por esta zona" filtra por lo que se ve tras acercar o moverse (parámetro `zona=sur,oeste,norte,este`). Canarias va en un recuadro. El mapa no lleva datos de personas.
 3. **Ficha de empresa**: todas las señales con su evidencia y un enlace a la URL de origen, personas, emails, historial, formulario de revisión manual (anuncios activos, apertura reciente) y enlace a su estudio de redes.
 4. **Estudio de redes**: la cola de cada lote (primero las pendientes y caducadas, por grupo y encaje), con el enlace a cada perfil (el anotado, el que enlaza su web o una búsqueda ya preparada que abre la persona) y un formulario corto por red (perfil, última publicación, publicaciones y reels en 90 días, seguidores, calidad y nota). Al guardar pasa a la siguiente; si hay un error, vuelve con lo escrito.
 5. **Buscar webs** (en cada lote): las empresas que llegaron sin web, con las webs por confirmar (botón "Es su web"), un campo para pegar la web y la búsqueda ya preparada que abre la persona.
 6. **Exclusiones**: buscar, añadir e importar.
 7. **Créditos**: gasto por verificador y por lote.
 8. **Exportar**: botón por lote que genera los CSV (tres, y el del plan B si la ficha lo activa).
-9. **Enriquecimiento de datos** (`/lotes/<id>/enriquecer`): parte de la tabla del lote y, con el botón "Empezar enriquecimiento", pasa una a una todas las fases en el orden de `radar todo`: buscar webs con su nombre → [buscador SerpApi] → perfil de la web → señales → decisores y emails (y otra vez las señales) → direcciones → [BORME con el índice propio] → [LibreBOR] → [Hunter] → [verificar emails] → puntuación → exportar. Las de pago solo entran con un tope mayor que 0 (como mucho esos créditos, igual que `--max-creditos`) y la casilla "Sé que … se gastan créditos reales" marcada; si se quedan sin saldo o dan errores, el trabajo para, y si solo llegan al tope, sigue. El BORME propio entra si se marca (por defecto sí). Antes de empezar comprueba que cada servicio con tope tenga su clave en `.env`. La búsqueda de Instagram por el nombre no está: la hace la extensión, en el navegador (decidido por el usuario el 2026-12-07; antes solo pasaba las fases gratuitas). Cada dato que cambia (web, señales, persona, email, dirección, grupo guardado) se marca en la tabla con el valor de antes tachado y el nuevo resaltado, y sale en la columna "Cambios"; los pasos se ven avanzar (pendiente, en marcha, hecho, con su resumen). Antes de empezar dice cuántas peticiones hará. Sin `RADAR_CONTACTO` solo se pueden hacer los pasos sin internet. Corre en un hilo con su propia conexión, uno a la vez en todo el panel; "Parar" para al terminar el paso en marcha (una fase a medias dejaría datos a medias). El navegador pregunta el estado cada segundo (`/lotes/<id>/enriquecer/estado`, JSON) y enseña los cambios de uno en uno.
+9. **Enriquecimiento de datos** (`/lotes/<id>/enriquecer`): parte de la tabla del lote y, con el botón "Empezar enriquecimiento", pasa una a una todas las fases en el orden de `radar todo`: buscar webs con su nombre → [buscador SerpApi] → perfil de la web → señales → decisores y emails (y otra vez las señales) → direcciones → [BORME con el índice propio] → [LibreBOR] → [Hunter] → [verificar emails] → puntuación → exportar. Las de pago solo entran con un tope mayor que 0 (como mucho esos créditos, igual que `--max-creditos`) y la casilla "Sé que … se gastan créditos reales" marcada; si se quedan sin saldo o dan errores, el trabajo para, y si solo llegan al tope, sigue. El BORME propio entra si se marca (por defecto sí). Antes de empezar comprueba que cada servicio con tope tenga su clave en `.env`. La búsqueda de Instagram por el nombre no está: la hace la extensión, en el navegador (decidido por el usuario el 2026-12-07; antes solo pasaba las fases gratuitas). Cada dato que cambia (web, señales, persona, email, dirección, tipo de negocio, contacto y grupo) se marca en la tabla con el valor de antes tachado y el nuevo resaltado, y sale en la columna "Cambios"; los pasos se ven avanzar (pendiente, en marcha, hecho, con su resumen). Antes de empezar dice cuántas peticiones hará. Sin `RADAR_CONTACTO` solo se pueden hacer los pasos sin internet. Corre en un hilo con su propia conexión, uno a la vez en todo el panel; "Parar" para al terminar el paso en marcha (una fase a medias dejaría datos a medias). El navegador pregunta el estado cada segundo (`/lotes/<id>/enriquecer/estado`, JSON) y enseña los cambios de uno en uno.
+
+10. **Extensión** (`/extension`): instrucciones para instalar la extensión de Instagram y su token.
 
 Diseño: sobrio, en blanco, negro y grises, en la línea de la web de Crece. Tablas legibles, sin adornos.
 

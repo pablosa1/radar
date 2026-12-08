@@ -1,7 +1,9 @@
-"""Consultas del panel (docs/04_arquitectura.md, "Panel local"). Solo leen, salvo `revisar` y `guardar_redes`.
+"""Consultas del panel (docs/04_arquitectura.md, "Panel local"). Solo leen, salvo `revisar`, `guardar_redes` y la
+puntuación guardada del lote (src/radar/motor.py).
 
-El grupo de cada empresa se calcula al abrir la página con la ficha del cliente (sin guardarlo), así
-una revisión manual o una exclusión nueva se ven al momento. `radar puntuar` y exportar sí lo guardan.
+El grupo, el tipo de negocio y el contacto de cada empresa se calculan al abrir la página con la ficha del cliente,
+así una revisión manual, una lectura de la extensión o una exclusión nueva se ven al momento. Si la puntuación
+guardada del lote era de datos anteriores, la tabla la sustituye por la que enseña (todas las pantallas dicen lo mismo).
 """
 
 import json
@@ -20,8 +22,10 @@ from radar.estudio_redes import (ElementoCola, cola, enlaces, estudio_de, guarda
                                  sin_instagram_revisado, siguiente)
 from radar.exclusion import email_excluido, empresas_excluidas
 from radar.ficha import PREFIJO_REVISION
-from radar.puntuacion import (ORDEN_GRUPOS, Empresa, EmailEmpresa, Puntuacion, cargar_empresas, presente,
-                              puntuar_empresa, senal_presente)
+from radar import motor
+from radar.nombres import sin_tildes
+from radar.puntuacion import (CONTACTOS, ORDEN_GRUPOS, Empresa, EmailEmpresa, Puntuacion, cargar_empresas, presente,
+                              nombre_plantilla, puntuar_empresa, senal_presente)
 from radar.senales.catalogo import catalogo
 from radar.senales.estudio import CALIDADES, FASE, NOMBRES_RED, REDES, RevisionRed, umbrales
 from radar.senales.informe import formatear_valor
@@ -29,7 +33,9 @@ from radar.zonas import nombre_provincia, provincia_por_codigo
 
 # Campos de revisión manual de docs/04; la ficha puede añadir otros con `revision_manual:<campo>`.
 # Las redes ya no van aquí: tienen su propio estudio (estudio de redes).
-CAMPOS_REVISION = ("anuncios_activos", "apertura_reciente")
+# anuncios_activos y anuncios_con_video: mirando la Biblioteca de anuncios de Meta (enlace en la ficha;
+# docs/06, ampliación 7, primer paso a mano).
+CAMPOS_REVISION = ("anuncios_activos", "anuncios_con_video", "apertura_reciente")
 VALORES_REVISION = ("sí", "no")
 ESTADOS_EMAIL = ("verificado", "arriesgado", "desconocido", "invalido", "sin_verificar", "sin_email")
 _RANGO_ESTADO = {"verificado": 0, "arriesgado": 1, "desconocido": 2, None: 3, "invalido": 4}
@@ -103,6 +109,10 @@ class FilaEmpresa:
     estado: str = "sin_email"
     excluida: bool = False
     servicio: str = ""
+    plantilla: str = ""  # nombre de la plantilla de Smartlead
+    tipo: str = ""  # tipo de negocio
+    contacto: str = ""  # clave de CONTACTOS
+    contacto_detalle: str = ""
     direccion: str = ""  # dirección de su web, en texto
     lat: float | None = None
     lon: float | None = None
@@ -123,7 +133,10 @@ class TablaLote:
     provincias: list[str] = field(default_factory=list)
     zona: tuple[float, float, float, float] | None = None  # sur, oeste, norte, este
     sin_ubicar: int = 0  # de las filas que se enseñan
-    provincia: str = ""  # la del filtro, con su nombre (aunque llegue el código del INE)
+    provincia: str = ""  # la del filtro si es solo una, con su nombre (aunque llegue el código del INE)
+    tipos: list[tuple[str, int]] = field(default_factory=list)  # (tipo de negocio, empresas), para filtro y resumen
+    contactos: dict[str, int] = field(default_factory=dict)  # contacto → empresas
+    plantillas: list[tuple[str, str]] = field(default_factory=list)  # (id, "nombre (empresas)"), para el filtro
 
 
 def leer_zona(texto: str) -> tuple[float, float, float, float] | None:
@@ -159,24 +172,75 @@ def _puntuar(empresas: list[Empresa], ficha: dict | None) -> list[Puntuacion]:
     return [puntuar_empresa(e, ficha) for e in empresas]
 
 
-def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal: str = "", email: str = "",
-               municipio: str = "", servicio: str = "", provincia: str = "", zona: str = "") -> TablaLote:
+SIN_TIPO = "sin reconocer"
+SIN_PLANTILLA = "ninguna"
+MODOS_SENAL = ("alguna", "todas")
+
+Filtro = str | list[str] | tuple[str, ...] | None
+
+
+def valores(filtro: Filtro) -> list[str]:
+    """Los valores elegidos de un filtro (uno o varios; vacío = sin filtrar), sin repetir y en orden."""
+    lista = [filtro] if isinstance(filtro, str) else list(filtro or [])
+    return list(dict.fromkeys(v.strip() for v in lista if v and v.strip()))
+
+
+def opciones_filtros(tabla: "TablaLote") -> dict[str, list[tuple[str, str]]]:
+    """(valor, texto) de cada filtro de la tabla del lote."""
+    def pares(xs):
+        return [(x, x) for x in xs]
+    return {"grupo": pares(ORDEN_GRUPOS), "senal": tabla.senales,
+            "tipo": [(tp, f"{tp} ({n})") for tp, n in tabla.tipos],
+            "contacto": [(c, f"{texto} ({tabla.contactos[c]})") for c, texto in CONTACTOS.items()
+                         if tabla.contactos.get(c)],
+            "email": [(e, e.replace("_", " ")) for e in ESTADOS_EMAIL], "municipio": pares(tabla.municipios),
+            "provincia": pares(tabla.provincias), "servicio": pares(tabla.servicios),
+            "plantilla": tabla.plantillas}
+
+
+def _texto_busqueda(r: Puntuacion) -> str:
+    e = r.empresa
+    partes = [e.fila.get("nombre"), e.fila.get("dominio"), e.fila.get("municipio"), r.provincia,
+              e.fila.get("codigo_postal"), texto_direccion(e.direccion)]
+    return sin_tildes(" ".join(str(x) for x in partes if x))
+
+
+def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: Filtro = None, senal: Filtro = None,
+               email: Filtro = None, municipio: Filtro = None, servicio: Filtro = None, provincia: Filtro = None,
+               zona: str = "", tipo: Filtro = None, contacto: Filtro = None, senal_modo: str = "alguna",
+               buscar: str = "", plantilla: Filtro = None) -> TablaLote:
+    """La tabla del lote. Cada filtro admite varios valores: dentro de un filtro basta con uno (grupo A o B); entre
+    filtros, se cumplen todos (A o B, y además en Murcia). Las señales, con `senal_modo` "todas", piden todas las
+    elegidas. `buscar` busca en el nombre, la web, el municipio, la provincia, el código postal y la dirección."""
     lote = lote_por_id(con, lote_id)
     ficha = cargar_ficha(lote["cliente"])
     nombres = {k: d.nombre for k, d in catalogo().items()}
+    version = motor.version(con)
     resultados = _puntuar(cargar_empresas(con, lote["id"]), ficha)
+    motor.guardar_si_vieja(con, lote["id"], ficha, lote["cliente"], resultados, version)
 
     presentes: set[str] = set()
     municipios: set[str] = set()
     provincias: set[str] = set()
     grupos: dict[str, int] = {}
     caja = leer_zona(zona) if zona else None
-    provincia = nombre_provincia(provincia) or provincia_por_codigo(provincia) or provincia.strip()
+    grupos_f, senales_f, emails_f, servicios_f, tipos_f, contactos_f, plantillas_f = (
+        set(valores(x)) for x in (grupo, senal, email, servicio, tipo, contacto, plantilla))
+    municipios_f = {m.lower() for m in valores(municipio)}
+    provincias_f = {nombre_provincia(p) or provincia_por_codigo(p) or p for p in valores(provincia)}
+    todas = senal_modo == "todas"
+    buscado = sin_tildes(buscar.strip()).split()
+    tipos: dict[str, int] = {}
+    contactos: dict[str, int] = {}
+    por_plantilla: dict[str, int] = {}
     for r in resultados:
         if r.provincia:
             provincias.add(r.provincia)
         grupos[r.grupo] = grupos.get(r.grupo, 0) + 1
-        presentes |= {k for k, s in r.empresa.senales.items() if presente(s.valor)}
+        tipos[r.tipo or SIN_TIPO] = tipos.get(r.tipo or SIN_TIPO, 0) + 1
+        contactos[r.contacto] = contactos.get(r.contacto, 0) + 1
+        por_plantilla[r.plantilla] = por_plantilla.get(r.plantilla, 0) + 1
+        presentes |= {k for k, s in r.empresa.senales.items() if presente(s.valor) and k != "TIPO_NEGOCIO"}
         if (r.empresa.fila.get("municipio") or "").strip():
             municipios.add(r.empresa.fila["municipio"].strip())
     revisiones = [k for k in (ficha or {}).get("senales_clave", []) + (ficha or {}).get("senales_apoyo", [])
@@ -189,17 +253,25 @@ def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal:
                                                 r.empresa.fila["dominio"] or "")):
         e = r.empresa
         m = mejor_email(e)
-        if grupo and r.grupo != grupo:
+        if grupos_f and r.grupo not in grupos_f:
             continue
-        if senal and senal_presente(e, senal) is None:
+        if senales_f and not (all if todas else any)(senal_presente(e, s) is not None for s in senales_f):
             continue
-        if email and estado_email(m) != email:
+        if emails_f and estado_email(m) not in emails_f:
             continue
-        if municipio and (e.fila.get("municipio") or "").strip().lower() != municipio.strip().lower():
+        if municipios_f and (e.fila.get("municipio") or "").strip().lower() not in municipios_f:
             continue
-        if servicio and r.servicio != servicio:
+        if servicios_f and r.servicio not in servicios_f:
             continue
-        if provincia and r.provincia != provincia:
+        if tipos_f and (r.tipo or SIN_TIPO) not in tipos_f:
+            continue
+        if contactos_f and r.contacto not in contactos_f:
+            continue
+        if plantillas_f and (r.plantilla or SIN_PLANTILLA) not in plantillas_f:
+            continue
+        if provincias_f and r.provincia not in provincias_f:
+            continue
+        if buscado and not all(palabra in _texto_busqueda(r) for palabra in buscado):
             continue
         sitio = geo.ubicar(e.fila, e.direccion)
         if caja and not en_zona(sitio.lat if sitio else None, sitio.lon if sitio else None, caja):
@@ -210,7 +282,7 @@ def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal:
         filas.append(FilaEmpresa(
             id=e.id, nombre=e.fila.get("nombre") or "", dominio=e.fila["dominio"],
             municipio=e.fila.get("municipio") or "", provincia=r.provincia or "", grupo=r.grupo, motivo=r.motivo,
-            servicio=r.servicio,
+            servicio=r.servicio, plantilla=nombre_plantilla(ficha, r.plantilla), tipo=r.tipo or "", contacto=r.contacto, contacto_detalle=r.contacto_detalle,
             claves=[s.nombre for s in (senal_presente(e, k) for k in r.claves) if s],
             apoyo=[s.nombre for s in (senal_presente(e, k) for k, p in r.encaje if p > 0) if s],
             persona=persona["nombre_completo"] if persona else "", cargo=(persona["cargo"] or "") if persona else "",
@@ -221,8 +293,15 @@ def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: str = "", senal:
     return TablaLote(lote=dict(lote), ficha=ficha is not None, filas=filas, total=len(resultados), grupos=grupos,
                      senales=opciones, municipios=sorted(municipios, key=str.lower),
                      servicios=[sv["nombre"] for sv in (ficha or {}).get("servicios") or []],
-                     provincias=sorted(provincias, key=str.lower), zona=caja, provincia=provincia,
-                     sin_ubicar=sum(f.lat is None for f in filas))
+                     provincias=sorted(provincias, key=str.lower), zona=caja,
+                     sin_ubicar=sum(f.lat is None for f in filas),
+                     provincia=next(iter(provincias_f)) if len(provincias_f) == 1 else "",
+                     tipos=sorted(tipos.items(), key=lambda x: (x[0] == SIN_TIPO, -x[1], x[0].lower())),
+                     contactos=contactos,
+                     plantillas=[(p["id"], f"{p['nombre']} ({por_plantilla[p['id']]})")
+                                 for p in (ficha or {}).get("plantillas") or [] if por_plantilla.get(p["id"])]
+                     + ([(SIN_PLANTILLA, f"sin plantilla ({por_plantilla['']})")] if por_plantilla.get("") and
+                        (ficha or {}).get("plantillas") else []))
 
 
 def texto_direccion(d: dict | None) -> str:
@@ -253,21 +332,27 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
     lote = next((l for l in lotes_empresa if l["id"] == lote_id), lotes_empresa[0] if lotes_empresa else None)
     ficha = cargar_ficha(lote["cliente"]) if lote else None
     grupo = None
+    e = None
     if lote is not None:
         e = next(iter(cargar_empresas(con, lote["id"], [empresa_id])), None)
         if e is not None:
             p = _puntuar([e], ficha)[0]
             grupo = {"grupo": p.grupo, "motivo": p.motivo, "excluida": e.excluida, "servicio": p.servicio,
-                     "oferta": p.oferta_entrada, "provincia": p.provincia}
+                     "oferta": p.oferta_entrada, "provincia": p.provincia, "tipo": p.tipo,
+                     "tipo_evidencia": p.tipo_evidencia, "contacto": CONTACTOS.get(p.contacto, p.contacto),
+                     "contacto_detalle": p.contacto_detalle,
+                     "plantilla": nombre_plantilla(ficha, p.plantilla), "plantilla_id": p.plantilla}
     excluida = lote is not None and empresa_id in set(empresas_excluidas(con, lote["id"]))
 
     definiciones = catalogo()
     senales = []
     for f in con.execute("SELECT * FROM senales_actuales WHERE empresa_id = ?", (empresa_id,)):
         d = definiciones.get(f["senal"])
+        if d is None:  # se quitó del catálogo
+            continue
         valor = json.loads(f["valor_json"]) if f["valor_json"] is not None else None
-        senales.append({"id": f["senal"], "nombre": d.nombre if d else f["senal"],
-                        "familia": d.familia if d else "", "valor": formatear_valor(valor),
+        senales.append({"id": f["senal"], "nombre": d.nombre,
+                        "familia": d.familia, "valor": formatear_valor(valor),
                         "positiva": presente(valor), "evidencia": f["evidencia"] or "",
                         "url": enlace_seguro(f["url_origen"]), "url_texto": f["url_origen"] or "",
                         "confianza": f["confianza"] or "", "fecha": fecha(f["observada_en"])})
@@ -282,6 +367,13 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
                         "fecha": fecha(con.execute(
                             "SELECT MAX(revisada_en) FROM redes_revisadas WHERE empresa_id = ? AND red = 'instagram'",
                             (empresa_id,)).fetchone()[0])})
+    hoy = fecha(ahora())
+    for s in (e.senales.values() if e is not None else []):  # las de Instagram no se guardan: salen al puntuar
+        d = definiciones.get(s.id)
+        if d is not None and d.fase == "instagram":
+            senales.append({"id": s.id, "nombre": d.nombre, "familia": d.familia, "valor": formatear_valor(s.valor),
+                            "positiva": presente(s.valor), "evidencia": s.evidencia or "", "url": enlace_seguro(s.url),
+                            "url_texto": s.url or "", "confianza": s.confianza or "", "fecha": hoy})
     orden = list(definiciones)
     senales.sort(key=lambda s: (orden.index(s["id"]) if s["id"] in orden else len(orden), s["id"]))
 

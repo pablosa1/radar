@@ -34,6 +34,23 @@ sectores_objetivo:
 sectores_descartados:
   hostelería: [restaurante, bar]
 exportar_grupos: [A, B]
+plantillas:
+  - id: meta_y_video
+    nombre: Píxel y sin vídeo
+    alguna: [[RUNNING_META_ADS], [SIN_VIDEO]]
+  - id: captacion_meta
+    nombre: Píxel de Meta
+    servicio: Captación
+    senales: [RUNNING_META_ADS]
+  - id: contenido_sin_video
+    nombre: Sin vídeo
+    servicio: Contenido
+    senales: [SIN_VIDEO]
+    sin: [RUNNING_META_ADS]
+  - id: reserva_contenido
+    nombre: Contenido (reserva)
+    servicio: Contenido
+    grupos: [A]
 """
 
 # dominio: (columnas del CSV, señales)
@@ -107,13 +124,14 @@ def test_grupos_por_servicio_zona_sector_y_tamano(con, lote):
     dental = resultados["dental-sevilla.es"]
     assert (dental.grupo, dental.servicio, dental.oferta_entrada, dental.sector) == \
         ("A", "Captación", "Calculadora", "clínica dental")
-    assert "columna sector del CSV" in dental.empresa.senales["SECTOR_OBJETIVO"].evidencia
+    assert "en sector del CSV" in dental.empresa.senales["SECTOR_OBJETIVO"].evidencia and dental.tipo == "clínica dental"
     tienda = resultados["tienda-murcia.es"]  # señal clave pero sin sector objetivo: B, no A
     assert tienda.grupo == "B" and "pero falta Sector objetivo" in tienda.motivo and tienda.servicio == "Contenido"
     assert resultados["tienda-sevilla.es"].grupo == "descartada"
     assert "Sevilla queda fuera de su zona" in resultados["tienda-sevilla.es"].motivo
     assert "solo para sectores objetivo" in resultados["tienda-sevilla.es"].motivo
-    assert resultados["restaurante.es"].motivo.startswith("sector que no se trabaja: hostelería")
+    restaurante = resultados["restaurante.es"]  # un tipo que no es objetivo no descarta (2026-12-08): misma lógica
+    assert (restaurante.tipo, restaurante.grupo, restaurante.sector) == ("hostelería", "B", "")
     assert resultados["salon.es"].grupo == "B" and resultados["salon.es"].servicio == "Captación"  # objetivo manda
     assert resultados["pequena.es"].motivo.startswith("demasiado pequeña: 2 empleados")
     sin_zona = resultados["sin-zona.es"]
@@ -130,7 +148,23 @@ def test_smartlead_lleva_servicio_y_oferta(con, lote, tmp_path):
     assert filas["dental-sevilla.es"]["servicio"] == "Captación"
     assert filas["dental-sevilla.es"]["oferta_entrada"] == "Calculadora"
     assert filas["tienda-murcia.es"]["oferta_entrada"] == "Auditoría"
-    assert "restaurante.es" not in filas and "tienda-sevilla.es" not in filas
+    assert "tienda-sevilla.es" not in filas and filas["restaurante.es"]["sector"] == ""
+
+
+def test_plantilla_de_cada_empresa(con, lote, tmp_path):
+    resultados = {r.empresa.fila["dominio"]: r for r in puntuar(con, lote, cargar_ficha("prueba"), "prueba")}
+    assert resultados["dental-sevilla.es"].plantilla == "captacion_meta"
+    assert resultados["tienda-murcia.es"].plantilla == "meta_y_video"  # la primera que encaja manda
+    assert resultados["restaurante.es"].plantilla == "contenido_sin_video"
+    assert resultados["salon.es"].plantilla == ""  # Captación sin píxel: ninguna encaja
+    assert resultados["tienda-sevilla.es"].plantilla == ""  # descartada
+    resumen = exportar(con, lote, "l2", cargar_ficha("prueba"), "prueba")
+    import csv
+
+    with (tmp_path / "exportaciones" / "l2" / "smartlead.csv").open(encoding="utf-8") as archivo:
+        filas = {f["website"]: f for f in csv.DictReader(archivo)}
+    assert filas["dental-sevilla.es"]["plantilla"] == "captacion_meta" and filas["salon.es"]["plantilla"] == ""
+    assert resumen.sin_plantilla == 1
 
 
 def test_senales_de_sector():
@@ -139,8 +173,11 @@ def test_senales_de_sector():
     html = ('<html><head><title>Hotel Mar Menor</title></head><body><h2>Restaurante con vistas</h2>'
             '<h3>Clínica dental</h3></body></html>')
     objetivo = senal("SECTOR_OBJETIVO", contexto(html, ficha=ficha))
-    assert objetivo.valor == "hotel" and "título" in objetivo.evidencia  # el título manda
-    assert senal("SECTOR_DESCARTADO", contexto(html, ficha=ficha)).valor == "hostelería"
+    assert objetivo.valor == "hotel" and "título" in objetivo.evidencia  # el título pesa más que los encabezados
+    assert senal("SECTOR_DESCARTADO", contexto(html, ficha=ficha)).valor is False  # un solo tipo por empresa
+    assert senal("TIPO_NEGOCIO", contexto(html, ficha=ficha)).valor == "hotel"
+    bar = '<html><head><title>Restaurante El Puerto</title></head><body><h2>Hotel cercano</h2></body></html>'
+    assert senal("SECTOR_DESCARTADO", contexto(bar, ficha=ficha)).valor == "hostelería"
     neutro = "<html><head><title>Ferretería López</title></head></html>"
     assert senal("SECTOR_OBJETIVO", contexto(neutro, ficha=ficha)).valor is False
     assert senal("SECTOR_OBJETIVO", contexto(neutro, ficha={})).valor is None
@@ -151,6 +188,8 @@ def test_ficha_de_mafix():
     assert [s["nombre"] for s in ficha["servicios"]] == ["Sistema de captación", "Sistema de contenido"]
     assert ficha["servicios"][1]["provincias"] == ["Albacete", "Alicante", "Almería", "Murcia", "Valencia"]
     assert "hostelería" in ficha["sectores_descartados"] and ficha["requisitos_a"] == ["SECTOR_OBJETIVO"]
+    ids = [p["id"] for p in ficha["plantillas"]]
+    assert ids[0] == "anuncios_y_redes_paradas" and ids[-1] == "contenido_general" and len(ids) == len(set(ids))
 
 
 @pytest.mark.parametrize("cambio, error", [
@@ -159,6 +198,12 @@ def test_ficha_de_mafix():
     ({"requisitos_a": ["NO_EXISTE"]}, "NO_EXISTE"),
     ({"sectores_objetivo": {"dental": []}}, "sector sin palabras"),
     ({"empleados": {"min": -1}}, "empleados"),
+    ({"plantillas": [{"id": "a", "nombre": "A"}, {"id": "a", "nombre": "B"}]}, "repetida"),
+    ({"plantillas": [{"id": "ninguna", "nombre": "A"}]}, "no puede ser el id"),
+    ({"plantillas": [{"id": "a", "nombre": "A", "servicio": "No existe"}]}, "No existe"),
+    ({"plantillas": [{"id": "a", "nombre": "A", "alguna": [["NO_EXISTE"]]}]}, "NO_EXISTE"),
+    ({"plantillas": [{"id": "Con espacios", "nombre": "A"}]}, "plantillas.0.id"),
+    ({"plantillas": [{"id": "a", "nombre": "A", "grupos": ["Z"]}]}, "grupos no válidos"),
 ])
 def test_ficha_con_errores(cambio, error):
     from radar.errores import ErrorRadar
@@ -180,6 +225,9 @@ def test_panel_filtra_por_servicio_y_muestra_la_oferta(con, lote):
     dental = con.execute("SELECT id FROM empresas WHERE dominio = 'dental-sevilla.es'").fetchone()[0]
     ficha = c.get(f"/empresas/{dental}?lote={lote}").text
     assert "Oferta de entrada" in ficha and "Calculadora" in ficha and "(Sevilla)" not in ficha.split("<h1>")[0]
+    assert "Plantilla de Smartlead" in ficha and "captacion_meta" in ficha
+    html = c.get(f"/lotes/{lote}?plantilla=captacion_meta&plantilla=ninguna").text
+    assert "dental-sevilla.es" in html and "salon.es" in html and "tienda-murcia.es" not in html
 
 
 # --- Hallazgos de la revisión --------------------------------------------------------------------
@@ -207,7 +255,7 @@ def test_sector_guardado_que_ya_no_esta_en_la_ficha_no_cuenta(con, lote, tmp_pat
     (tmp_path / "clientes" / "prueba.yaml").write_text(
         FICHA.replace("  salón de celebraciones: [salón de celebraciones]\n", ""), encoding="utf-8")
     salon = {r.empresa.fila["dominio"]: r for r in puntuar(con, lote, cargar_ficha("prueba"), "prueba")}["salon.es"]
-    assert salon.motivo.startswith("sector que no se trabaja: hostelería")  # ya no lo rescata
+    assert (salon.tipo, salon.sector, salon.grupo) == ("hostelería", "", "C")  # ya no lo rescata (ni lo descarta)
 
 
 def test_bodega_suelta_no_rescata_un_bar_en_la_ficha_de_mafix():

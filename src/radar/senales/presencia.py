@@ -2,13 +2,18 @@
 
 import re
 from datetime import date
+from statistics import median
 from urllib.parse import urljoin, urlsplit
 
+from bs4 import BeautifulSoup
 from protego import Protego
 
+from radar.cartera import (Cartera, fotos_de_ficha, leer_cartera, precio_de_ficha, urls_con_fecha,
+                           video_de_ficha)
+from radar.navegador import renderizada
 from radar.perfil import UMBRAL_PAGINAS, contar_urls_sitemap, es_indice_sitemap, subsitemaps_de
 from radar.senales.catalogo import Observacion, desconocido, senal
-from radar.senales.contexto import Contexto, compactar, contiene_palabra, patrones
+from radar.senales.contexto import MAX_HTML, Contexto, compactar, contiene_palabra, enlace_dice, patrones, sin_tildes
 
 ESTADOS_SIN_WEB = ("sin_web", "no_encontrada", "caida", "aparcada")
 _URL = re.compile(rb"<url[\s>](.*?)</url>", re.IGNORECASE | re.DOTALL)
@@ -50,6 +55,9 @@ def categoria_de(nombre: str) -> str:
 
 
 def web_js(ctx: Contexto) -> bool:
+    """La portada que se lee casi no tiene texto. Si ya se pintó con el navegador (`radar renderizar`), no."""
+    if renderizada(ctx):
+        return False
     return len(ctx.texto_visible) < patrones("patrones_senales")["web_js_min_caracteres"]
 
 
@@ -94,6 +102,9 @@ def web_pintada_con_js(ctx: Contexto) -> Observacion:
     if motivo := ctx.falta_web():
         return desconocido(motivo)
     caracteres = len(ctx.texto_visible)
+    if renderizada(ctx):
+        return Observacion(True, f"se pinta con JavaScript; leída con navegador: {caracteres} caracteres de texto",
+                           ctx.portada.url, "alta")
     if web_js(ctx):
         return Observacion(True, f"solo {caracteres} caracteres de texto en la portada", ctx.portada.url, "media")
     return Observacion(False, f"{caracteres} caracteres de texto en la portada", ctx.portada.url, "alta")
@@ -283,3 +294,185 @@ def _en_el_pie(etiqueta) -> bool:
         if "footer" in marcas or "pie" in marcas.split("-"):
             return True
     return False
+
+
+# --- Inmobiliarias: cartera y captación de propietarios (docs/06, ampliaciones 15 y 16) -----------------
+
+
+def _cartera(ctx: Contexto) -> Cartera | None:
+    if "cartera" not in ctx.memo:
+        sitemap = ctx.sitemap
+        listados = subsitemaps_de(sitemap.cuerpo) if sitemap and sitemap.cuerpo and es_indice_sitemap(sitemap.cuerpo) else []
+        ctx.memo["cartera"] = leer_cartera(sitemap, ctx.subsitemaps, listados, ctx.hoy)
+    return ctx.memo["cartera"]
+
+
+def _sin_sitemap(ctx: Contexto) -> str | None:
+    if motivo := ctx.falta_web():
+        return motivo
+    if not ctx.sitemap or not ctx.sitemap.cuerpo:
+        return "sin sitemap"
+    return None
+
+
+@senal("CARTERA_GRANDE", "Mucha cartera", "50 inmuebles o más en el sitemap (sin contar dos veces los idiomas).")
+def cartera_grande(ctx: Contexto) -> Observacion:
+    if motivo := _sin_sitemap(ctx):
+        return desconocido(motivo)
+    cartera = _cartera(ctx)
+    if cartera is None:
+        return desconocido("el sitemap no lista fichas de inmueble")
+    minimo = patrones("patrones_senales")["cartera"]["minimo_grande"]
+    cuantos = f"{cartera.inmuebles} inmuebles" if cartera.completa else f"al menos {cartera.inmuebles} inmuebles"
+    evidencia = f"{cuantos} en el sitemap (mínimo: {minimo})"
+    if cartera.inmuebles >= minimo:
+        return Observacion(True, evidencia, cartera.url, "alta")
+    if not cartera.completa:
+        return desconocido(evidencia + "; quedan sub-sitemaps de inmuebles sin leer")
+    return Observacion(False, evidencia, cartera.url, "alta")
+
+
+@senal("CARTERA_ACTIVA", "Cartera que se mueve",
+       "5 inmuebles o más del sitemap con cambios en los últimos 30 días (altas o actualizaciones).")
+def cartera_activa(ctx: Contexto) -> Observacion:
+    if motivo := _sin_sitemap(ctx):
+        return desconocido(motivo)
+    cartera = _cartera(ctx)
+    if cartera is None:
+        return desconocido("el sitemap no lista fichas de inmueble")
+    if cartera.recientes is None:
+        return desconocido(cartera.motivo_fechas or "sin fechas")
+    minimo = patrones("patrones_senales")["cartera"]["minimo_recientes"]
+    evidencia = (f"{cartera.recientes} de {cartera.inmuebles} inmuebles con cambios en los últimos {cartera.dias} días"
+                 f" (mínimo: {minimo})")
+    if cartera.recientes >= minimo:
+        # La fecha del sitemap también cambia con un precio nuevo: dice que se mueve, no cuántas altas hay.
+        return Observacion(True, evidencia, cartera.url, "media")
+    # Con sub-sitemaps sin leer puede haber más: un «no» vale menos.
+    return Observacion(False, evidencia, cartera.url, "alta" if cartera.completa else "media")
+
+
+@senal("CAPTA_PROPIETARIOS", "Capta propietarios",
+       "Página para quien quiere vender: «Vende tu casa», «Valoración gratuita»… (enlace de la portada o sitemap).")
+def capta_propietarios(ctx: Contexto) -> Observacion:
+    if motivo := ctx.falta_web():
+        return desconocido(motivo)
+    conf = patrones("patrones_senales")["captacion"]
+    rutas = re.compile(conf["rutas"])
+    de_serie = [sin_tildes(t) for t in conf["de_serie"]]
+
+    def ruta_de_propietarios(url: str) -> bool:
+        tramos = [t for t in urlsplit(url).path.lower().split("/") if t]
+        if tramos and re.fullmatch(r"[a-z]{2}(?:[-_][a-z]{2})?", tramos[0]):
+            tramos = tramos[1:]
+        return bool(tramos) and rutas.match(tramos[0]) is not None
+
+    def es_de_serie(texto: str, url: str) -> bool:
+        return sin_tildes(texto) in de_serie or any(d in url.lower() for d in de_serie)
+
+    # 1. Enlaces de la portada (el menú): por su texto o por su ruta.
+    de_serie_visto = None
+    for url, texto in ctx.enlaces:
+        if ctx.es_externo(url):
+            continue
+        if es_de_serie(texto, url):
+            de_serie_visto = de_serie_visto or (url, texto)
+            continue
+        if enlace_dice(texto, conf["textos"]):
+            return Observacion(True, f"enlace «{compactar(texto)}» en la portada", url, "alta")
+        if ruta_de_propietarios(url):
+            return Observacion(True, f"enlace a {urlsplit(url).path} en la portada", url, "alta")
+    # 2. Páginas del sitemap.
+    for pagina in [ctx.sitemap, *ctx.subsitemaps]:
+        if pagina is None or not pagina.cuerpo:
+            continue
+        for url, _dia in urls_con_fecha(pagina.cuerpo):
+            if ruta_de_propietarios(url) and not es_de_serie("", url):
+                return Observacion(True, f"página {urlsplit(url).path} en el sitemap", url, "alta")
+    if de_serie_visto:
+        url, texto = de_serie_visto
+        return Observacion(True, f"solo el enlace «{compactar(texto) or urlsplit(url).path}» que trae de serie el"
+                           " programa de la web", url, "baja")
+    return Observacion(False, "ningún enlace ni página para propietarios que venden", ctx.portada.url,
+                       confianza_ausencia(ctx))
+
+
+def _fichas_leidas(ctx: Contexto) -> list[dict]:
+    """Lo que dice cada ficha de inmueble que leyó el perfil: precio, fotos y vídeo."""
+    if "fichas" not in ctx.memo:
+        fichas = []
+        for pagina in ctx.inmuebles:
+            if not pagina.cuerpo:
+                continue
+            html = pagina.texto[:MAX_HTML]
+            sopa = BeautifulSoup(html, "lxml")
+            for etiqueta in sopa(["script", "style", "noscript", "template", "svg"]):
+                etiqueta.decompose()
+            titulo = sopa.find("h1")
+            texto = compactar(sopa.get_text(" "))
+            if titulo is not None:  # el precio del inmueble va después del título; antes, el menú y otros
+                inicio = texto.find(compactar(titulo.get_text(" ")))
+                texto = texto[inicio:] if inicio >= 0 else texto
+            fichas.append({"url": pagina.url, "precio": precio_de_ficha(html, texto),
+                           "fotos": fotos_de_ficha(html), "video": video_de_ficha(html.lower())})
+        ctx.memo["fichas"] = fichas
+    return ctx.memo["fichas"]
+
+
+def _sin_fichas(ctx: Contexto) -> str | None:
+    if motivo := ctx.falta_web():
+        return motivo
+    if not _fichas_leidas(ctx):
+        return "no se ha leído ninguna ficha de inmueble (sin fichas en el sitemap o falta repetir el perfil)"
+    return None
+
+
+def _euros(cantidad: float) -> str:
+    return f"{round(cantidad):,} €".replace(",", ".")
+
+
+@senal("CARTERA_PREMIUM", "Inmuebles caros",
+       "Precio medio de venta de las fichas de inmueble leídas desde 400.000 € (producción más cuidada).")
+def cartera_premium(ctx: Contexto) -> Observacion:
+    if motivo := _sin_fichas(ctx):
+        return desconocido(motivo)
+    conf = patrones("patrones_senales")["fichas"]
+    fichas = _fichas_leidas(ctx)
+    precios = [f["precio"] for f in fichas if f["precio"] and f["precio"] >= conf["precio_minimo_venta"]]
+    if not precios:
+        return desconocido(f"ninguna de las {len(fichas)} fichas leídas trae un precio de venta reconocible")
+    medio = median(precios)
+    evidencia = (f"precio medio de {len(precios)} inmuebles en venta: {_euros(medio)}"
+                 f" (desde {_euros(conf['precio_premium'])})")
+    return Observacion(medio >= conf["precio_premium"], evidencia, fichas[0]["url"],
+                       "alta" if len(precios) >= 2 else "media")
+
+
+@senal("POCAS_FOTOS", "Pocas fotos por inmueble", "Menos de 10 fotos de media en las fichas de inmueble leídas.")
+def pocas_fotos(ctx: Contexto) -> Observacion:
+    if motivo := _sin_fichas(ctx):
+        return desconocido(motivo)
+    fichas = _fichas_leidas(ctx)
+    fotos = [f["fotos"] for f in fichas]
+    if not any(fotos):
+        return desconocido("las fichas no tienen fotos en el HTML (la galería se carga con JavaScript)")
+    minimo = patrones("patrones_senales")["fichas"]["minimo_fotos"]
+    media = median(fotos)
+    evidencia = f"{media:g} fotos de media en {len(fichas)} inmuebles (mínimo: {minimo})"
+    # Algunas galerías cargan el resto de fotos al abrirlas: un «pocas» vale menos que un «muchas».
+    return Observacion(media < minimo, evidencia, fichas[0]["url"], "media" if media < minimo else "alta")
+
+
+@senal("INMUEBLES_SIN_VIDEO", "Inmuebles sin vídeo",
+       "Ninguna de las fichas de inmueble leídas tiene vídeo ni tour virtual.")
+def inmuebles_sin_video(ctx: Contexto) -> Observacion:
+    if motivo := _sin_fichas(ctx):
+        return desconocido(motivo)
+    fichas = _fichas_leidas(ctx)
+    con_video = [f for f in fichas if f["video"]]
+    if con_video:
+        f = con_video[0]
+        return Observacion(False, f"{len(con_video)} de {len(fichas)} inmuebles con vídeo o tour ({f['video']})",
+                           f["url"], "alta")
+    return Observacion(True, f"ninguno de los {len(fichas)} inmuebles leídos tiene vídeo ni tour virtual",
+                       fichas[0]["url"], "alta" if len(fichas) >= 2 else "media")

@@ -77,6 +77,7 @@ class Contexto:
     paginas: dict[str, PaginaGuardada] = field(default_factory=dict)
     subsitemaps: list[PaginaGuardada] = field(default_factory=list)
     internas: list[PaginaGuardada] = field(default_factory=list)  # páginas de la fase de decisores
+    inmuebles: list[PaginaGuardada] = field(default_factory=list)  # fichas de inmueble que leyó el perfil
     ficha: dict | None = None
     cliente: str | None = None
     hoy: date = field(default_factory=date.today)
@@ -84,6 +85,8 @@ class Contexto:
     sin_web_origen: str | None = None  # por qué el CSV (Google Maps) no traía web; None si la traía
     web_encontrada: str | None = None  # nombre o manual, si se encontró después (radar buscar-web)
     web_marca: str | None = None  # sin web propia: la página de su oficina en la web de su marca (franquicia)
+    nombre: str | None = None  # nombre de la empresa (del CSV)
+    sector: str | None = None  # columna de sector o categoría del CSV
 
     # --- disponibilidad -------------------------------------------------------------
 
@@ -176,12 +179,12 @@ class Contexto:
 def cargar_contexto(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: int, *,
                     ficha: dict | None = None, cliente: str | None = None, hoy: date | None = None) -> Contexto:
     empresa = con.execute(
-        "SELECT dominio, estado_perfil, perfil_detalle, sin_web_origen, web_encontrada, web_marca FROM empresas"
-        " WHERE id = ?",
+        "SELECT dominio, estado_perfil, perfil_detalle, sin_web_origen, web_encontrada, web_marca, nombre, sector"
+        " FROM empresas WHERE id = ?",
         (empresa_id,)).fetchone()
     ctx = Contexto(empresa["dominio"], empresa["estado_perfil"], empresa["perfil_detalle"],
                    sin_web_origen=empresa["sin_web_origen"], web_encontrada=empresa["web_encontrada"],
-                   web_marca=empresa["web_marca"],
+                   web_marca=empresa["web_marca"], nombre=empresa["nombre"], sector=empresa["sector"],
                    ficha=ficha, cliente=cliente, hoy=hoy or date.today())
     filas = con.execute(
         "SELECT id, tipo, url, estado_http, ruta_cache, cabeceras_json FROM paginas"
@@ -203,6 +206,8 @@ def cargar_contexto(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: i
         )
         if f["tipo"] == "subsitemap":
             ctx.subsitemaps.append(pagina)
+        elif f["tipo"] == "inmueble":
+            ctx.inmuebles.append(pagina)
         elif f["tipo"] in TIPOS_INTERNOS:
             # Si se repite la fase, vale la última descarga de cada URL.
             ctx.internas = [p for p in ctx.internas if p.url != pagina.url] + [pagina]

@@ -135,6 +135,52 @@ def exclusiones_anadir(
 
 
 @app.command()
+def renderizar(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Pintar solo N webs."),
+    forzar: bool = typer.Option(False, "--forzar", help="Volver a pintar las que ya se pintaron."),
+) -> None:
+    """Abre con un navegador sin ventana las portadas hechas con JavaScript (WEB_JS) y guarda lo que pintan."""
+    import asyncio
+
+    from radar.descarga.cache import Cache
+    from radar.descarga.cliente import user_agent
+    from radar.importar import id_de_lote
+    from radar.navegador import chromium, empresas_web_js, renderizar as pintar_lote
+
+    con = conectar(ruta_bd())
+    try:
+        identificador = user_agent(contacto())
+        lote_id = id_de_lote(con, lote)
+    except ErrorRadar as error:
+        _fallar(error)
+    cache = Cache(carpeta_datos())
+    pendientes = empresas_web_js(con, cache, lote_id, forzar=forzar, limite=limite)
+    if pendientes.ya_renderizadas:
+        typer.echo(f"{pendientes.ya_renderizadas} ya se pintaron (--forzar para repetirlas).")
+    if not pendientes.empresas:
+        typer.echo("No hay portadas hechas con JavaScript que pintar (antes, `radar perfil`).")
+        return
+    typer.echo(f"Se van a pintar {len(pendientes.empresas)} portadas con Chromium, de una en una, gratis."
+               f" Identificador: {identificador}")
+
+    async def todo():
+        async with chromium(identificador) as pintar:
+            return await pintar_lote(con, cache, pendientes.empresas, pintar,
+                                     avisar=lambda d, m: typer.echo(f"  {d}: {m}"))
+
+    try:
+        r = asyncio.run(todo())
+    except ImportError:
+        _fallar(ErrorRadar('Falta Playwright. Con el Python de .venv: python -m pip install -e ".[navegador]" y después'
+                           " python -m playwright install chromium"))
+    except ErrorRadar as error:
+        _fallar(error)
+    typer.echo(f"Hecho: {r.pintadas} pintadas ({r.con_texto} ya con texto) · {r.fallidas} fallidas"
+               f" · {r.prohibidas} prohibidas por robots.txt. Repite `radar senales` y `radar decisores`.")
+
+
+@app.command()
 def perfil(
     lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
     limite: int = typer.Option(None, "--limite", min=1, help="Procesar solo N empresas."),
@@ -244,6 +290,59 @@ def buscar_web(
     typer.echo(f"Las webs asignadas quedan pendientes de perfil: radar perfil --lote {lote}")
 
 
+@app.command("buscar-instagram")
+def buscar_instagram(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    max_creditos: float = typer.Option(..., "--max-creditos", min=0, help="Búsquedas de pago como mucho."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Buscar solo N empresas."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación antes de gastar créditos."),
+) -> None:
+    """Busca con SerpApi el Instagram de las empresas que no lo tienen (de pago: 1 búsqueda por empresa).
+
+    Las cuentas que encajan con el nombre quedan propuestas: la extensión las lee y se confirman solas (teléfono o
+    web) o a mano en el panel."""
+    from radar.fuentes import crear_serpapi
+    from radar.fuentes.cliente import ErrorFuente
+    from radar.importar import id_de_lote
+    from radar.instagram_busqueda import buscar_con_buscador, por_buscar_con_buscador
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id = id_de_lote(con, lote)
+    except ErrorRadar as error:
+        _fallar(error)
+    empresas = por_buscar_con_buscador(con, lote_id)[:limite]
+    typer.echo(f"Lote {lote}: {len(empresas)} empresas sin Instagram conocido y sin buscar.")
+    if not empresas:
+        typer.echo("Nada que buscar. No se ha gastado ningún crédito.")
+        return
+    typer.echo(f"Créditos estimados: {len(empresas)} (una búsqueda por empresa) · límite: {max_creditos:g}")
+    try:
+        api = crear_serpapi()
+    except ErrorRadar as error:
+        _fallar(error)
+    try:
+        try:
+            saldo = api.saldo()
+        except ErrorFuente as error:
+            _fallar(error)
+        if saldo is not None:
+            typer.echo(f"Saldo en SerpApi: {saldo:g} búsquedas.")
+        if not si and not typer.confirm("¿Buscar ahora? Gasta créditos reales", default=False):
+            typer.echo("Cancelado. No se ha gastado ningún crédito.")
+            return
+        r = buscar_con_buscador(con, lote_id, empresas, api, max_creditos=max_creditos,
+                                avisar=lambda nombre, texto: typer.echo(f"  {nombre}: {texto}"))
+    finally:
+        api.cerrar()
+    typer.echo(f"Búsquedas: {r['consultas']} · créditos gastados: {r['creditos']:g} · con cuenta propuesta:"
+               f" {r['con_propuesta']}. La extensión de Instagram las leerá en su próxima vuelta.")
+    if r["parada"]:
+        typer.echo(f"Parada: {r['parada']}. Quedan {r['sin_hacer']} sin buscar.")
+        if r["errores"] or "sin créditos" in r["parada"]:
+            raise typer.Exit(code=1)
+
+
 def _buscar_web_con_buscador(con, lote, lote_id, limite, forzar, max_creditos, si, avisar, informar) -> None:
     from radar.buscar_web import ejecutar_buscador, sin_web
     from radar.descarga.cliente import ClienteDescarga
@@ -310,8 +409,8 @@ def senales(
     if r.sin_perfil:
         typer.echo(f"Para analizar las que faltan: radar perfil --lote {lote}")
     if not r.ficha:
-        typer.echo("Aviso: el cliente del lote no tiene ficha en clientes/; ES_COMPETIDOR y HIRING_ROLE"
-                   " quedan como desconocidas.")
+        typer.echo("Aviso: el cliente del lote no tiene ficha en clientes/; el sector objetivo y HIRING_ROLE"
+                   " quedan como desconocidos.")
     typer.echo(f"Observaciones nuevas o cambiadas: {r.nuevas} · sin cambios: {r.sin_cambios}.")
     nombres = {id_senal: d.nombre for id_senal, d in catalogo().items()}
     if r.positivas:
@@ -375,6 +474,8 @@ def decisores(
                + (f" ({r.de_otras_fuentes} del CSV, el BORME o Hunter)." if r.de_otras_fuentes else "."))
     typer.echo(f"Emails: {r.emails_publicados} de persona publicados · {r.deducidos} deducidos"
                f" ({r.con_formato} empresas con formato aprendido) · {r.genericos} genéricos.")
+    if r.genericos_csv:
+        typer.echo(f"Genéricos de la columna Email del CSV en empresas cuya web no se puede leer: {r.genericos_csv}.")
     if not r.ficha:
         typer.echo("Aviso: el cliente del lote no tiene ficha en clientes/; se usan los cargos por defecto.")
     if r.errores:
@@ -449,6 +550,8 @@ def verificar(
         typer.echo(f"Por comprobar: {len(plan.pendientes)} emails · ya comprobados (caché): {plan.en_cache}"
                    f" · excluidos: {plan.excluidos} · genéricos sin verificar: {plan.genericos_omitidos}"
                    f" · candidatos de personas ya verificadas: {plan.persona_ya_verificada}")
+        if plan.sin_correo:
+            typer.echo(f"Sin verificar porque su dominio no recibe correo (sin MX): {plan.sin_correo} emails.")
         if plan.alternativas:
             typer.echo(f"Plan B: {plan.alternativas} genéricos de empresas con persona, al final y solo si su persona"
                        " se queda sin email verificado.")
@@ -693,7 +796,39 @@ def indexar_borme(
     typer.echo("Siguiente: radar borme --lote <lote>")
 
 
-def _borme_propio(lote: str, limite: int | None, todas: bool, forzar: bool) -> None:
+def _poner_al_dia_borme(con, lote_id: int) -> None:
+    """Antes de buscar, los días nuevos del índice de las provincias del lote ya indexadas (docs/06, ampliación 4)."""
+    import asyncio
+    from datetime import date
+
+    from radar.descarga.cliente import ClienteDescarga
+    from radar.fuentes.boe import MAX_BYTES, indexar, plan_al_dia
+    from radar.puntuacion import cargar_empresas, provincia_empresa
+
+    provincias = sorted({p for e in cargar_empresas(con, lote_id) if (p := provincia_empresa(e))})
+    hoy = date.today()
+    plan = plan_al_dia(con, provincias, hoy)
+    if plan is None or not plan.pendientes:
+        return
+    cliente = ClienteDescarga(contacto(), max_bytes=MAX_BYTES)
+    typer.echo(f"Poniendo al día el índice del BORME ({', '.join(plan.provincias)}): {len(plan.pendientes)} días"
+               f" desde el {plan.desde}, hasta {plan.peticiones()} peticiones al BOE, gratis."
+               " (--sin-actualizar para saltarlo)")
+
+    async def correr():
+        async with cliente:
+            return await indexar(con, plan, cliente, hoy=hoy)
+
+    try:
+        r = asyncio.run(correr())
+    except KeyboardInterrupt:
+        typer.echo("Cortado. Lo indexado queda guardado.")
+        raise typer.Exit(code=130)
+    typer.echo(f"Índice al día: {r.dias} días · {r.anuncios} anuncios nuevos."
+               + (f" Parada: {r.parada}; se busca con lo que hay." if r.parada else ""))
+
+
+def _borme_propio(lote: str, limite: int | None, todas: bool, forzar: bool, actualizar: bool = True) -> None:
     """`radar borme` con el índice propio (gratis)."""
     from radar.descarga.cache import Cache
     from radar.descarga.cliente import ClienteDescarga
@@ -703,6 +838,8 @@ def _borme_propio(lote: str, limite: int | None, todas: bool, forzar: bool) -> N
     con = conectar(ruta_bd())
     try:
         lote_id, _cliente, ficha = _lote_y_ficha(con, lote)
+        if actualizar:
+            _poner_al_dia_borme(con, lote_id)
         plan = preparar(con, lote_id, ficha, "boe", todas=todas, forzar=forzar, limite=limite)
         cliente = ClienteDescarga(contacto(), max_bytes=MAX_BYTES)
     except ErrorRadar as error:
@@ -753,6 +890,8 @@ def borme(
     probar: bool = typer.Option(False, "--probar", help="Solo probar las credenciales de LibreBOR en su sandbox"
                                                         " (gratis)."),
     si: bool = typer.Option(False, "--si", help="No pedir confirmación (LibreBOR)."),
+    sin_actualizar: bool = typer.Option(False, "--sin-actualizar",
+                                        help="No poner antes al día el índice propio con los días nuevos."),
 ) -> None:
     """Busca los administradores de cada sociedad en el BORME: con el índice propio (gratis; antes radar
     indexar-borme) o, con --librebor, vía LibreBOR (gasta créditos)."""
@@ -769,7 +908,7 @@ def borme(
     if max_creditos is not None:
         _fallar(ErrorRadar("--max-creditos es para LibreBOR: añade --librebor. Sin él, radar borme usa el índice"
                            " propio, que es gratis."))
-    _borme_propio(lote, limite, todas, forzar)
+    _borme_propio(lote, limite, todas, forzar, actualizar=not sin_actualizar)
 
 
 @app.command()
@@ -852,6 +991,8 @@ def exportar(
                    " atención de quien decide; campaña aparte)")
     typer.echo(f"  completo.csv   {r.empresas} empresas")
     typer.echo(f"  descartes.csv  {r.descartadas} empresas")
+    if r.sin_plantilla:
+        typer.echo(f"Aviso: {r.sin_plantilla} filas sin plantilla (ninguna de la ficha encaja): columna `plantilla` vacía.")
     if r.ya_exportados:
         typer.echo(f"{r.ya_exportados} contactos ya se habían exportado antes y no se repiten (--repetir para incluirlos).")
     if r.anterior:

@@ -17,7 +17,8 @@ from radar.db import ahora
 
 # Sin cookies ni nada que identifique la visita: solo lo que dice qué tecnología usa la web.
 CABECERAS_UTILES = {"content-type", "server", "x-powered-by", "x-generator", "x-shopify-stage", "x-shopid",
-                    "x-wix-request-id", "x-drupal-cache", "x-pingback", "link", "via", "x-hs-cache-config"}
+                    "x-wix-request-id", "x-drupal-cache", "x-pingback", "link", "via", "x-hs-cache-config",
+                    "x-radar-navegador"}  # esta la pone Radar: portada pintada con el navegador (navegador.py)
 
 
 class Cache:

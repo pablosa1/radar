@@ -5,7 +5,8 @@ genericos: [hola, info, contacto, contact, hello, informacion, comercial, ventas
             admin, reservas, reserva, pedidos, eventos, gerencia, direccion, recepcion, atencion,
             atencionalcliente, clientes, consultas, citas, marketing, comunicacion, prensa, rrhh,
             empleo, trabajo, trabajaconnosotros, cv, facturacion, contabilidad, soporte, tienda, shop,
-            sales, office, mail, correo, web, webmaster, booking, bookings, privacidad, lopd, rgpd,
+            sales, office, gestion, central, servicioscentrales, administrador, headoffice, kontakt,
+            inmobiliaria, inmo, promociones, expansion, venta, alquiler, alquileres, mail, correo, web, webmaster, booking, bookings, privacidad, lopd, rgpd,
             protecciondedatos, dpo, legal, noreply, no-reply, newsletter, postmaster, abuse]
 
 # Genéricos que no sirven ni como alternativa (no los lee nadie que decida).
@@ -16,6 +17,15 @@ genericos_inutiles: [noreply, no-reply, newsletter, postmaster, abuse, privacida
 dominios_ignorados: [example.com, ejemplo.com, domain.com, dominio.com, email.com, correo.com, tudominio.com,
                      sentry.io, sentry.wixpress.com, wixpress.com, sentry-next.wixpress.com, w3.org,
                      schema.org, yourdomain.com, mysite.com, test.com]
+
+# Palabras del sector que se quitan del dominio para quedarse con el núcleo de la marca:
+# belgeainmobiliaria.com y belgea.es, o grupocoves.es e inmocoves.com, son la misma empresa.
+palabras_sector: [inmobiliarias, inmobiliaria, inmobiliarios, inmobiliario, inmuebles, inmo, grupo,
+                  properties, property, realestate, inversiones, investment, promociones, empresas,
+                  newbuilds, costablanca, homes, home, servicios, asesores, viviendas]
+
+# Partes locales de los ejemplos de los formularios (ejemplo@gmail.com): no son de nadie.
+locales_de_ejemplo: [ejemplo, example, tuemail, tucorreo, youremail, yourname, usuario, nombre, name]
 
 # Dominios de correo gratuito: si todos los emails publicados son de aquí, no se deduce ninguno.
 dominios_gratuitos: [gmail.com, hotmail.com, hotmail.es, outlook.com, outlook.es, yahoo.com, yahoo.es,

@@ -85,13 +85,34 @@ def test_recorrer_y_filtrar_un_lote(cliente, lote):  # noqa: F811
     html = cliente.get(f"/lotes/{lote}").text
     assert _empresas_en(html) == set(CASOS)
     assert "Anuncios" in html or "Meta" in html  # etiqueta de la señal clave
-    assert _empresas_en(cliente.get(f"/lotes/{lote}?grupo=A").text) == {"a.es", "l.es"}
+    # El grupo es el potencial (señal clave), tenga o no ya un email al que escribir; el contacto se filtra aparte.
+    assert _empresas_en(cliente.get(f"/lotes/{lote}?grupo=A").text) == {"a.es", "d.es", "e.es", "f.es", "g.es", "k.es",
+                                                                         "l.es"}
     con_meta = _empresas_en(cliente.get(f"/lotes/{lote}?senal=RUNNING_META_ADS").text)
     assert con_meta == {"a.es", "d.es", "e.es", "f.es", "g.es", "h.es", "j.es", "k.es"}
-    assert _empresas_en(cliente.get(f"/lotes/{lote}?senal=RUNNING_META_ADS&grupo=C").text) == {"d.es", "e.es"}
+    assert _empresas_en(cliente.get(f"/lotes/{lote}?grupo=A&contacto=listo").text) == {"a.es", "l.es"}
+    assert _empresas_en(cliente.get(f"/lotes/{lote}?contacto=generico").text) == {"d.es"}
+    assert "listo para escribir" in html and "Tipo de negocio" in html
     assert _empresas_en(cliente.get(f"/lotes/{lote}?email=sin_verificar").text) == {"d.es", "k.es"}  # d: genérico
     assert _empresas_en(cliente.get(f"/lotes/{lote}?municipio=Madrid").text) == {"j.es"}
     assert _empresas_en(cliente.get(f"/lotes/{lote}?senal=revision_manual:redes_abandonadas").text) == {"l.es"}
+
+
+def test_filtros_de_varios_valores_y_buscar(cliente, lote):  # noqa: F811
+    def en(consulta):
+        return _empresas_en(cliente.get(f"/lotes/{lote}?{consulta}").text)
+
+    a, b = en("grupo=A"), en("grupo=B")
+    assert en("grupo=A&grupo=B") == a | b and b  # dentro de un filtro, basta con uno
+    assert en("grupo=A&grupo=B&contacto=listo") == (a | b) & en("contacto=listo")  # entre filtros, todos
+    meta, manual = en("senal=RUNNING_META_ADS"), en("senal=revision_manual:redes_abandonadas")
+    assert en("senal=RUNNING_META_ADS&senal=revision_manual:redes_abandonadas") == meta | manual
+    assert en("senal=RUNNING_META_ADS&senal=revision_manual:redes_abandonadas&senal_modo=todas") == meta & manual
+    assert en("municipio=Madrid&municipio=madrid") == {"j.es"}
+    assert en("buscar=j.es") == {"j.es"} and en("buscar=MADRID") == {"j.es"}  # sin mayúsculas ni tildes
+    html = cliente.get(f"/lotes/{lote}?grupo=A&grupo=B").text
+    assert 'name="grupo" value="A" checked' in html and 'name="grupo" value="C" ' in html
+    assert 'value="C" checked' not in html
 
 
 def test_lote_que_no_existe(cliente):
@@ -115,6 +136,8 @@ def test_ficha_con_evidencia_origen_y_fecha(cliente, con, lote):  # noqa: F811
     assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html
     assert "Ana Gil Ruiz" in html and "ana@a.es" in html and "verificado" in html
     assert "Historial de señales" in html
+    assert "facebook.com/ads/library/?active_status=active" in html and "country=ES" in html  # ampliación 7
+    assert '<option value="anuncios_con_video">' in html
 
 
 def test_empresa_que_no_existe(cliente):
