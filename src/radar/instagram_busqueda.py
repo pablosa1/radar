@@ -44,10 +44,40 @@ def palabras(nombre: str | None) -> list[str]:
     return [p for p in _palabras(nombre or "") if p not in _VACIAS and len(p) >= 3]
 
 
+def nombre_principal(nombre: str | None) -> str:
+    """El nombre sin lo que va tras un guion, una barra o un paréntesis, que suele ser la oficina
+    ("LÓPEZ de inmuebles - centro" → "LÓPEZ de inmuebles"). Si no queda nada, el entero."""
+    principal = re.split(r"\s+[-–—|·]\s+|\s*[(|·]", nombre or "")[0].strip()
+    return principal if palabras(principal) else (nombre or "")
+
+
 def consulta(nombre: str | None) -> str:
-    """Lo que se escribe en la búsqueda de Instagram: el nombre de la tabla, sin forma jurídica."""
-    texto = " ".join(" ".join(_palabras(nombre or "")).split())
+    """Lo que se escribe en la búsqueda de Instagram: el nombre de la tabla, sin forma jurídica ni oficina."""
+    texto = " ".join(" ".join(_palabras(nombre_principal(nombre))).split())
     return texto[:MAX_CONSULTA].strip()
+
+
+def marca_web(dominio: str | None) -> str | None:
+    """El nombre de su web, para la segunda búsqueda: "pisos-ejemplo.com" → "pisosejemplo". None si es corto
+    o es una palabra suelta del sector o genérica (inmobiliaria.es, pisos.com): encajaría con cualquier cuenta."""
+    from radar import emails as em
+    from radar.decisores import _marca
+
+    marca = re.sub(r"[^a-z0-9]", "", _marca(dominio).lower()) if dominio else ""
+    if len(marca) < 5 or marca in set(em.palabras_sector()) | GENERICAS:
+        return None
+    return marca
+
+
+def encaja_con_la_web(dominio: str | None, usuario: str, nombre_cuenta: str | None) -> int | None:
+    """1 si el nombre de su web sale entero en el usuario o en el nombre de la cuenta (@pisosejemplo,
+    «Pisos Ejemplo»); None si no."""
+    marca = marca_web(dominio)
+    if marca is None:
+        return None
+    junto_usuario = re.sub(r"[^a-z0-9]", "", sin_tildes(usuario or "").lower())
+    junto_cuenta = re.sub(r"[^a-z0-9]", "", sin_tildes(nombre_cuenta or "").lower())
+    return 1 if marca in junto_usuario or marca in junto_cuenta else None
 
 
 def encaja(nombre: str | None, usuario: str, nombre_cuenta: str | None) -> int | None:
@@ -55,11 +85,13 @@ def encaja(nombre: str | None, usuario: str, nombre_cuenta: str | None) -> int |
 
     Encaja si salen todas sus palabras distintivas (las que no están en GENERICAS; si todas lo son, todas),
     como palabra del nombre de la cuenta o dentro del usuario ("solvia" en @solvia_alicante). Los puntos son
-    cuántas de sus palabras salen."""
+    cuántas de sus palabras salen. La oficina (lo que va tras un guion o un paréntesis) no hace falta que salga,
+    pero suma puntos: entre varias cuentas de una franquicia, gana la de esa oficina."""
+    principales = palabras(nombre_principal(nombre))
     todas = palabras(nombre)
-    if not todas:
+    if not principales:
         return None
-    clave = [p for p in todas if p not in GENERICAS] or todas
+    clave = [p for p in principales if p not in GENERICAS] or principales
     usuario = sin_tildes(usuario or "").lower()
     trozos_usuario = set(re.split(r"[._]+", usuario))
     junto_usuario = re.sub(r"[^a-z0-9]", "", usuario)
@@ -79,11 +111,14 @@ def encaja(nombre: str | None, usuario: str, nombre_cuenta: str | None) -> int |
 # --- Cola -----------------------------------------------------------------------------------------
 
 def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
-    """Empresas del lote sin Instagram conocido, con nombre y sin buscar todavía. Primero las que no tienen web
-    propia o cuya web bloquea a Radar con un antibots (decidido por el usuario el 2026-12-07); después, las que
-    tienen web pero no enlaza ningún Instagram (decidido por el usuario el 2026-12-08, para no pagar SerpApi).
-    De estas solo las que ya tienen la señal REDES_ENLAZADAS calculada: sin ella no se sabe si lo enlaza."""
-    from radar.instagram_extension import usuario_de
+    """Empresas del lote sin Instagram conocido y con nombre. Primero las que no tienen web propia o cuya web
+    bloquea a Radar con un antibots (decidido por el usuario el 2026-12-07); después, las que tienen web pero no
+    enlaza ningún Instagram (2026-12-08, para no pagar SerpApi; solo si ya se calculó REDES_ENLAZADAS: sin ella
+    no se sabe si lo enlaza). Una cuenta enlazada que no existe cuenta como ninguna (2026-12-09).
+
+    Se busca el nombre (sin la oficina); si esa búsqueda no dio ninguna cuenta que encaje y la empresa tiene web,
+    una segunda vez con el nombre de su web (pisosejemplo)."""
+    from radar.instagram_extension import cuentas_inexistentes, usuario_de, usuario_vivo
     from radar.puntuacion import cargar_empresas
 
     ids = [f[0] for f in con.execute(
@@ -93,23 +128,40 @@ def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
         (lote_id,))]
     if not ids:
         return []
-    buscadas = {f[0] for f in con.execute("SELECT DISTINCT empresa_id FROM instagram_busquedas")}
+    hechas: dict[int, list[tuple[str, int]]] = {}
+    for f in con.execute("SELECT empresa_id, consulta, encajan FROM instagram_busquedas ORDER BY id"):
+        hechas.setdefault(f[0], []).append((f[1] or "", f[2] or 0))
     con_cuenta = {f[0] for f in con.execute(
         "SELECT DISTINCT empresa_id FROM instagram_candidatos WHERE resultado != 'descartada'")}
+    inexistentes = cuentas_inexistentes(con)
     sin_web, con_web = [], []
     for e in cargar_empresas(con, lote_id, ids):
-        if e.excluida or e.id in buscadas or e.id in con_cuenta or usuario_de(e) is not None:
+        if e.excluida or e.id in con_cuenta or usuario_vivo(e, inexistentes) is not None:
             continue
         web_legible = e.fila.get("dominio") and e.fila.get("estado_perfil") == "ok"
-        if web_legible:
+        if web_legible and usuario_de(e) is None:  # si enlaza una que no existe, ya se sabe lo que enlaza
             redes = e.senales.get("REDES_ENLAZADAS")
             if redes is None or not isinstance(redes.valor, list):
                 continue  # su web aún no se ha mirado (o no se pudo): quizá lo enlaza
-        texto = consulta(e.fila.get("nombre"))
+        texto = siguiente_consulta(e.fila.get("nombre"), e.fila.get("dominio"), hechas.get(e.id, []))
         if texto:
             (con_web if web_legible else sin_web).append(
                 {"tipo": "buscar", "empresa_id": e.id, "nombre": e.fila.get("nombre") or "", "consulta": texto})
     return sin_web + con_web
+
+
+def siguiente_consulta(nombre: str | None, dominio: str | None, hechas: list[tuple[str, int]]) -> str | None:
+    """Qué buscar ahora: el nombre si no se ha buscado nada; el nombre de su web si lo anterior no dio ninguna
+    cuenta que encaje y aún no se buscó; si no, nada (como mucho dos búsquedas por empresa)."""
+    if not hechas:
+        return consulta(nombre) or marca_web(dominio)
+    marca = marca_web(dominio)
+    ya = {re.sub(r"[^a-z0-9]", "", sin_tildes(c).lower()) for c, _n in hechas}
+    if any(n for _c, n in hechas) or marca is None or len(hechas) >= 2:
+        return None
+    if any(marca in c for c in ya):  # la primera ya fue el nombre de la web (o lo contenía)
+        return None
+    return marca
 
 
 def candidata(con: sqlite3.Connection, empresa_id: int) -> str | None:
@@ -153,13 +205,14 @@ def guardar_busqueda(con: sqlite3.Connection, empresa_id: int, cuerpo: dict) -> 
     que la extensión debe leer ahora: la mejor propuesta)."""
     if cuerpo.get("estado") != "resultados":
         raise ErrorRadar("Estado no válido")
-    empresa = con.execute("SELECT nombre FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
+    empresa = con.execute("SELECT nombre, dominio FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
     if empresa is None:
         raise ErrorRadar("No existe esa empresa")
     cuentas = _cuentas(cuerpo)
     texto = " ".join(str(cuerpo.get("consulta") or "").split())[:200] or consulta(empresa["nombre"])
     puntuadas = [(puntos, i, c) for i, c in enumerate(cuentas)
-                 if (puntos := encaja(empresa["nombre"], c["usuario"], c["nombre"])) is not None]
+                 if (puntos := encaja(empresa["nombre"], c["usuario"], c["nombre"])
+                     or encaja_con_la_web(empresa["dominio"], c["usuario"], c["nombre"])) is not None]
     mejores = [c for _p, _i, c in sorted(puntuadas, key=lambda x: (-x[0], x[1]))][:MAX_PROPUESTAS]
     with con:
         con.execute("INSERT INTO instagram_busquedas (empresa_id, consulta, cuentas, encajan, buscada_en)"
@@ -314,9 +367,12 @@ def cuentas_de_resultados(enlaces: list[dict]) -> list[dict]:
 
 
 def por_buscar_con_buscador(con: sqlite3.Connection, lote_id: int) -> list[dict]:
-    """Empresas del lote con nombre, sin Instagram conocido, sin cuenta propuesta y sin buscar todavía."""
-    from radar.instagram_extension import usuario_de
+    """Empresas del lote con nombre, sin Instagram conocido (o con uno enlazado que no existe), sin cuenta
+    propuesta y sin buscar todavía."""
+    from radar.instagram_extension import cuentas_inexistentes, usuario_vivo
     from radar.puntuacion import cargar_empresas
+
+    inexistentes = cuentas_inexistentes(con)
 
     ids = [f[0] for f in con.execute(
         "SELECT e.id FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
@@ -330,7 +386,7 @@ def por_buscar_con_buscador(con: sqlite3.Connection, lote_id: int) -> list[dict]
         f"SELECT id, municipio FROM empresas WHERE id IN ({', '.join('?' * len(ids))})", ids)}
     salida = []
     for e in cargar_empresas(con, lote_id, ids):
-        if e.excluida or e.id in buscadas or e.id in con_cuenta or usuario_de(e) is not None:
+        if e.excluida or e.id in buscadas or e.id in con_cuenta or usuario_vivo(e, inexistentes) is not None:
             continue
         texto = consulta_buscador(e.fila.get("nombre"), municipios.get(e.id))
         if texto:

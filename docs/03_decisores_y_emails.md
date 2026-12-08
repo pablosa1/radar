@@ -131,7 +131,7 @@ Si no hay persona, o no se puede verificar su email, se guarda el mejor genéric
 
 1. Un genérico conocido (`hola`, `info`, `contacto`, `gestion`, `central`…) de su dominio o de **su marca hermana**: la misma marca sin las palabras del sector (`inmobiliaria@norvia.es` para norviainmobiliaria.com, `ventas@inmoteral.com` para grupoteral.es; lista `palabras_sector` en `emails.yaml`).
 2. Un genérico conocido en un correo gratuito (`info.bar@gmail.com` no; `info@gmail.com` sí cuenta como genérico).
-3. El **buzón con el nombre de la marca**, en su dominio o en un correo gratuito: `casaclaramurcia@gmail.com`, `perez@inmobiliariaperez.net`, `holasolarea@gmail.com`. Primero el que es la marca tal cual.
+3. El **buzón con el nombre de la marca**, en su dominio o en un correo gratuito: `casaclaramurcia@gmail.com`, `perez@inmobiliariaperez.net`, `holasolarea@gmail.com`. Primero el que es la marca tal cual. La marca es el nombre de su web o, desde el 2026-12-09, el nombre de la tabla sin la oficina: `lopezdeinmuebles@gmail.com` vale para «LÓPEZ de inmuebles - centro» aunque su web se llame pisos-ejemplo.com.
 4. El buzón de una de sus oficinas en su dominio: `albacete@`, `jumilla@` (un municipio o una provincia).
 
 **Columna Email del CSV** (el de Google Maps la trae: la herramienta que lo hizo los sacó de su web): sus emails cuentan como publicados, con los mismos filtros, y quedan con fuente `csv`. Para asignar uno a una persona tiene que ser del dominio de la empresa (o de su marca hermana) o de un correo gratuito: el de una agencia o una franquicia con el formato de su nombre no es el suyo. Si la web no se puede leer (antibots, caída, robots), de la columna solo se guarda el genérico, elegido con estas mismas reglas, sin tocar nada más de la empresa.

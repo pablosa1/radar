@@ -470,3 +470,24 @@ def test_marca_con_sufijo_doble():
 
     assert _misma_marca("mail.bar.com.es", "bar.es")
     assert not _misma_marca("otra.com.es", "bar.com.es")
+
+
+def test_buzon_de_gmail_con_el_nombre_de_la_empresa_aunque_la_web_se_llame_distinto():
+    # Caso real (inventado aquí): web pisos-ejemplo.com, nombre «LÓPEZ de inmuebles - centro», y el único email
+    # de su página de contacto es lopezdeinmuebles@gmail.com.
+    r = ResultadoDecisores(publicados=["lopezdeinmuebles@gmail.com"], principales=["lopezdeinmuebles@gmail.com"])
+    deducir_emails(r, "pisos-ejemplo.com")
+    assert r.emails == []  # sin el nombre no se sabe que es suyo
+    deducir_emails(r, "pisos-ejemplo.com", nombre="LÓPEZ de inmuebles - centro")
+    assert [(e["email"], e["tipo"]) for e in r.emails] == [("lopezdeinmuebles@gmail.com", "generico")]
+    # Un Gmail que no se parece ni a la web ni al nombre sigue sin valer.
+    r = ResultadoDecisores(publicados=["otracosa@gmail.com"], principales=["otracosa@gmail.com"])
+    deducir_emails(r, "pisos-ejemplo.com", nombre="LÓPEZ de inmuebles - centro")
+    assert r.emails == []
+
+
+def test_nombre_de_tabla_generico_no_hace_suyo_un_gmail():
+    from radar.decisores import nombres_juntos
+
+    assert nombres_juntos("Inmobiliaria") == set()
+    assert nombres_juntos("LÓPEZ de inmuebles - centro") == {"lopezdeinmuebles", "lopezdeinmueblescentro"}
