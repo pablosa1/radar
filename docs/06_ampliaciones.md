@@ -1,30 +1,30 @@
 # 06. Ampliaciones posibles
 
-Ideas para después de la versión 1. Cada una se decide antes con el usuario. **Hechas:** 15, 16 y 18 (2026-12-08); el resto, no. Las que necesitan una dependencia nueva, algo de pago o tocar la configuración del equipo lo dicen.
+Ideas para después de la versión 1. Cada una se decide antes con el usuario. **Hechas:** 1, 2, 4, 8, 12, 15, 16, 17, 18 y 19, y el primer paso de 7 (2026-12-08). **Descartada por ahora:** 5. Esperan decisión del usuario: 3 y 6; el resto, no. Las que necesitan una dependencia nueva, algo de pago o tocar la configuración del equipo lo dicen.
 
 ## Resumen
 
 | # | Ampliación | Qué gana | Coste | Necesita | Esfuerzo |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Formatos de email aprendidos | Acertar el email a la primera; menos créditos | 0 € | Unos cientos de verificaciones reales | Medio |
-| 2 | Proveedor de correo por MX | Mejor formato; no gastar en dominios sin correo | 0 € | `dnspython` (dependencia nueva) | Pequeño |
+| 1 | **Hecha.** Formatos de email aprendidos | Acertar el email a la primera; menos créditos | 0 € | Unos cientos de verificaciones reales | Medio |
+| 2 | **Hecha.** Proveedor de correo por MX | Mejor formato; no gastar en dominios sin correo | 0 € | `dnspython` (dependencia nueva) | Pequeño |
 | 3 | Resultados de Smartlead | Rebotes y bajas de vuelta a Radar; saber qué señales funcionan | 0 € | Un export de Smartlead de ejemplo | Medio |
-| 4 | Índice del BORME al día | No olvidarse de actualizarlo | 0 € | Nada, o una tarea programada de Windows | Pequeño |
-| 5 | Autores del blog (RSS) | Algún nombre más en webs sin página de equipo | 0 € | 1 petición más por empresa | Pequeño |
+| 4 | **Hecha.** Índice del BORME al día | No olvidarse de actualizarlo | 0 € | Nada, o una tarea programada de Windows | Pequeño |
+| 5 | **Descartada por ahora.** Autores del blog (RSS) | Algún nombre más en webs sin página de equipo | 0 € | 1 petición más por empresa | Pequeño |
 | 6 | Conservación automática | Cumplir el plazo que fije el abogado | 0 € | El plazo | Pequeño |
-| 7 | Anuncios activos confirmados | Pasar de "tiene el píxel" a "anuncia ahora" | 0 € | Cuenta de desarrollador de Meta y decidir si encaja en las reglas | Medio |
-| 8 | Webs hechas con JavaScript | Leer Wix y similares | 0 € | Playwright y un navegador (dependencia grande) | Medio |
+| 7 | **Primer paso hecho (a mano).** Anuncios activos confirmados | Pasar de "tiene el píxel" a "anuncia ahora" | 0 € | Cuenta de desarrollador de Meta y decidir si encaja en las reglas | Medio |
+| 8 | **Hecha.** Webs hechas con JavaScript | Leer Wix y similares | 0 € | Playwright y un navegador (dependencia grande) | Medio |
 | 9 | IA para casos difíciles | Nombres y cargos en párrafos libres | Por uso | Clave de API y visto bueno del abogado | Medio |
 | 10 | Subir a Smartlead por API | Quitar la importación a mano | 0 € | Clave de Smartlead | Pequeño |
 | 11 | Instagram por API oficial | Descartada: se usa la extensión de Instagram | — | — | — |
-| 12 | Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | SerpApi ya se usa para encontrar webs (`radar buscar-web --buscador`); falta usarlo para las redes | Pequeño |
+| 12 | **Hecha (Instagram).** Encontrar perfiles con una API de búsqueda | El enlace a sus redes aunque su web no lo ponga | Según el servicio | SerpApi ya se usa para encontrar webs (`radar buscar-web --buscador`); falta usarlo para las redes | Pequeño |
 | 13 | Calendario de llamadas compartido | Crece y el cliente ven las mismas llamadas, cada una con su ficha, y el cliente marca cómo fue | 0 € o el del calendario/hosting | Elegir cómo compartirlo (calendario por API, `.ics` o página propia) y aprobarlo | Medio |
 | 14 | Respuesta al instante a los interesados | Contestar en segundos y no en horas a quien responde con interés, con el enlace para reservar la llamada | Por uso (IA) y lo que cobre el servicio de envío | Webhook o API de Smartlead, decidir qué se contesta solo y visto bueno del abogado | Medio |
 | 15 | **Hecha.** Volumen de cartera (sitemap) | Inmuebles publicados y altas recientes: `CARTERA_GRANDE`, `CARTERA_ACTIVA` | 0 € | Nada (el sitemap ya se descarga) | Pequeño |
 | 16 | **Hecha.** Tour virtual y captación de propietarios | Matterport y similares en la señal de vídeo; páginas «vende tu casa» o «valoración gratuita» | 0 € | Nada | Pequeño |
-| 17 | Personalización del email con cifras | Cifras listas para la plantilla (`dato_1`, `dato_2`); los casos y la plantilla de cada empresa están en docs/07 | 0 € | Las plantillas de Smartlead | Pequeño |
+| 17 | **Hecha.** Personalización del email con cifras | Cifras listas para la plantilla (`dato_1`, `dato_2`); los casos y la plantilla de cada empresa están en docs/07 | 0 € | Las plantillas de Smartlead | Pequeño |
 | 18 | **Hecha.** Fichas de inmueble | Precio medio (perfil premium), fotos por inmueble y vídeo en las fichas | 0 € | 3 peticiones más por empresa | Medio |
-| 19 | Varias oficinas | Empresas en crecimiento | 0 € | Guardar más de una dirección por empresa | Medio |
+| 19 | **Hecha.** Varias oficinas | Empresas en crecimiento | 0 € | Guardar más de una dirección por empresa | Medio |
 
 ## Detalle
 
@@ -91,10 +91,19 @@ Reglas: solo se contesta solo a "interesado" y con plantillas aprobadas por el c
 - **16.** Tour virtual en 36 webs y vídeo insertado en 25: casi ninguna. Captación de propietarios en unas 200 (el patrón hay que afinarlo).
 - **7.** La API de la biblioteca de anuncios de Meta (`ads_archive`) devuelve todos los anuncios mostrados en la UE, no solo los políticos; se filtra por España y por tipo (imagen o vídeo) y se busca por identificador de página o por palabras. No da gasto ni resultados. Falta comprobar qué verificación pide el acceso. Primer paso, a mano: enlace a la búsqueda en la ficha y campos «anuncios activos» y «solo imagen / usa vídeo» en el estudio de redes.
 
+**Hechas el 2026-12-08** (pedido por el usuario: «todas las que podamos»; aprobó `dnspython` y Playwright con su navegador):
+- **1.** `src/radar/formatos.py`: sin formato propio se prueba primero el que más acierta entre los dominios con el mismo proveedor de correo y, si no hay bastantes, entre todos (30 aciertos como mínimo por grupo). Se cuenta sobre la tabla `emails` (deducidos y «verificado»), sin guardar nada aparte. Por sector no se separa todavía: la categoría de Google Maps viene muy partida, y un lote ya es de un sector. Cuando exista `radar purgar` (6), habrá que guardar el recuento antes de borrar emails.
+- **2.** `src/radar/correo.py` y la migración `018_correo.sql`. Lo usan `radar decisores` (no deduce en dominios sin correo) y `radar verificar` (no gasta en ellos). Elegir verificador por proveedor queda para cuando haya verificaciones reales que comparar.
+- **4.** `radar borme` pone antes al día el índice de las provincias del lote ya indexadas (`--sin-actualizar` para saltarlo). Sin tarea programada de Windows.
+- **7, primer paso a mano:** enlace a la Biblioteca de anuncios en la ficha y el campo «sus anuncios usan vídeo»; plantilla `captacion_anuncios_sin_video`. La API sigue sin hacer.
+- **8.** `radar renderizar` (src/radar/navegador.py): solo la portada de las webs `WEB_JS`; las páginas internas se siguen descargando sin navegador. Después hay que repetir `radar senales` y `radar decisores` (este vuelve a descargar las internas solo).
+- **12.** `radar buscar-instagram --max-creditos N` (de pago): SerpApi con `site:instagram.com`, nombre y municipio, para las empresas sin Instagram conocido. Solo Instagram: TikTok y Facebook no se usan en las señales.
+- **17.** Columnas `dato_1` y `dato_2` (docs/04, «Cifras para el email»).
+- **19.** Señal `VARIAS_OFICINAS` con las páginas de contacto (docs/02). No se guarda más de una dirección por empresa: la señal lleva los municipios.
+- **5, descartada por ahora:** cada persona ya tiene nombre y primer apellido, así que el autor del blog solo podría añadir el segundo apellido a alguien ya encontrado, a cambio de una petición más por empresa.
+
 ## Orden propuesto
 
-0. **Del documento de investigación** (acordado con el usuario el 2026-12-08): la columna Email del CSV, 15, 16 y 18 ya están hechas; quedan 7 a mano, 17 y 19.
-1. **2 y 1 juntos** (MX y formatos aprendidos), en cuanto haya verificaciones reales. Son los que más bajan el coste por contacto.
-2. **3** (resultados de Smartlead), tras la primera campaña: cierra el círculo de bajas y rebotes.
-3. **4** (índice al día), tras la primera indexación real.
-4. **6** cuando el abogado dé el plazo. El resto, según lo que enseñen los primeros lotes.
+1. **3** (resultados de Smartlead), tras la primera campaña: cierra el círculo de bajas y rebotes, y los rebotes afinan los formatos aprendidos (1).
+2. **6** cuando el abogado dé el plazo.
+3. **7 por API**, si el primer paso a mano demuestra que merece la pena. El resto, según lo que enseñen los primeros lotes.

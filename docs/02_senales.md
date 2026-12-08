@@ -73,6 +73,7 @@ Se calculan en la fase de decisores. Detalle en [03_decisores_y_emails.md](03_de
 | `LIKELY_OWNER` | Probablemente es el dueño | sí/no |
 | `EMAIL_PATTERN` | Formato de email de la empresa | texto (`nombre.apellido`) |
 | `EMAIL_STATUS` 💰 | Resultado de la verificación | `verificado`, `arriesgado`, `invalido`, `desconocido` |
+| `VARIAS_OFICINAS` *(propia; 2026-12-08)* | Oficinas en dos o más municipios (empresa que crece). Solo las páginas de contacto: direcciones con calle (schema.org o texto) en municipios distintos; en la portada de una inmobiliaria salen las de sus inmuebles. Sin página de contacto, desconocido | lista de municipios / no |
 
 ### Descarte *(propia)*
 
@@ -162,5 +163,7 @@ Para Mafix, el estado de las redes de un negocio es la señal que más dice: si 
 El plan piloto (documento aparte, fuera del repositorio) pide comprobar a mano:
 - Anuncios activos con poca calidad visual.
 - Apertura reciente o cambio de local.
+
+Para los anuncios, la ficha de la empresa enlaza la búsqueda de su nombre en la Biblioteca de anuncios de Meta (anuncios activos en España), y hay dos campos: «anuncios activos» y «sus anuncios usan vídeo» (`anuncios_con_video`; docs/06, ampliación 7, primer paso a mano). Con anuncios y sin vídeo, la plantilla de Mafix es `captacion_anuncios_sin_video`.
 
 El panel tiene un campo por empresa para anotar estas revisiones (`revisiones_manuales`: sí/no, nota, fecha y quién), y la ficha del cliente puede usarlas como señal clave (`revision_manual:anuncios_activos`…). El campo `redes_abandonadas` ya no está en el formulario: lo sustituye el estudio de redes. Las revisiones antiguas se conservan, y una ficha aún puede usar `revision_manual:redes_abandonadas`.

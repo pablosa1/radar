@@ -69,7 +69,7 @@ Esta empresa es inventada, pero cada dato es de los que Radar puede llegar a ten
 
 > Hola Laura: he visto que en Las Palmeras tenéis la web preparada para anuncios en Meta, pero vuestro Instagram lleva desde agosto sin publicar. Si alguien ve un anuncio y entra a vuestro perfil, se encuentra eso. Nosotros llevamos las dos cosas: los anuncios y el contenido. ¿Te enseño en 20 minutos cuántos contactos os saldrían con lo que invertís ahora?
 
-**Lo que te llega en Smartlead por cada empresa:** nombre y apellido de quien decide, su cargo, la empresa, su web, el municipio, el sector, la prioridad (A o B), el servicio, el caso, la oferta para la llamada, el motivo principal y una nota con el dato concreto («última publicación el 3 de agosto»). La nota es para ti: léela y dilo con tus palabras, no la pegues tal cual. El resto de la ficha (sus inmuebles, su Instagram con detalle…) está en el panel y en el archivo completo de la exportación, por si quieres afinar un email a mano o preparar los seguimientos.
+**Lo que te llega en Smartlead por cada empresa:** nombre y apellido de quien decide, su cargo, la empresa, su web, el municipio, el sector, la prioridad (A o B), el servicio, el caso, la oferta para la llamada, el motivo principal, una nota con el dato concreto («última publicación el 3 de agosto») y **dos cifras listas para pegar**, `dato_1` y `dato_2` («última publicación en Instagram el 3 de agosto de 2026», «42 inmuebles publicados»). Las cifras sí se pueden poner tal cual en el texto (en Smartlead se insertan como cualquier otra columna); primero van las que tienen que ver con su caso. Pueden venir vacías: el texto tiene que funcionar también sin ellas. La nota es para ti: léela y dilo con tus palabras, no la pegues tal cual. El resto de la ficha (sus inmuebles, su Instagram con detalle…) está en el panel y en el archivo completo de la exportación, por si quieres afinar un email a mano o preparar los seguimientos.
 
 Si no tenemos el email de la persona, escribimos al email general (info@…) **a la atención de** esa persona: «¿Podéis hacérselo llegar a Laura?». Cada caso necesita también esa versión.
 
@@ -82,6 +82,10 @@ Van en el orden en que Radar los elige. En cada uno: **qué hemos visto** y **po
 **`anuncios_y_redes_paradas` · Paga anuncios y sus redes están paradas**
 - Visto: tiene el píxel de Meta o de Google Ads, y su Instagram está parado, sin vídeos o flojo.
 - Entrar por: invierte en traer gente, pero lo que encuentran al llegar no convence. Le ofrecemos las dos cosas juntas.
+
+**`captacion_anuncios_sin_video` · Anuncia ahora, pero solo con fotos**
+- Visto: alguien de Crece ha mirado la Biblioteca de anuncios de Meta: tiene anuncios activos y ninguno es un vídeo.
+- Entrar por: ya invierte en anuncios; con vídeo (un recorrido por el piso, la cara del agente) suelen costar menos los contactos. Aquí sí puedes decir que has visto sus anuncios.
 
 **`captacion_pixel_meta` · Ya tiene el píxel de Meta**
 - Visto: su web está preparada para anuncios en Facebook e Instagram.

@@ -13,9 +13,11 @@
 | Línea de comandos | `typer` | Comandos y ayuda en pocas líneas |
 | Panel | `FastAPI` + plantillas `Jinja2` + HTML/CSS sin compilación, servido con `uvicorn` | Sin Node ni paso de build |
 | Pruebas | `pytest` + `respx` para simular HTTP | Pruebas sin internet |
+| Registro MX | `dnspython` (licencia ISC) | Python no trae consulta de MX: proveedor de correo de cada dominio (docs/06, ampliación 2; aprobado el 2026-12-08) |
+| Navegador (opcional) | `playwright` + Chromium, extra `navegador` de `pyproject.toml` | Solo `radar renderizar`: las webs hechas con JavaScript (docs/06, ampliación 8; aprobado el 2026-12-08). Cientos de MB: `pip install -e .[navegador]` y `python -m playwright install chromium` |
 | Entorno | `uv` o `venv` + `pip`, con `pyproject.toml` | Instalación reproducible |
 
-Sin Playwright ni navegador en la versión 1. Las webs que solo se ven con JavaScript (Wix, algunas de Squarespace) dan menos datos, y se marcan con el aviso `web_js`.
+Las webs que solo se ven con JavaScript (Wix, algunas de Squarespace) dan menos datos y se marcan con la señal `WEB_JS`. Desde el 2026-12-08, `radar renderizar` las abre con Chromium sin ventana (solo esas) y guarda lo que pintan como una portada nueva, marcada con la cabecera `x-radar-navegador`; las señales y `radar decisores` leen esa. Repetir `radar perfil --forzar` la deja sin pintar.
 
 ## Estructura de carpetas
 
@@ -188,7 +190,7 @@ direcciones(empresa_id PK, calle, codigo_postal, municipio, provincia, lat, lon,
 ejecuciones(id, fase, lote_id, inicio, fin, procesadas, errores, resumen_json)
 ```
 
-Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_buscar_web.sql`, `empresas.sin_web_origen` (por qué la fila no traía web: señal `SIN_WEB_MAPS`), `empresas.web_encontrada` y la tabla `webs_buscadas`; la `010_buscador.sql` admite el método `buscador` (SerpApi; su gasto va a `creditos` como `serpapi`); las `011` a `013` crearon y cambiaron `instagram_api` (la API oficial de Instagram, que se quitó el mismo día) y la `014_instagram_lecturas.sql` la sustituye por `instagram_lecturas`, solo con lo leído por la extensión; la `015_marca_e_instagram_busqueda.sql` añade `empresas.web_marca` (sin web propia: la página de su oficina en la web de su marca), `webs_buscadas.url` y el método `instagram`, e `instagram_busquedas` e `instagram_candidatos`; la `016_direcciones.sql`, la tabla `direcciones` (era la 009 en su rama; se renumeró al integrarla); la `017_motor.sql`, el motor de la tabla: la tabla `motor` con una versión que suben disparadores en cada cambio de los datos de las empresas, `puntuaciones_lote` (con qué versión y ficha se puntuó cada lote) y las columnas `contacto`, `tipo` y `puntos` de `puntuaciones` (src/radar/motor.py).
+Las migraciones son archivos SQL numerados (`001_inicial.sql`, …) aplicados al arrancar, con la versión guardada en `PRAGMA user_version`. La `005_fuentes_personas.sql` añade `candidatos`, `consultas` y las columnas `fuente` y `detalle`; la `006_indice_borme.sql`, las tablas `borme_*` y el servicio `boe`; la `007_exportar_persona.sql`, `exportaciones.persona_id`; la `009_buscar_web.sql`, `empresas.sin_web_origen` (por qué la fila no traía web: señal `SIN_WEB_MAPS`), `empresas.web_encontrada` y la tabla `webs_buscadas`; la `010_buscador.sql` admite el método `buscador` (SerpApi; su gasto va a `creditos` como `serpapi`); las `011` a `013` crearon y cambiaron `instagram_api` (la API oficial de Instagram, que se quitó el mismo día) y la `014_instagram_lecturas.sql` la sustituye por `instagram_lecturas`, solo con lo leído por la extensión; la `015_marca_e_instagram_busqueda.sql` añade `empresas.web_marca` (sin web propia: la página de su oficina en la web de su marca), `webs_buscadas.url` y el método `instagram`, e `instagram_busquedas` e `instagram_candidatos`; la `016_direcciones.sql`, la tabla `direcciones` (era la 009 en su rama; se renumeró al integrarla); la `018_correo.sql`, `correo_dominios` (proveedor de correo de cada dominio por su MX, guardado 90 días: src/radar/correo.py); la `017_motor.sql`, el motor de la tabla: la tabla `motor` con una versión que suben disparadores en cada cambio de los datos de las empresas, `puntuaciones_lote` (con qué versión y ficha se puntuó cada lote) y las columnas `contacto`, `tipo` y `puntos` de `puntuaciones` (src/radar/motor.py).
 
 **Extensión de Instagram** (`extension-instagram/`, Chrome, Manifest V3, JavaScript sin dependencias): `background.js` recorre la cola y habla con el panel; `gancho.js` (en la página) copia las respuestas JSON de Instagram; `contenido.js` las lee con `parser.js` cuando se lo piden; `popup.*` es la ventana de la extensión. Pruebas en el navegador: `pruebas/pruebas.html` y `pruebas/contenido.html`. El panel le abre `/api/extension/lotes`, `/api/extension/cola?lote=N` (perfiles por leer y, después, búsquedas por el nombre), `POST /api/extension/instagram` y `POST /api/extension/instagram/busqueda` (las cuentas de una búsqueda por el nombre; lo comprueba `radar/instagram_busqueda.py`) con su propio token (`datos/token_extension.txt`, en la cabecera `Authorization`; no abre el resto del panel) y la página `/extension` con las instrucciones. Lo recibido se comprueba en `radar/instagram_extension.py` antes de guardarlo.
 
@@ -237,6 +239,8 @@ municipios: []                   # filtro general; mejor la zona de cada servici
 
 **Plantillas.** Se prueban en orden y se queda la primera que encaja, así que las concretas van primero y cada servicio acaba con una de reserva. Cada regla puede pedir `servicio` (el propuesto), `senales` (todas), `alguna` (al menos una; con varias listas, una de cada), `sin` (ninguna) y `grupos`; una señal de confianza baja no cuenta. El `id` sale en la columna `plantilla` de `smartlead.csv` y `smartlead_generico.csv` (el plan B usa el mismo `id` con su propia versión del texto). En el panel se filtra por plantilla y la ficha de la empresa dice cuál le toca; al exportar, Radar avisa de las filas sin plantilla. `ninguna` no puede ser un `id` (es el filtro de las que no tienen). Los casos, en palabras para quien escribe los textos, en docs/07.
 
+**Cifras para el email** (`dato_1`, `dato_2`, después de `plantilla`): dos frases listas para pegar, sacadas de la nota de las señales de la empresa con las frases de `src/radar/datos/datos_email.yaml` (src/radar/datos_email.py). Primero las señales de su plantilla, luego la principal y luego el resto por peso; las de confianza baja no se dicen. Vacías en las descartadas.
+
 La provincia sale de la columna `provincia` del CSV, del código postal (`codigo_postal` o `cp`) o del
 municipio (lista parcial en `src/radar/datos/provincias.yaml`). Un dato que falta nunca descarta.
 
@@ -250,16 +254,19 @@ radar exclusiones anadir dominio ejemplo.es --motivo "pidió baja"
 radar buscar-web --lote murcia-clinicas-01                # web de las empresas sin web, por su nombre (gratis)
 radar buscar-web --lote murcia-clinicas-01 --buscador serpapi --max-creditos 50   # y con SerpApi (de pago)
 radar perfil --lote murcia-clinicas-01
+radar renderizar --lote murcia-clinicas-01                # portadas hechas con JavaScript, con Chromium (gratis)
 radar senales --lote murcia-clinicas-01
 radar decisores --lote murcia-clinicas-01
 radar direcciones --lote murcia-clinicas-01               # dirección física con lo ya descargado (sin peticiones)
 radar indexar-borme --provincias Murcia,Alicante          # índice propio del BORME (gratis; horas la 1.ª vez)
 radar indexar-borme --lote murcia-clinicas-01 [--desde 2015-01-01] [--hasta ...]  # provincias del lote
-radar borme --lote murcia-clinicas-01                     # administradores en el índice propio (gratis)
+radar borme --lote murcia-clinicas-01                     # administradores en el índice propio (gratis);
+                                                          # antes pone al día los días nuevos (--sin-actualizar)
 radar borme --probar                                      # credenciales de LibreBOR en el sandbox (gratis)
 radar borme --lote murcia-clinicas-01 --librebor --max-creditos 20   # vía LibreBOR (de pago)
 radar hunter --lote murcia-clinicas-01 --max-creditos 10  # búsqueda por dominio (de pago, último recurso)
 radar verificar --lote murcia-clinicas-01 --verificador reoon --max-creditos 100
+radar buscar-instagram --lote murcia-clinicas-01 --max-creditos 50   # Instagram con SerpApi (de pago)
 radar redes --lote murcia-clinicas-01 [--limite 20]       # cola del estudio de redes (se rellena en el panel)
 radar puntuar --lote murcia-clinicas-01
 radar exportar --lote murcia-clinicas-01

@@ -48,18 +48,20 @@ flowchart TD
 | 1b · Buscar web | `radar buscar-web` | Buscar webs | Gratis | Webs probadas con el nombre; asignadas (teléfono) o por confirmar |
 | 1b · Buscador | `radar buscar-web --buscador serpapi --max-creditos N` | Enriquecimiento (con tope) | 1 crédito por empresa | Webs propuestas por SerpApi, cruzadas con la fila |
 | 3 · Perfil | `radar perfil` | Enriquecimiento | Gratis | Estado de la web y páginas en caché (con 3 fichas de inmueble si el sitemap las lista); si redirige a su dominio nuevo, pasa a ese |
+| 3b · Webs con JavaScript | `radar renderizar` | — (solo línea de comandos) | Gratis (Chromium, opcional) | Las portadas `WEB_JS`, pintadas con navegador; después, señales y decisores otra vez |
 | 4 · Señales | `radar senales` | Enriquecimiento | Gratis (sin peticiones) | Observaciones con evidencia; tipo de negocio (`TIPO_NEGOCIO`) |
-| 5-6 · Decisores | `radar decisores` | Enriquecimiento | Gratis | Hasta 2 personas, emails publicados o deducidos, genérico |
+| 5-6 · Decisores | `radar decisores` | Enriquecimiento | Gratis (y una consulta MX por dominio) | Hasta 2 personas, emails publicados o deducidos (con el formato aprendido, nunca en dominios sin correo), genérico |
 | Señales otra vez | `radar senales` | Enriquecimiento | Gratis | `HIRING_ROLE` con la página de empleo |
 | Direcciones | `radar direcciones` | Enriquecimiento | Gratis (sin peticiones) | Calle, código postal y coordenadas; el mapa del panel |
-| 5b · BORME propio | `radar indexar-borme` y `radar borme` | Enriquecimiento (casilla) | Gratis | Administradores de las sociedades sin persona |
+| 5b · BORME propio | `radar indexar-borme` y `radar borme` | Enriquecimiento (casilla) | Gratis | Administradores de las sociedades sin persona (antes pone al día el índice) |
 | 5b · LibreBOR | `radar borme --librebor --max-creditos N` | Enriquecimiento (con tope) | 1 crédito por empresa | Igual, por API |
 | 5b · Hunter | `radar hunter --max-creditos N` | Enriquecimiento (con tope) | 1 búsqueda por empresa | Personas y emails publicados del dominio |
 | 7 · Verificar | `radar verificar --max-creditos N` | Enriquecimiento (con tope) | 1 crédito por email | Estado de cada email: verificado, arriesgado, inválido… |
+| Instagram con buscador | `radar buscar-instagram --max-creditos N` | — (solo línea de comandos) | 1 búsqueda por empresa | Cuentas propuestas para las empresas sin Instagram conocido; las lee la extensión |
 | Extensión | — (Chrome o Edge) | Extensión | Gratis (cuenta de Instagram) | Métricas de cada cuenta; cuentas encontradas por el nombre |
 | Estudio de redes | `radar redes` | Estudio de redes | Gratis (manual) | Señales de redes anotadas por una persona |
 | 8 · Puntuar | `radar puntuar` (y solo, con el motor) | Siempre al día | Gratis | Grupo A/B/C/descartada, tipo de negocio y contacto |
-| 9 · Exportar | `radar exportar` | Exportar | Gratis | `smartlead.csv`, `smartlead_generico.csv`, `completo.csv`, `descartes.csv` |
+| 9 · Exportar | `radar exportar` | Exportar | Gratis | `smartlead.csv` (con plantilla, `dato_1` y `dato_2`), `smartlead_generico.csv`, `completo.csv`, `descartes.csv` |
 
 ## Qué decide cada cosa
 

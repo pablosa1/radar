@@ -40,6 +40,13 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
+Opcional, para leer las webs hechas con JavaScript (`radar renderizar`; cientos de MB):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[navegador]"
+.\.venv\Scripts\python.exe -m playwright install chromium
+```
+
 Se ejecuta siempre con `.\.venv\Scripts\python.exe -m radar <comando>`: el Control de aplicaciones de Windows bloquea el lanzador `radar.exe`.
 
 Las claves van en `.env` (copia `.env.example`): `RADAR_CONTACTO` (identificador de RadarBot), los verificadores, `SERPAPI_API_KEY`, `LIBREBOR_ACCESS_ID` y `LIBREBOR_ACCESS_KEY`, y Hunter. `.env`, `datos/` y `exportaciones/` no se suben a git.
@@ -64,10 +71,11 @@ Las claves van en `.env` (copia `.env.example`): `RADAR_CONTACTO` (identificador
 - [ ] Revisar los grupos en el panel con contactos ya verificados y hacer la primera exportación para una campaña.
 - [ ] Primer estudio de redes real: unas 20 empresas, comprobar los umbrales (90 días, 6 publicaciones) y que la columna `redes` sirve para el primer email.
 - [ ] Probar en el navegador del usuario la búsqueda de Instagram por el nombre.
-- [ ] Índice del BORME: completar las provincias de los servicios desde 2009 y repetir `radar indexar-borme` cada semana (docs/06, punto 4). Comprobar las condiciones de reutilización de los datos del BOE.
+- [ ] Índice del BORME: completar las provincias de los servicios desde 2009 (después, `radar borme` lo pone al día solo). Comprobar las condiciones de reutilización de los datos del BOE.
 - [ ] Con el abogado: plazo de conservación, interés legítimo documentado, LSSI, el plan B, SerpApi y la extensión de Instagram (docs/05).
 - [ ] Plan B en Smartlead: campaña aparte para `smartlead_generico.csv` con un texto para un buzón compartido.
 - [ ] URL de contacto de Crece para el identificador de RadarBot (ahora es un email).
 - [ ] Revisar los patrones de señales y de tipos de negocio con más webs reales (`src/radar/datos/`).
 - [ ] Mafix: importar sus clientes actuales a la lista de exclusión y, cuando tenga clientes con exclusividad, sus competidores directos.
-- [ ] Decidir qué ampliaciones de [docs/06](docs/06_ampliaciones.md) se hacen (la primera propuesta: formatos de email aprendidos y MX).
+- [ ] Ampliaciones de [docs/06](docs/06_ampliaciones.md): hechas casi todas el 2026-12-08; esperan decisión 3 (resultados de Smartlead) y 6 (purgar, con el plazo del abogado).
+- [ ] Probar con datos reales `radar renderizar` y `radar buscar-instagram` (este, de pago) en el lote de inmobiliarias.
