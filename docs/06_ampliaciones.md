@@ -97,7 +97,7 @@ Reglas: solo se contesta solo a "interesado" y con plantillas aprobadas por el c
 - **4.** `radar borme` pone antes al día el índice de las provincias del lote ya indexadas (`--sin-actualizar` para saltarlo). Sin tarea programada de Windows.
 - **7, primer paso a mano:** enlace a la Biblioteca de anuncios en la ficha y el campo «sus anuncios usan vídeo»; plantilla `captacion_anuncios_sin_video`. La API sigue sin hacer.
 - **8.** `radar renderizar` (src/radar/navegador.py): solo la portada de las webs `WEB_JS`; las páginas internas se siguen descargando sin navegador. Después hay que repetir `radar senales` y `radar decisores` (este vuelve a descargar las internas solo).
-- **12.** `radar buscar-instagram --max-creditos N` (de pago): SerpApi con `site:instagram.com`, nombre y municipio, para las empresas sin Instagram conocido. Solo Instagram: TikTok y Facebook no se usan en las señales.
+- **12.** `radar buscar-instagram --max-creditos N` (de pago): SerpApi con `site:instagram.com`, nombre y municipio, para las empresas sin Instagram conocido. Solo Instagram: TikTok y Facebook no se usan en las señales. La misma búsqueda, gratis, la hace la extensión de Instagram desde el mismo día también para las empresas con web que no enlaza Instagram: SerpApi queda para quien no use la extensión.
 - **17.** Columnas `dato_1` y `dato_2` (docs/04, «Cifras para el email»).
 - **19.** Señal `VARIAS_OFICINAS` con las páginas de contacto (docs/02). No se guarda más de una dirección por empresa: la señal lleva los municipios.
 - **5, descartada por ahora:** cada persona ya tiene nombre y primer apellido, así que el autor del blog solo podría añadir el segundo apellido a alguien ya encontrado, a cambio de una petición más por empresa.

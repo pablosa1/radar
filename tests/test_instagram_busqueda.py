@@ -214,3 +214,22 @@ def test_buscador_propone_la_cuenta_que_encaja_y_cuenta_el_credito(con, tmp_path
     # Con el límite a 0 no se gasta nada.
     r = buscar_con_buscador(con, lote_id, pendientes, api, max_creditos=0)
     assert r["consultas"] == 0 and "límite" in r["parada"]
+
+
+def test_tambien_las_webs_que_no_enlazan_instagram_al_final(con, tmp_path):
+    from radar.senales.catalogo import Observacion
+    from radar.senales.ejecucion import guardar_observacion
+
+    lote_id = preparar_marca(con, tmp_path)
+    m = empresa(con, "Solvia Murcia")["id"]
+    with con:
+        con.execute("UPDATE empresas SET estado_perfil = 'ok' WHERE id = ?", (m,))
+    nombres = lambda: [x["nombre"] for x in por_buscar(con, lote_id)]  # noqa: E731
+    assert "Solvia Murcia" not in nombres()  # aún no se sabe qué redes enlaza su web
+    with con:
+        guardar_observacion(con, m, "REDES_ENLAZADAS", Observacion([], "ninguna red", None, "alta"), False)
+    assert nombres() == ["Solvia Inmobiliaria", "Pisos Centro", "Solvia Murcia"]  # las de web, al final
+    with con:
+        guardar_observacion(con, m, "REDES_ENLAZADAS", Observacion(
+            [{"red": "instagram", "usuario": "solvia_murcia"}], "instagram", None, "alta"), False)
+    assert "Solvia Murcia" not in nombres()  # su web ya lo enlaza

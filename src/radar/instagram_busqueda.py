@@ -79,15 +79,16 @@ def encaja(nombre: str | None, usuario: str, nombre_cuenta: str | None) -> int |
 # --- Cola -----------------------------------------------------------------------------------------
 
 def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
-    """Empresas del lote sin Instagram conocido, con nombre y sin buscar todavía, que no tienen web propia o cuya
-    web bloquea a Radar con un antibots (de su web no se puede sacar el enlace a su Instagram; decidido por el usuario
-    el 2026-12-07)."""
+    """Empresas del lote sin Instagram conocido, con nombre y sin buscar todavía. Primero las que no tienen web
+    propia o cuya web bloquea a Radar con un antibots (decidido por el usuario el 2026-12-07); después, las que
+    tienen web pero no enlaza ningún Instagram (decidido por el usuario el 2026-12-08, para no pagar SerpApi).
+    De estas solo las que ya tienen la señal REDES_ENLAZADAS calculada: sin ella no se sabe si lo enlaza."""
     from radar.instagram_extension import usuario_de
     from radar.puntuacion import cargar_empresas
 
     ids = [f[0] for f in con.execute(
         "SELECT e.id FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
-        " WHERE le.lote_id = ? AND (e.dominio IS NULL OR e.estado_perfil = 'bloqueada_antibots')"
+        " WHERE le.lote_id = ? AND (e.dominio IS NULL OR e.estado_perfil IN ('bloqueada_antibots', 'ok'))"
         " AND TRIM(COALESCE(e.nombre, '')) != '' ORDER BY e.id",
         (lote_id,))]
     if not ids:
@@ -95,15 +96,20 @@ def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
     buscadas = {f[0] for f in con.execute("SELECT DISTINCT empresa_id FROM instagram_busquedas")}
     con_cuenta = {f[0] for f in con.execute(
         "SELECT DISTINCT empresa_id FROM instagram_candidatos WHERE resultado != 'descartada'")}
-    salida = []
+    sin_web, con_web = [], []
     for e in cargar_empresas(con, lote_id, ids):
         if e.excluida or e.id in buscadas or e.id in con_cuenta or usuario_de(e) is not None:
             continue
+        web_legible = e.fila.get("dominio") and e.fila.get("estado_perfil") == "ok"
+        if web_legible:
+            redes = e.senales.get("REDES_ENLAZADAS")
+            if redes is None or not isinstance(redes.valor, list):
+                continue  # su web aún no se ha mirado (o no se pudo): quizá lo enlaza
         texto = consulta(e.fila.get("nombre"))
         if texto:
-            salida.append({"tipo": "buscar", "empresa_id": e.id, "nombre": e.fila.get("nombre") or "",
-                           "consulta": texto})
-    return salida
+            (con_web if web_legible else sin_web).append(
+                {"tipo": "buscar", "empresa_id": e.id, "nombre": e.fila.get("nombre") or "", "consulta": texto})
+    return sin_web + con_web
 
 
 def candidata(con: sqlite3.Connection, empresa_id: int) -> str | None:
