@@ -25,7 +25,7 @@ Toma como referencia funcional el proyecto open source [Sellbird](https://github
 | [docs/04_arquitectura.md](docs/04_arquitectura.md) | Stack, módulos, base de datos, ficha de cliente, comandos y panel |
 | [docs/05_cumplimiento.md](docs/05_cumplimiento.md) | robots.txt, ritmo de peticiones, datos personales, licencias y costes |
 | [docs/06_ampliaciones.md](docs/06_ampliaciones.md) | Ampliaciones posibles, sin hacer |
-| [docs/07_casos_de_email.md](docs/07_casos_de_email.md) | Casos del primer email y cómo elige Radar la plantilla de cada empresa |
+| [docs/07_casos_de_email.md](docs/07_casos_de_email.md) | Los casos del primer email, explicados para quien escribe los textos, con una empresa de ejemplo |
 | [CAMBIOS.md](CAMBIOS.md) | Estado actual y decisiones tomadas |
 | [CLAUDE.md](CLAUDE.md) | Reglas del proyecto para Claude Code |
 
