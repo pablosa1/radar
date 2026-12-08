@@ -33,7 +33,9 @@ from radar.zonas import nombre_provincia, provincia_por_codigo
 
 # Campos de revisión manual de docs/04; la ficha puede añadir otros con `revision_manual:<campo>`.
 # Las redes ya no van aquí: tienen su propio estudio (estudio de redes).
-CAMPOS_REVISION = ("anuncios_activos", "apertura_reciente")
+# anuncios_activos y anuncios_con_video: mirando la Biblioteca de anuncios de Meta (enlace en la ficha;
+# docs/06, ampliación 7, primer paso a mano).
+CAMPOS_REVISION = ("anuncios_activos", "anuncios_con_video", "apertura_reciente")
 VALORES_REVISION = ("sí", "no")
 ESTADOS_EMAIL = ("verificado", "arriesgado", "desconocido", "invalido", "sin_verificar", "sin_email")
 _RANGO_ESTADO = {"verificado": 0, "arriesgado": 1, "desconocido": 2, None: 3, "invalido": 4}

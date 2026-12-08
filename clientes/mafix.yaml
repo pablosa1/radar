@@ -154,6 +154,11 @@ plantillas:
   - id: anuncios_y_redes_paradas
     nombre: Paga anuncios y sus redes están paradas
     alguna: [[RUNNING_META_ADS, RUNNING_GOOGLE_ADS], [REDES_ABANDONADAS, SIN_REELS, CONTENIDO_POBRE]]
+  - id: captacion_anuncios_sin_video
+    nombre: Anuncia en Meta solo con imágenes
+    servicio: Sistema de captación
+    senales: ['revision_manual:anuncios_activos']
+    sin: ['revision_manual:anuncios_con_video']
   - id: captacion_pixel_meta
     nombre: Ya tiene el píxel de Meta
     servicio: Sistema de captación

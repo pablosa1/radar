@@ -136,6 +136,8 @@ def test_ficha_con_evidencia_origen_y_fecha(cliente, con, lote):  # noqa: F811
     assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html
     assert "Ana Gil Ruiz" in html and "ana@a.es" in html and "verificado" in html
     assert "Historial de señales" in html
+    assert "facebook.com/ads/library/?active_status=active" in html and "country=ES" in html  # ampliación 7
+    assert '<option value="anuncios_con_video">' in html
 
 
 def test_empresa_que_no_existe(cliente):

@@ -29,14 +29,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from radar.db import ahora
+from radar.datos_email import datos_para_email
 from radar.decisores import ETIQUETAS_FUENTE
 from radar.errores import ErrorRadar
 from radar.estudio_redes import resumen_redes
 from radar.puntuacion import EmailEmpresa, Puntuacion, puntuar, utilizables
 
 COLUMNAS_SMARTLEAD = ["email", "first_name", "last_name", "company_name", "website", "cargo", "grupo",
-                      "senal_principal", "evidencia", "redes", "municipio", "servicio", "plantilla", "oferta_entrada",
-                      "sector", "origen_contacto"]
+                      "senal_principal", "evidencia", "redes", "municipio", "servicio", "plantilla", "dato_1", "dato_2",
+                      "oferta_entrada", "sector", "origen_contacto"]
 PERSONAS_EN_COMPLETO = 2
 ARCHIVO_ALTERNATIVA = "smartlead_generico.csv"
 
@@ -119,6 +120,12 @@ def _ya_exportados(con: sqlite3.Connection) -> tuple[set[int], set[int]]:
     return {f[0] for f in filas if f[0] is not None}, {f[1] for f in filas if f[1] is not None}
 
 
+def _datos(r: Puntuacion, ficha: dict) -> dict:
+    """dato_1 y dato_2: cifras listas para pegar en la plantilla (src/radar/datos_email.py)."""
+    datos = datos_para_email(r, ficha) if r.grupo != "descartada" else []
+    return {f"dato_{i}": _texto_seguro(datos[i - 1]) if i <= len(datos) else "" for i in (1, 2)}
+
+
 def _texto_seguro(valor) -> str:
     """Texto sacado de webs, sin caracteres de fórmula al principio (por si se abre en Excel)."""
     return ("" if valor is None else str(valor)).lstrip("=+-@ \t")
@@ -163,6 +170,7 @@ def _filas_smartlead(resultados: list[Puntuacion], ficha: dict, ya: set[int], pe
                 "municipio": _texto_seguro(e.fila.get("municipio")),
                 "servicio": r.servicio,
                 "plantilla": r.plantilla,
+                **_datos(r, ficha),
                 "oferta_entrada": r.oferta_entrada,
                 "sector": r.sector,
                 # De dónde salió el dato, para poder decírselo a la persona (artículo 14 del RGPD, docs/05).
@@ -202,6 +210,7 @@ def _filas_alternativa(resultados: list[Puntuacion], ficha: dict, ya: set[int], 
             "municipio": _texto_seguro(e.fila.get("municipio")),
             "servicio": r.servicio,
             "plantilla": r.plantilla,
+            **_datos(r, ficha),
             "oferta_entrada": r.oferta_entrada,
             "sector": r.sector,
             "origen_contacto": _origen(persona, m, generico=True),
@@ -241,13 +250,13 @@ def _base(r: Puntuacion, extra: list[str]) -> dict:
     return datos
 
 
-def _filas_completo(resultados: list[Puntuacion], extra: list[str]) -> tuple[list[str], list[dict]]:
+def _filas_completo(resultados: list[Puntuacion], extra: list[str], ficha: dict) -> tuple[list[str], list[dict]]:
     from radar.senales.catalogo import catalogo
 
     senales = catalogo()
     columnas = ["dominio", "nombre", "municipio", "provincia", "codigo_postal", "sector", "empleados", "telefono",
                 "fuente", "estado_web", "tipo_negocio", "grupo", "contacto", "motivo", "puntos", "servicio",
-                "plantilla", "oferta_entrada", "alternativa"]
+                "plantilla", "dato_1", "dato_2", "oferta_entrada", "alternativa"]
     for i in range(1, PERSONAS_EN_COMPLETO + 1):
         columnas += [f"persona{i}", f"cargo{i}", f"fuente{i}", f"email{i}", f"estado_email{i}"]
     columnas += ["email_generico", "estado_email_generico"]
@@ -256,7 +265,7 @@ def _filas_completo(resultados: list[Puntuacion], extra: list[str]) -> tuple[lis
     for r in resultados:
         e = r.empresa
         fila = _base(r, extra) | {"puntos": r.puntos if r.grupo != "descartada" else "", "servicio": r.servicio,
-                                  "plantilla": r.plantilla,
+                                  "plantilla": r.plantilla, **_datos(r, ficha),
                                   "oferta_entrada": r.oferta_entrada, "alternativa": r.alternativa or ""}
         # Nada de una empresa o un email excluidos: ni nombres ni direcciones.
         if not e.excluida:
@@ -298,7 +307,7 @@ def exportar(con: sqlite3.Connection, lote_id: int, lote: str, ficha: dict, clie
     if ficha.get("plantillas"):
         resumen.sin_plantilla = sum(not f["plantilla"] for f, _e, _p in smartlead + (alternativa or []))
     extra = _columnas_extra(resultados)
-    columnas_completo, completo = _filas_completo(resultados, extra)
+    columnas_completo, completo = _filas_completo(resultados, extra, ficha)
     descartadas = [r for r in resultados if r.grupo == "descartada"]
     columnas_descartes = ["dominio", "nombre", "municipio", "provincia", "codigo_postal", "sector", "empleados",
                           "telefono", "fuente", "estado_web", "motivo"]
