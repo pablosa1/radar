@@ -142,7 +142,7 @@ def preparar(con: sqlite3.Connection, lote_id: int, ficha: dict, servicio: str, 
             plan.con_persona += 1
             continue
         r = puntuar_empresa(e, ficha)
-        if r.grupo == "descartada" and not r.motivo.startswith("sin email utilizable"):
+        if r.grupo == "descartada":
             plan.descartadas += 1
             continue
         if not forzar and _ya_consultada(con, e.id, servicio):

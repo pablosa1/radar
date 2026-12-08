@@ -11,9 +11,13 @@ Campos propios de Radar, además de los de docs/04 (puntuación, ver src/radar/p
 - `servicios`: lo que vende el cliente, cada uno con su zona (`provincias`; vacío = toda España),
   si solo vale para los sectores objetivo, las señales que lo hacen encajar y la oferta de entrada.
   Una empresa a la que no le encaja ningún servicio queda descartada.
-- `sectores_objetivo` y `sectores_descartados`: nombre del sector → palabras que lo delatan en la
-  columna `sector` del CSV o en el título, la descripción y los encabezados de la web.
+- `sectores_objetivo` y `sectores_descartados`: nombre del sector → palabras que lo delatan en el nombre, la
+  columna `sector` del CSV o el título, la descripción y los encabezados de la web (src/radar/tipo_negocio.py).
+  Son tipos de negocio: el objetivo suma al encaje; el descartado ya no descarta, solo se informa.
 - `empleados`: rango (`min`, `max`); fuera de él, descartada (solo si el CSV trae los empleados).
+- `plantillas`: qué plantilla de Smartlead lleva cada empresa (docs/07). Se prueban en orden y se queda la primera
+  que encaja: `servicio` (el propuesto), `grupos`, `senales` (todas), `alguna` (al menos una; con listas de listas,
+  al menos una de cada lista) y `sin` (ninguna). Su `id` sale en la columna `plantilla` de los CSV.
 - `alternativa_generico` (plan B): si una empresa tiene a quien decide pero ningún email suyo utilizable,
   se verifica su email genérico y, si sale bien, va a smartlead_generico.csv a la atención de esa persona
   (con el grupo que tendría con su email). Desactivado por defecto.
@@ -44,6 +48,38 @@ class Servicio(BaseModel):
         return sorted(mismas_provincias(valor))
 
 
+class Plantilla(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[a-z0-9_]+$")  # lo que sale en la columna `plantilla` de smartlead.csv
+    nombre: str
+    servicio: str | None = None  # solo si el servicio propuesto es este
+    grupos: list[str] = Field(default_factory=list)  # vacío = cualquiera
+    senales: list[str] = Field(default_factory=list)  # todas presentes
+    alguna: list[list[str]] = Field(default_factory=list)  # al menos una de cada lista
+    sin: list[str] = Field(default_factory=list)  # ninguna presente
+
+    @field_validator("alguna", mode="before")
+    @classmethod
+    def _alguna(cls, valor):
+        """`alguna: [A, B]` es una sola lista; `alguna: [[A, B], [C, D]]`, una de cada."""
+        if isinstance(valor, list) and valor and all(isinstance(v, str) for v in valor):
+            return [valor]
+        return valor
+
+    @field_validator("grupos")
+    @classmethod
+    def _grupos(cls, valor: list[str]) -> list[str]:
+        valor = [g.strip().upper() for g in valor]
+        malos = [g for g in valor if g not in GRUPOS]
+        if malos:
+            raise ValueError(f"grupos no válidos: {', '.join(malos)} (valen A, B y C)")
+        return valor
+
+    def todas_las_senales(self) -> list[str]:
+        return self.senales + [s for lista in self.alguna for s in lista] + self.sin
+
+
 class Rango(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -67,7 +103,6 @@ class Ficha(BaseModel):
     sectores_objetivo: dict[str, list[str]] = Field(default_factory=dict)
     sectores_descartados: dict[str, list[str]] = Field(default_factory=dict)
     empleados: Rango | None = None
-    palabras_competidor: list[str] = Field(default_factory=list)
     palabras_vacante: list[str] = Field(default_factory=list)
     cargos_preferidos: list[list[str]] = Field(default_factory=list)
     max_personas_por_empresa: int = Field(default=2, ge=1, le=5)
@@ -75,6 +110,7 @@ class Ficha(BaseModel):
     aceptar_arriesgados: bool = False
     alternativa_generico: bool = False
     municipios: list[str] = Field(default_factory=list)  # filtro general; mejor `servicios[].provincias`
+    plantillas: list[Plantilla] = Field(default_factory=list)
 
     @field_validator("exportar_grupos")
     @classmethod
@@ -121,6 +157,18 @@ def validar_ficha(datos: dict, cliente: str, ruta) -> dict:
               ("senales_clave", "senales_apoyo", "descartar_si", "pesos", "requisitos_a")}
     for s in ficha.servicios:
         listas[f"servicios ({s.nombre})"] = s.senales
+    nombres_servicio = {s.nombre for s in ficha.servicios}
+    vistos: set[str] = set()
+    for pl in ficha.plantillas:
+        if pl.id in vistos:
+            raise ErrorRadar(f"La ficha {ruta}: la plantilla {pl.id} está repetida")
+        if pl.id == "ninguna":  # el panel usa «ninguna» para filtrar las empresas sin plantilla
+            raise ErrorRadar(f"La ficha {ruta}: «ninguna» no puede ser el id de una plantilla")
+        vistos.add(pl.id)
+        if pl.servicio is not None and pl.servicio not in nombres_servicio:
+            raise ErrorRadar(f"La ficha {ruta}: la plantilla {pl.id} pide el servicio «{pl.servicio}», que no está"
+                             " en `servicios`")
+        listas[f"plantillas ({pl.id})"] = pl.todas_las_senales()
     for campo, senales in listas.items():
         for senal in senales:
             if senal.startswith(PREFIJO_REVISION):

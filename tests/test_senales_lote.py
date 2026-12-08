@@ -29,7 +29,7 @@ def fichas(tmp_path, monkeypatch):
     carpeta = tmp_path / "clientes"
     carpeta.mkdir()
     (carpeta / "mafix.yaml").write_text(
-        "cliente: mafix\npalabras_competidor: [marketing digital]\npalabras_vacante: [community manager]\n",
+        "cliente: mafix\nsectores_objetivo: {inmobiliaria: [inmobiliaria]}\npalabras_vacante: [community manager]\n",
         encoding="utf-8")
     monkeypatch.setenv("RADAR_CLIENTES", str(carpeta))
     return carpeta
@@ -139,7 +139,7 @@ def test_sin_ficha_las_senales_del_cliente_son_desconocidas(con, tmp_path, carpe
     uno = perfil_guardado(con, cache, "uno-ejemplo.es", COMPLETA)
     r = ejecutar_senales(con, lote_id, cache, hoy=HOY)
     assert r.ficha is False
-    assert actuales(con, uno)["ES_COMPETIDOR"]["valor_json"] is None
+    assert actuales(con, uno)["SECTOR_OBJETIVO"]["valor_json"] is None
 
 
 def test_error_en_una_senal_no_para_el_lote(con, tmp_path, carpeta_datos, fichas, monkeypatch):

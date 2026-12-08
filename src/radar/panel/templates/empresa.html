@@ -10,7 +10,10 @@
 {% if f.grupo %}
 <p><span class="grupo grupo-{{ f.grupo.grupo.split()[0] }}">{{ f.grupo.grupo }}</span> <span class="motivo">{{ f.grupo.motivo }}</span>
 <span class="pequeno">(ficha {{ f.lote.cliente }}, lote {{ f.lote.nombre }})</span></p>
+<p><strong>Tipo de negocio:</strong> {{ f.grupo.tipo or 'sin reconocer' }}{% if f.grupo.tipo_evidencia %} <span class="pequeno">({{ f.grupo.tipo_evidencia }})</span>{% endif %}
+· <strong>Contacto:</strong> {{ f.grupo.contacto }}{% if f.grupo.contacto_detalle %} <span class="pequeno">({{ f.grupo.contacto_detalle }})</span>{% endif %}</p>
 {% if f.grupo.servicio %}<p><strong>Servicio:</strong> {{ f.grupo.servicio }}{% if f.grupo.oferta %} · <strong>Oferta de entrada:</strong> {{ f.grupo.oferta }}{% endif %}</p>{% endif %}
+{% if f.grupo.plantilla %}<p><strong>Plantilla de Smartlead:</strong> {{ f.grupo.plantilla }} <code>{{ f.grupo.plantilla_id }}</code></p>{% endif %}
 {% endif %}
 
 <dl class="datos">

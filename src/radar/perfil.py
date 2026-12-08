@@ -8,6 +8,11 @@ bloqueada_robots, bloqueada_antibots, aparcada, redirige_fuera.
 
 Si el sitemap es un índice, se abren hasta 3 sub-sitemaps (primero el del blog)
 y se para en cuanto se cuentan 300 páginas (docs/02, SITE_PAGE_COUNT).
+
+Web que redirige a un dominio nuevo de la misma empresa (`misma_empresa`: inmovegamurcia.com → inmovegamurcia.es,
+casanova.es → casanovamurcia.es, inmolar.remax.es → remaxinmolar.es): se perfila el dominio nuevo y, si sale bien
+o bloqueado (antibots o robots), pasa a ser la web de la empresa (el detalle del perfil dice cuál era la anterior). No se cambia si el dominio nuevo es
+de otra empresa del registro, una red social o un directorio, o está excluido.
 """
 
 import asyncio
@@ -32,8 +37,8 @@ from radar.descarga.cache import Cache
 from radar.descarga.cliente import (Aplazado, ClienteDescarga, ErrorDescarga, Respuesta,
                                     es_desafio_antibots, mismo_sitio)
 from radar.descarga.robots import Robots, interpretar
-from radar.dominios import es_subdominio_de, normalizar_dominio
-from radar.exclusion import empresas_excluidas
+from radar.dominios import es_subdominio_de, normalizar_dominio, plataforma_de
+from radar.exclusion import dominio_excluido, empresas_excluidas
 
 ESTADOS = ("ok", "sin_web", "caida", "no_encontrada", "bloqueada_robots", "bloqueada_antibots",
            "aparcada", "redirige_fuera")
@@ -78,6 +83,35 @@ class ResultadoPerfil:
     detalle: str | None = None
     paginas: list[PaginaDescargada] = field(default_factory=list)
     texto_portada: str | None = None  # solo en memoria, para el paso de GTM
+    dominio_nuevo: str | None = None  # su web redirige a este dominio de la misma empresa, que es el perfilado
+
+
+_SUFIJOS_DOBLES = {"com.es", "org.es", "nom.es", "gob.es", "edu.es", "co.uk", "org.uk", "com.mx", "com.ar", "com.co"}
+MIN_MARCA = 5  # letras de una marca para reconocerla dentro de otra
+ESTADOS_DOMINIO_NUEVO = ("ok", "bloqueada_antibots", "bloqueada_robots")  # con los que se pasa a él
+
+
+def _etiquetas(dominio: str) -> list[str]:
+    """Las partes del dominio sin la terminación ni www: "inmolar.remax.es" → ["inmolar", "remax"]."""
+    partes = dominio.lower().split(".")
+    sufijo = 2 if ".".join(partes[-2:]) in _SUFIJOS_DOBLES else 1
+    return [p for p in partes[:-sufijo] if p != "www"]
+
+
+def misma_empresa(origen: str, destino: str) -> bool:
+    """True si `destino` parece el dominio nuevo de la misma empresa que `origen`: la misma marca con otra
+    terminación, la marca con algo más ("casanova" → "casanovamurcia") o las partes del dominio juntas
+    ("inmolar.remax" → "remaxinmolar")."""
+    a, b = _etiquetas(origen), _etiquetas(destino)
+    if not a or len(b) != 1:  # un subdominio de destino (central.marca.com) suele ser la central de una franquicia
+        return False
+    marca_a, marca_b = a[-1].replace("-", ""), b[-1].replace("-", "")
+    if marca_a == marca_b:
+        return True
+    if len(marca_a) >= MIN_MARCA and marca_a in marca_b or len(marca_b) >= MIN_MARCA and marca_b in marca_a:
+        return True
+    juntas = [p.replace("-", "") for p in a]
+    return len(a) > 1 and sum(map(len, juntas)) >= MIN_MARCA and all(p in marca_b for p in juntas)
 
 
 # --- Webs aparcadas -------------------------------------------------------------
@@ -335,11 +369,12 @@ class Pendientes:
 
 def empresas_pendientes(con: sqlite3.Connection, lote_id: int, *, forzar: bool = False,
                         limite: int | None = None) -> Pendientes:
-    """Empresas del lote con web, no excluidas y sin perfil reciente (las caídas se reintentan siempre)."""
+    """Empresas del lote con web, no excluidas y sin perfil reciente (las caídas se reintentan siempre, y las que
+    redirigen a un dominio que parece suyo, para pasar a ese dominio)."""
     excluidas = set(empresas_excluidas(con, lote_id))
     corte = (datetime.now(timezone.utc) - timedelta(days=DIAS_CACHE)).isoformat(timespec="seconds")
     filas = con.execute(
-        "SELECT e.id, e.dominio, e.estado_perfil, e.perfil_en FROM lote_empresas le"
+        "SELECT e.id, e.dominio, e.estado_perfil, e.perfil_en, e.perfil_detalle FROM lote_empresas le"
         " JOIN empresas e ON e.id = le.empresa_id"
         " WHERE le.lote_id = ? AND e.dominio IS NOT NULL ORDER BY e.id",
         (lote_id,),
@@ -348,7 +383,10 @@ def empresas_pendientes(con: sqlite3.Connection, lote_id: int, *, forzar: bool =
     for f in filas:
         if f["id"] in excluidas:
             continue
-        reciente = f["perfil_en"] is not None and f["perfil_en"] >= corte and f["estado_perfil"] != "caida"
+        a_su_dominio = f["estado_perfil"] == "redirige_fuera" and dominio_nuevo(
+            con, f["id"], f["dominio"], f["perfil_detalle"]) is not None
+        reciente = (f["perfil_en"] is not None and f["perfil_en"] >= corte and f["estado_perfil"] != "caida"
+                    and not a_su_dominio)
         if reciente and not forzar:
             recientes += 1
             continue
@@ -401,6 +439,9 @@ async def _ejecutar(con, empresas, cliente, cache_paginas, con_gtm, avisar) -> R
                         resultado = ResultadoPerfil("caida", f"{error}, también al reintentar al final")
                     except ErrorDescarga as error:
                         resultado = ResultadoPerfil("caida", str(error))
+                    if resultado.estado == "redirige_fuera" and (nuevo := dominio_nuevo(con, empresa_id, dominio,
+                                                                                         resultado.detalle)):
+                        resultado = await _perfilar_nuevo(perfilador, dominio, nuevo, resultado)
                 # GTM fuera del semáforo: su ritmo es común a todas las empresas.
                 await perfilador.completar_gtm(resultado)
             except Exception as error:  # una web rara no debe parar el lote entero
@@ -419,9 +460,42 @@ async def _ejecutar(con, empresas, cliente, cache_paginas, con_gtm, avisar) -> R
     return resumen
 
 
+def dominio_nuevo(con: sqlite3.Connection, empresa_id: int, dominio: str, destino: str | None) -> str | None:
+    """El dominio al que redirige la web si es de la misma empresa y se puede usar; None si no."""
+    nuevo = normalizar_dominio(destino) if destino else None
+    if nuevo is None or nuevo == dominio or not misma_empresa(dominio, nuevo):
+        return None
+    if plataforma_de(nuevo) or dominio_excluido(con, nuevo):
+        return None
+    otra = con.execute("SELECT 1 FROM empresas WHERE dominio = ? AND id != ?", (nuevo, empresa_id)).fetchone()
+    return None if otra else nuevo
+
+
+async def _perfilar_nuevo(perfilador: "Perfilador", dominio: str, nuevo: str,
+                          anterior: ResultadoPerfil) -> ResultadoPerfil:
+    """Perfila el dominio nuevo. Pasa a ser su web si sale `ok` o bloqueada (antibots o robots: es su web aunque no
+    se pueda leer, y así entra en la búsqueda de Instagram por el nombre); si no, se queda el resultado de antes."""
+    try:
+        resultado = await perfilador.perfilar(nuevo, gtm_ahora=False)
+    except (Aplazado, ErrorDescarga):
+        return anterior
+    if resultado.estado not in ESTADOS_DOMINIO_NUEVO:
+        return anterior
+    resultado.dominio_nuevo = nuevo
+    resultado.detalle = "; ".join(filter(None, [f"su web {dominio} redirige a su dominio nuevo {nuevo}",
+                                               resultado.detalle]))
+    return resultado
+
+
 def _guardar(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: int, resultado: ResultadoPerfil) -> None:
     """Guarda cada empresa en cuanto termina: si la ejecución se corta, se reanuda donde iba."""
     with con:
+        if resultado.dominio_nuevo:
+            cambiada = con.execute("UPDATE empresas SET dominio = ? WHERE id = ? AND NOT EXISTS"
+                                   " (SELECT 1 FROM empresas WHERE dominio = ?)",
+                                   (resultado.dominio_nuevo, empresa_id, resultado.dominio_nuevo)).rowcount
+            if not cambiada:  # otra empresa lo cogió mientras tanto: se queda como estaba
+                resultado = ResultadoPerfil("redirige_fuera", resultado.dominio_nuevo)
         for p in resultado.paginas:
             cache_paginas.guardar(con, empresa_id, p.url, p.tipo, p.estado_http, p.cuerpo, p.cabeceras)
         con.execute(

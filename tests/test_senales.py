@@ -17,7 +17,6 @@ SENCILLA = (FIXTURES / "senales" / "portada_sencilla.html").read_text(encoding="
 JS = (FIXTURES / "senales" / "portada_js.html").read_text(encoding="utf-8")
 GTM = (FIXTURES / "perfil" / "gtm.js").read_text(encoding="utf-8")
 FICHA = {
-    "palabras_competidor": ["agencia de marketing", "marketing digital", "social media", "community manager"],
     "palabras_vacante": ["community manager", "marketing", "redes sociales", "diseñador"],
 }
 
@@ -64,8 +63,9 @@ def test_catalogo_tiene_todas_las_senales_de_la_fase_3():
         "NO_WEBSITE", "WEB_JS", "SITE_PAGE_COUNT", "TECH_STACK", "NO_SCHEMA_MARKUP", "BLOCKS_AI_CRAWLERS",
         "BLOG_STALE", "COPYRIGHT_ANTIGUO", "INCUMBENT_AGENCY", "RUNNING_META_ADS", "RUNNING_GOOGLE_ADS",
         "REDES_ENLAZADAS", "SIN_INSTAGRAM", "SIN_VIDEO", "NO_ONLINE_BOOKING", "WHATSAPP_CONTACTO",
-        "OPEN_ROLES", "HIRING_ROLE", "ES_COMPETIDOR", "SECTOR_OBJETIVO", "SECTOR_DESCARTADO", "SIN_WEB_MAPS",
+        "OPEN_ROLES", "HIRING_ROLE", "TIPO_NEGOCIO", "SECTOR_OBJETIVO", "SECTOR_DESCARTADO", "SIN_WEB_MAPS",
     }
+    assert "ES_COMPETIDOR" not in catalogo()  # quitada el 2026-12-08 (falsos positivos)
     assert all(d.nombre and d.descripcion for d in catalogo().values())
     assert {k for k, d in catalogo().items() if d.creditos} == {"EMAIL_STATUS"}  # la única de pago (docs/02)
 
@@ -74,8 +74,10 @@ def test_catalogo_tiene_todas_las_senales_de_la_fase_3():
 def test_sin_web_analizable_todo_es_desconocido_salvo_no_website(estado):
     ctx = contexto(COMPLETA, estado=estado)
     for id_senal, definicion in catalogo().items():
-        if definicion.fase == "estudio":
-            continue  # las del estudio de redes no leen la web (tests/test_estudio_redes.py)
+        if definicion.fase in ("estudio", "instagram"):
+            continue  # las del estudio de redes y de la extensión no leen la web (test_estudio_redes, test_tipo_negocio)
+        if id_senal == "TIPO_NEGOCIO":
+            continue  # sale también del nombre y del dominio (tests/test_tipo_negocio.py)
         if id_senal == "SIN_WEB_MAPS":
             continue  # sale del CSV, no de la web (tests/test_buscar_web.py)
         obs = definicion.funcion(ctx)
@@ -93,9 +95,9 @@ def test_portada_caducada_de_la_cache_es_desconocido():
 
 
 def test_evidencia_como_mucho_200_caracteres():
-    largo = "<html><head><title>" + "agencia de marketing " * 30 + "</title></head></html>"
-    obs = senal("ES_COMPETIDOR", contexto(largo))
-    assert obs.valor is True and len(obs.evidencia) <= 200
+    largo = "<html><head><title>" + "agencia inmobiliaria en el centro " * 30 + "</title></head></html>"
+    obs = senal("TIPO_NEGOCIO", contexto(largo))
+    assert obs.valor == "inmobiliaria" and len(obs.evidencia) <= 200
 
 
 def test_comparacion_de_palabras_sin_tildes_ni_mayusculas():
@@ -386,13 +388,11 @@ def test_hiring_role_sin_ficha_es_desconocido():
 
 # --- descarte ---------------------------------------------------------------------------------
 
-def test_es_competidor():
-    agencia = ('<html><head><title>Agencia Ejemplo</title><meta name="description" '
-               'content="Agencia de Marketing Digital en Murcia"></head></html>')
-    obs = senal("ES_COMPETIDOR", contexto(agencia))
-    assert obs.valor is True and "agencia de marketing" in obs.evidencia and "mafix" in obs.evidencia
+def test_ya_no_se_detecta_la_competencia():
+    """Quitada el 2026-12-08: inmobiliarias con un encabezado de "social media" salían como competencia."""
+    from radar.ficha import validar_ficha
+    from radar.errores import ErrorRadar
 
-
-def test_no_es_competidor():
-    assert senal("ES_COMPETIDOR", contexto(COMPLETA)).valor is False
-    assert senal("ES_COMPETIDOR", contexto(COMPLETA, ficha={})).valor is None
+    assert "ES_COMPETIDOR" not in catalogo()
+    with pytest.raises(ErrorRadar, match="palabras_competidor"):
+        validar_ficha({"palabras_competidor": ["social media"]}, "x", "x.yaml")

@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -176,15 +176,22 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
 
     # 2. Empresas del lote ------------------------------------------------------------------------
     @app.get("/lotes/{lote_id}", response_class=HTMLResponse)
-    def ver_lote(request: Request, lote_id: int, grupo: str = "", senal: str = "", email: str = "",
-                 municipio: str = "", servicio: str = "", provincia: str = "", zona: str = ""):
+    def ver_lote(request: Request, lote_id: int, grupo: list[str] = Query([]), senal: list[str] = Query([]),
+                 email: list[str] = Query([]), municipio: list[str] = Query([]), servicio: list[str] = Query([]),
+                 provincia: list[str] = Query([]), zona: str = "", tipo: list[str] = Query([]),
+                 contacto: list[str] = Query([]), plantilla: list[str] = Query([]), senal_modo: str = "alguna",
+                 buscar: str = ""):
+        # Cada filtro puede llevar varios valores (?grupo=A&grupo=B): basta con uno; entre filtros, todos.
+        elegidos = {"grupo": grupo, "senal": senal, "email": email, "municipio": municipio, "servicio": servicio,
+                    "provincia": provincia, "tipo": tipo, "contacto": contacto, "plantilla": plantilla}
+        elegidos = {k: datos.valores(v) for k, v in elegidos.items()}
+        senal_modo = senal_modo if senal_modo in datos.MODOS_SENAL else "alguna"
         with _bd() as con:
-            tabla = datos.tabla_lote(con, lote_id, grupo=grupo, senal=senal, email=email, municipio=municipio,
-                                     servicio=servicio, provincia=provincia, zona=zona)
+            tabla = datos.tabla_lote(con, lote_id, zona=zona, senal_modo=senal_modo, buscar=buscar, **elegidos)
         return pagina(request, "lote.html", t=tabla, seccion="lotes", grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
-                      mapa=datos.datos_mapa(tabla),
-                      filtro={"grupo": grupo, "senal": senal, "email": email, "municipio": municipio,
-                              "servicio": servicio, "provincia": provincia, "zona": zona if tabla.zona else ""})
+                      mapa=datos.datos_mapa(tabla), contactos=datos.CONTACTOS, opciones=datos.opciones_filtros(tabla),
+                      filtro=elegidos | {"zona": zona if tabla.zona else "", "senal_modo": senal_modo,
+                                         "buscar": buscar.strip()})
 
     # 3. Ficha de empresa -------------------------------------------------------------------------
     @app.get("/empresas/{empresa_id}", response_class=HTMLResponse)
@@ -454,6 +461,8 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
             texto += f" Plan B: smartlead_generico.csv con {r.filas_alternativa} empresas."
         if r.ya_exportados:
             texto += f" {r.ya_exportados} contactos ya exportados antes no se repiten."
+        if r.sin_plantilla:
+            texto += f" {r.sin_plantilla} filas sin plantilla (ninguna de la ficha encaja)."
         if r.anterior:
             texto += f" El smartlead.csv anterior se guardó como {r.anterior}."
         return avisar("/exportar", texto)

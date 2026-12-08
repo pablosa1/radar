@@ -77,6 +77,9 @@ def avance_lote(con: sqlite3.Connection, lote_id: int) -> dict:
     personas_por_fuente = dict(con.execute(
         "SELECT COALESCE(p.fuente, 'web'), COUNT(*) FROM personas p JOIN lote_empresas le ON le.empresa_id = p.empresa_id"
         " WHERE le.lote_id = ? GROUP BY 1", (lote_id,)).fetchall())
+    from radar import motor
+
+    motor.al_dia(con, lote_id)  # la puntuación guardada, rehecha si algún dato cambió desde la última
     grupos = dict(
         con.execute(
             "SELECT grupo, COUNT(*) FROM puntuaciones WHERE lote_id = ? GROUP BY grupo", (lote_id,)

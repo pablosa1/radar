@@ -218,7 +218,9 @@ def test_otro_dominio_no_se_deduce():
     r = ResultadoDecisores(personas=[Persona(analizar_nombre("Ana Gil Ruiz"), "gerente", "tarjeta", "alta", "u")],
                            publicados=["barejemplo@gmail.com"], principales=["barejemplo@gmail.com"])
     deducir_emails(r, "bar-ejemplo.es")
-    assert r.emails == [] and "otro dominio" in r.avisos[0]
+    assert "otro dominio" in r.avisos[0]
+    # No se deduce el de Ana, pero el buzón con el nombre de la marca sirve de genérico.
+    assert [(e["email"], e["tipo"]) for e in r.emails] == [("barejemplo@gmail.com", "generico")]
 
 
 def test_emails_de_terceros_en_el_aviso_legal_no_cuentan_como_otro_dominio():
@@ -368,6 +370,92 @@ def test_generico_de_la_empresa_y_no_de_la_plantilla():
     r = ResultadoDecisores(publicados=["info@plantilla-wp.com"])
     deducir_emails(r, "bar-ejemplo.es")
     assert r.emails == []
+
+
+def _generico(publicados: list[str], dominio: str) -> list[str]:
+    r = ResultadoDecisores(publicados=publicados, principales=publicados)
+    deducir_emails(r, dominio)
+    return [e["email"] for e in r.emails if e["tipo"] == "generico"]
+
+
+def test_buzon_con_el_nombre_de_la_marca_es_el_generico():
+    # Casos reales: el único email de la web es un Gmail o un buzón con el nombre de la empresa.
+    assert _generico(["casaclaramurcia@gmail.com"], "casaclaramurcia.es") == [
+        "casaclaramurcia@gmail.com"]
+    assert _generico(["holasolarea@gmail.com"], "solarea.com") == ["holasolarea@gmail.com"]
+    assert _generico(["zz9inmobiliaria@gmail.com"], "zz9grupo.com") == ["zz9inmobiliaria@gmail.com"]
+    assert _generico(["inmo.qtr@gmail.com"], "qtrinmobiliaria.es") == ["inmo.qtr@gmail.com"]
+    assert _generico(["inmo@lunaclara.com", "pedro@lunaclara.com"], "lunaclara.com") == [
+        "inmo@lunaclara.com"]
+    assert _generico(["perez@inmobiliariaperez.net"], "inmobiliariaperez.net") == ["perez@inmobiliariaperez.net"]
+    # Con dos, el que es la marca tal cual antes que el de la errata.
+    assert _generico(["inmobliariaeugeniya@gmail.com", "inmobiliariaeugeniya@gmail.com"],
+                     "inmobiliariaeugeniya.es") == ["inmobiliariaeugeniya@gmail.com"]
+    # Un genérico conocido manda sobre el buzón de la marca.
+    assert _generico(["barejemplo@gmail.com", "info@bar-ejemplo.es"], "bar-ejemplo.es") == ["info@bar-ejemplo.es"]
+    # El Gmail de una persona o el email de un tercero no son de la empresa.
+    assert _generico(["rubendelbano@gmail.com", "info@consultora-lopd.com"], "bar-ejemplo.es") == []
+
+
+def test_buzon_de_una_oficina_y_de_la_marca_hermana():
+    assert _generico(["albacete@abc-inmobiliaria.es"], "abc-inmobiliaria.es") == ["albacete@abc-inmobiliaria.es"]
+    assert _generico(["inmobiliaria@norvia.es"], "norviainmobiliaria.com") == ["inmobiliaria@norvia.es"]
+    assert _generico(["info@inmocasamayor.com"], "inmobiliariacasamayor.com") == ["info@inmocasamayor.com"]
+    assert _generico(["gestion@torresmurcia.com"], "torresmurcia.com") == ["gestion@torresmurcia.com"]
+
+
+@respx.mock
+def test_emails_de_la_columna_email_del_csv(con, tmp_path, carpeta_datos):
+    # El CSV de Google Maps trae una columna Email (varios en una celda, con ejemplos de formulario).
+    simular_web(respx.mock)
+    csv = tmp_path / "e.csv"
+    csv.write_text("web,Email\n" + D + ",hola@bar-ejemplo.es | xxxxxx@xxxxxxx.es | info@agencia-web.com | jdelacruz@agencia-web.com\n",
+                   encoding="utf-8")
+    importar_csv(con, csv, "mafix", "l1")
+    lote_id = con.execute("SELECT id FROM lotes WHERE nombre = 'l1'").fetchone()[0]
+    ejecutar_perfil(con, lote_id, empresas_pendientes(con, lote_id).empresas, nuevo_cliente(),
+                    Cache(con_carpeta(con)), con_gtm=False)
+    from radar.decisores import emails_del_csv
+
+    empresa_id = con.execute("SELECT id FROM empresas").fetchone()[0]
+    assert emails_del_csv(con, empresa_id) == ["hola@bar-ejemplo.es", "info@agencia-web.com",
+                                               "jdelacruz@agencia-web.com"]
+    decisores(con, lote_id)
+    genericos = [tuple(f) for f in con.execute("SELECT email, fuente FROM emails WHERE tipo = 'generico'")]
+    # hola@ (del CSV) va antes que info@ (de la web); el de la agencia no se usa.
+    assert genericos == [("hola@bar-ejemplo.es", "csv")]
+    # Un email del CSV de otro dominio con el formato de una persona no es el suyo: se deduce el de la empresa.
+    assert "jdelacruz@bar-ejemplo.es" in emails(con)
+    assert "jdelacruz@agencia-web.com" not in emails(con)
+
+
+def test_generico_del_csv_si_la_web_no_se_puede_leer(con, tmp_path):
+    from radar.decisores import genericos_sin_web
+
+    csv = tmp_path / "e.csv"
+    csv.write_text("web,Email\n"
+                   "casaclaramurcia.es,casaclaramurcia@gmail.com\n"
+                   "otra-ejemplo.es,info@consultora-lopd.com\n"
+                   "tercera-ejemplo.es,\n", encoding="utf-8")
+    importar_csv(con, csv, "mafix", "l1")
+    lote_id = con.execute("SELECT id FROM lotes WHERE nombre = 'l1'").fetchone()[0]
+    con.execute("UPDATE empresas SET estado_perfil = 'bloqueada_antibots'")
+    assert genericos_sin_web(con, lote_id) == 1
+    assert [tuple(f) for f in con.execute("SELECT email, tipo, origen, fuente FROM emails")] == [
+        ("casaclaramurcia@gmail.com", "generico", "publicado", "csv")]
+    assert genericos_sin_web(con, lote_id) == 0  # no se repite
+
+
+def test_marca_hermana():
+    from radar.decisores import _misma_marca
+
+    assert _misma_marca("norvia.es", "norviainmobiliaria.com")
+    assert _misma_marca("inmoteral.com", "grupoteral.es")
+    assert _misma_marca("jaimecoves-pedrajas.com", "jaimecoves.com")
+    assert not _misma_marca("costablancaabogados.es", "inmobiliariacosta.es")
+    assert not _misma_marca("consultoriacdc.es", "zaferinmobiliaria.com")
+    assert not _misma_marca("inmosol.com", "solinmobiliarias.com")  # núcleo de 3 letras
+    assert not _misma_marca("inmobiliaria.es", "inmobiliaria10.es")  # solo una palabra del sector
 
 
 def test_misma_marca_con_otra_terminacion():

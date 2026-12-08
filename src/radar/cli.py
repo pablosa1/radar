@@ -310,8 +310,8 @@ def senales(
     if r.sin_perfil:
         typer.echo(f"Para analizar las que faltan: radar perfil --lote {lote}")
     if not r.ficha:
-        typer.echo("Aviso: el cliente del lote no tiene ficha en clientes/; ES_COMPETIDOR y HIRING_ROLE"
-                   " quedan como desconocidas.")
+        typer.echo("Aviso: el cliente del lote no tiene ficha en clientes/; el sector objetivo y HIRING_ROLE"
+                   " quedan como desconocidos.")
     typer.echo(f"Observaciones nuevas o cambiadas: {r.nuevas} · sin cambios: {r.sin_cambios}.")
     nombres = {id_senal: d.nombre for id_senal, d in catalogo().items()}
     if r.positivas:
@@ -375,6 +375,8 @@ def decisores(
                + (f" ({r.de_otras_fuentes} del CSV, el BORME o Hunter)." if r.de_otras_fuentes else "."))
     typer.echo(f"Emails: {r.emails_publicados} de persona publicados · {r.deducidos} deducidos"
                f" ({r.con_formato} empresas con formato aprendido) · {r.genericos} genéricos.")
+    if r.genericos_csv:
+        typer.echo(f"Genéricos de la columna Email del CSV en empresas cuya web no se puede leer: {r.genericos_csv}.")
     if not r.ficha:
         typer.echo("Aviso: el cliente del lote no tiene ficha en clientes/; se usan los cargos por defecto.")
     if r.errores:
@@ -852,6 +854,8 @@ def exportar(
                    " atención de quien decide; campaña aparte)")
     typer.echo(f"  completo.csv   {r.empresas} empresas")
     typer.echo(f"  descartes.csv  {r.descartadas} empresas")
+    if r.sin_plantilla:
+        typer.echo(f"Aviso: {r.sin_plantilla} filas sin plantilla (ninguna de la ficha encaja): columna `plantilla` vacía.")
     if r.ya_exportados:
         typer.echo(f"{r.ya_exportados} contactos ya se habían exportado antes y no se repiten (--repetir para incluirlos).")
     if r.anterior:

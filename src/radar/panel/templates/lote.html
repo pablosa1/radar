@@ -4,30 +4,42 @@
 <h1>{{ t.lote.nombre }}</h1>
 <p class="sub">Cliente {{ t.lote.cliente }} · {{ t.total }} empresas ·
 {% set partes = [] %}{% for g in ['A', 'B', 'C', 'descartada', 'sin ficha'] %}{% if t.grupos.get(g) %}{% set _ = partes.append(g ~ ' ' ~ t.grupos[g]) %}{% endif %}{% endfor %}{{ partes|join(' · ') }}
-<br>El grupo se calcula ahora con la ficha del cliente: ya cuenta las revisiones y exclusiones nuevas.
+<br>El grupo mide el potencial y se recalcula solo con cada dato nuevo (revisiones, extensión, verificaciones, exclusiones).
+El contacto va aparte: solo se exporta a quien ya se le puede escribir.
+{% if t.contactos %}<br>Contacto: {% set cs = [] %}{% for c, texto in contactos.items() %}{% if t.contactos.get(c) %}{% set _ = cs.append(texto ~ ' ' ~ t.contactos[c]) %}{% endif %}{% endfor %}{{ cs|join(' · ') }}{% endif %}
+{% if t.tipos %}<br>Tipos de negocio: {% for tp, n in t.tipos %}{{ tp }} {{ n }}{{ ' · ' if not loop.last }}{% endfor %}{% endif %}
 {% if t.ficha %}<br><a href="/lotes/{{ t.lote.id }}/redes">Estudio de redes de este lote →</a>{% endif %}
 <br><a href="/lotes/{{ t.lote.id }}/webs">Buscar webs (empresas que llegaron sin web) →</a></p>
 <p><a class="boton" href="/lotes/{{ t.lote.id }}/enriquecer">Enriquecimiento de datos →</a></p>
 {% if not t.ficha %}<div class="aviso error">El cliente {{ t.lote.cliente }} no tiene ficha en <code>clientes/</code>: no se pueden calcular grupos.</div>{% endif %}
+{# Filtros de varios valores: dentro de uno basta con cualquiera de los marcados (grupo A o B); entre filtros, todos. #}
+{% macro multi(nombre, titulo, opciones, elegidos, vacio) %}
+  <details class="multi"{{ ' data-activo' if elegidos }}>
+    <summary><span class="multi-titulo">{{ titulo }}</span>
+      {% if elegidos %}{% set marcados = [] %}{% for v, texto in opciones %}{% if v in elegidos %}{% set _ = marcados.append(texto) %}{% endif %}{% endfor %}{{ marcados|join(', ') if marcados|length <= 2 else marcados|length ~ ' elegidos' }}{% else %}{{ vacio }}{% endif %}</summary>
+    <div class="multi-opciones">
+      {% for v, texto in opciones %}<label><input type="checkbox" name="{{ nombre }}" value="{{ v }}" {{ 'checked' if v in elegidos }}> {{ texto }}</label>{% endfor %}
+      {{ caller() if caller }}
+      <div class="multi-aplicar"><button type="submit">Aplicar</button></div>
+    </div>
+  </details>
+{% endmacro %}
 <form class="filtros" method="get">
-  <div><label for="grupo">Grupo</label>
-    <select id="grupo" name="grupo"><option value="">Todos</option>
-    {% for g in grupos %}<option value="{{ g }}" {{ 'selected' if filtro.grupo == g }}>{{ g }}</option>{% endfor %}</select></div>
-  <div><label for="senal">Señal</label>
-    <select id="senal" name="senal"><option value="">Cualquiera</option>
-    {% for id, nombre in t.senales %}<option value="{{ id }}" {{ 'selected' if filtro.senal == id }}>{{ nombre }}</option>{% endfor %}</select></div>
-  <div><label for="email">Estado del email</label>
-    <select id="email" name="email"><option value="">Cualquiera</option>
-    {% for e in estados %}<option value="{{ e }}" {{ 'selected' if filtro.email == e }}>{{ e.replace('_', ' ') }}</option>{% endfor %}</select></div>
-  <div><label for="municipio">Municipio</label>
-    <select id="municipio" name="municipio"><option value="">Todos</option>
-    {% for m in t.municipios %}<option value="{{ m }}" {{ 'selected' if filtro.municipio == m }}>{{ m }}</option>{% endfor %}</select></div>
-  {% if t.provincias %}<div><label for="provincia">Provincia</label>
-    <select id="provincia" name="provincia"><option value="">Todas</option>
-    {% for p in t.provincias %}<option value="{{ p }}" {{ 'selected' if filtro.provincia == p }}>{{ p }}</option>{% endfor %}</select></div>{% endif %}
-  {% if t.servicios %}<div><label for="servicio">Servicio</label>
-    <select id="servicio" name="servicio"><option value="">Cualquiera</option>
-    {% for s in t.servicios %}<option value="{{ s }}" {{ 'selected' if filtro.servicio == s }}>{{ s }}</option>{% endfor %}</select></div>{% endif %}
+  <div><label for="buscar">Buscar</label>
+    <input type="text" id="buscar" name="buscar" value="{{ filtro.buscar }}" placeholder="nombre, web, municipio o dirección"></div>
+  <div>{{ multi('grupo', 'Grupo', opciones.grupo, filtro.grupo, 'Todos') }}</div>
+  <div>{% call multi('senal', 'Señales', opciones.senal, filtro.senal, 'Cualquiera') %}
+      <fieldset class="multi-modo"><legend>Con varias marcadas</legend>
+        <label><input type="radio" name="senal_modo" value="alguna" {{ 'checked' if filtro.senal_modo != 'todas' }}> alguna de ellas</label>
+        <label><input type="radio" name="senal_modo" value="todas" {{ 'checked' if filtro.senal_modo == 'todas' }}> todas a la vez</label>
+      </fieldset>{% endcall %}</div>
+  <div>{{ multi('tipo', 'Tipo de negocio', opciones.tipo, filtro.tipo, 'Todos') }}</div>
+  <div>{{ multi('contacto', 'Contacto', opciones.contacto, filtro.contacto, 'Cualquiera') }}</div>
+  <div>{{ multi('email', 'Estado del email', opciones.email, filtro.email, 'Cualquiera') }}</div>
+  <div>{{ multi('municipio', 'Municipio', opciones.municipio, filtro.municipio, 'Todos') }}</div>
+  {% if t.provincias %}<div>{{ multi('provincia', 'Provincia', opciones.provincia, filtro.provincia, 'Todas') }}</div>{% endif %}
+  {% if t.servicios %}<div>{{ multi('servicio', 'Servicio', opciones.servicio, filtro.servicio, 'Cualquiera') }}</div>{% endif %}
+  {% if t.plantillas %}<div>{{ multi('plantilla', 'Plantilla', opciones.plantilla, filtro.plantilla, 'Cualquiera') }}</div>{% endif %}
   {% if filtro.zona %}<input type="hidden" name="zona" value="{{ filtro.zona }}">{% endif %}
   <div><button type="submit">Filtrar</button> <a href="/lotes/{{ t.lote.id }}">Quitar filtros</a></div>
 </form>
@@ -55,24 +67,26 @@
 </section>
 <script type="application/json" id="datos-mapa">{{ mapa|tojson }}</script>
 <script src="/static/mapa.js" defer></script>
+<script src="/static/filtros.js" defer></script>
 
 <p class="pequeno">{{ t.filas|length }} de {{ t.total }} empresas.</p>
 <table>
-<thead><tr><th>Empresa</th><th>Grupo</th><th>Señales clave</th><th>Persona</th><th>Email</th><th>Estado</th></tr></thead>
+<thead><tr><th>Empresa</th><th>Tipo</th><th>Grupo</th><th>Señales clave</th><th>Persona</th><th>Email</th><th>Estado</th></tr></thead>
 <tbody>
 {% for f in t.filas %}
 <tr>
   <td><a href="/empresas/{{ f.id }}?lote={{ t.lote.id }}"><strong>{{ f.nombre or f.dominio or '(sin nombre)' }}</strong></a>
     <div class="pequeno">{{ f.dominio or 'sin web' }}{% if f.municipio %} · {{ f.municipio }}{% endif %}{% if f.provincia and f.provincia != f.municipio %} ({{ f.provincia }}){% endif %}</div>
     {% if f.direccion %}<div class="pequeno">{{ f.direccion }}</div>{% endif %}</td>
-  <td class="col-grupo"><span class="grupo grupo-{{ f.grupo.split()[0] }}">{{ f.grupo }}</span>{% if f.servicio %} <strong class="pequeno">{{ f.servicio }}</strong>{% endif %}<div class="motivo">{{ f.motivo }}</div></td>
+  <td>{{ f.tipo or '—' }}</td>
+  <td class="col-grupo"><span class="grupo grupo-{{ f.grupo.split()[0] }}">{{ f.grupo }}</span>{% if f.servicio %} <strong class="pequeno">{{ f.servicio }}</strong>{% endif %}{% if f.plantilla %}<div class="pequeno">Plantilla: {{ f.plantilla }}</div>{% endif %}<div class="motivo">{{ f.motivo }}</div></td>
   <td>{% for c in f.claves %}<span class="etiqueta clave">{{ c }}</span>{% endfor %}{% for c in f.apoyo %}<span class="etiqueta">{{ c }}</span>{% endfor %}</td>
   <td>{{ f.persona }}{% if f.cargo %}<div class="pequeno">{{ f.cargo }}</div>{% endif %}</td>
   <td>{{ f.email }}</td>
-  <td class="estado-{{ f.estado }}">{{ f.estado.replace('_', ' ') }}</td>
+  <td class="estado-{{ f.estado }}">{{ f.estado.replace('_', ' ') }}<div class="pequeno">{{ contactos.get(f.contacto, '') }}</div></td>
 </tr>
 {% else %}
-<tr><td colspan="6" class="apagado">Ninguna empresa cumple los filtros.</td></tr>
+<tr><td colspan="7" class="apagado">Ninguna empresa cumple los filtros.</td></tr>
 {% endfor %}
 </tbody>
 </table>

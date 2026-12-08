@@ -73,7 +73,9 @@ PASOS: tuple[Paso, ...] = (
          "Comprueba los emails de persona con el verificador elegido (los ya comprobados hace menos de 90 días no se"
          " repiten). Como mucho el tope de créditos.", True, pago="verificar"),
     Paso("puntuar", "Puntuación",
-         "Asigna grupo A, B, C o descartada según la ficha del cliente y lo guarda.", False),
+         "Grupo (A, B, C o descartada, por el potencial), tipo de negocio y estado del contacto según la ficha del"
+         " cliente, con las métricas de Instagram que haya leído la extensión. Se guarda (la tabla se recalcula sola"
+         " con cada dato nuevo).", False),
     Paso("exportar", "Exportar",
          "Genera smartlead.csv (solo emails verificados), completo.csv y descartes.csv en la carpeta del lote.", False),
 )
@@ -83,7 +85,7 @@ PASOS_POR_ID = {p.id: p for p in PASOS}
 # Columnas de la tabla de enriquecimiento: lo que se compara antes y después de cada paso.
 CAMPOS: tuple[tuple[str, str], ...] = (
     ("web", "Web"), ("senales", "Señales"), ("persona", "Persona"), ("email", "Email"),
-    ("direccion", "Dirección"), ("grupo", "Grupo"),
+    ("direccion", "Dirección"), ("tipo", "Tipo"), ("contacto", "Contacto"), ("grupo", "Grupo"),
 )
 MAX_AVISOS = 2000  # los más antiguos se descartan: es para ver qué pasa, no un registro
 
@@ -91,17 +93,24 @@ MAX_AVISOS = 2000  # los más antiguos se descartan: es para ver qué pasa, no u
 # --- Instantánea de un lote ---------------------------------------------------------------------------
 
 def instantanea(con: sqlite3.Connection, lote_id: int, ids: list[int] | None = None) -> dict[int, dict]:
-    """Lo que la tabla enseña de cada empresa: id → {nombre, dominio, web, senales, persona, email, direccion, grupo}.
+    """Lo que la tabla enseña de cada empresa: id → {nombre, dominio, web, senales, persona, email, direccion, tipo,
+    contacto, grupo}.
 
-    El grupo es el guardado (tabla puntuaciones), no el calculado al vuelo: así se ve qué cambia al puntuar.
+    Grupo, tipo y contacto se calculan al momento con la ficha (src/radar/motor.py): cambian en cuanto cambia un dato,
+    sin esperar al paso de puntuar.
     """
+    from radar.config import cargar_ficha
     from radar.panel.datos import estado_email, mejor_email, texto_direccion
-    from radar.puntuacion import cargar_empresas, presente
+    from radar.puntuacion import CONTACTOS, cargar_empresas, presente, puntuar_empresa
 
-    guardados = {f["empresa_id"]: f["grupo"] for f in con.execute(
-        "SELECT empresa_id, grupo FROM puntuaciones WHERE lote_id = ?", (lote_id,))}
+    cliente = con.execute("SELECT cliente FROM lotes WHERE id = ?", (lote_id,)).fetchone()
+    ficha = cargar_ficha(cliente["cliente"]) if cliente else None
     filas: dict[int, dict] = {}
     for e in cargar_empresas(con, lote_id, ids):
+        # Las señales observadas, antes de puntuar (que pone el sector según el tipo de negocio, su propia columna).
+        senales = sorted({s.nombre for s in e.senales.values() if presente(s.valor) and s.id != "TIPO_NEGOCIO"},
+                         key=str.lower)
+        p = puntuar_empresa(e, ficha) if ficha is not None else None
         f = e.fila
         m = mejor_email(e)
         persona = e.personas.get(m.persona_id) if m and m.persona_id else None
@@ -118,12 +127,14 @@ def instantanea(con: sqlite3.Connection, lote_id: int, ids: list[int] | None = N
             "nombre": f.get("nombre") or f["dominio"] or "(sin nombre)",
             "dominio": f["dominio"] or "",
             "web": web,
-            "senales": sorted({s.nombre for s in e.senales.values() if presente(s.valor)}, key=str.lower),
+            "senales": senales,
             "persona": (persona["nombre_completo"] + (f" · {persona['cargo']}" if persona["cargo"] else ""))
             if persona else "",
             "email": f"{m.email} ({estado_email(m).replace('_', ' ')})" if m else "",
             "direccion": texto_direccion(e.direccion),
-            "grupo": guardados.get(e.id, ""),
+            "tipo": (p.tipo or "") if p else "",
+            "contacto": CONTACTOS.get(p.contacto, p.contacto) if p else "",
+            "grupo": p.grupo if p else "",
         }
     return filas
 
@@ -134,10 +145,10 @@ def comparar(antes: dict[int, dict], despues: dict[int, dict], paso: str) -> lis
     for empresa_id, nueva in despues.items():
         vieja = antes.get(empresa_id, {})
         for campo, _titulo in CAMPOS:
-            if vieja.get(campo, "" if campo != "senales" else []) != nueva[campo]:
+            vacio = [] if campo == "senales" else ""
+            if vieja.get(campo, vacio) != nueva.get(campo, vacio):
                 cambios.append({"paso": paso, "empresa": empresa_id, "campo": campo,
-                                "antes": vieja.get(campo, [] if campo == "senales" else ""),
-                                "despues": nueva[campo]})
+                                "antes": vieja.get(campo, vacio), "despues": nueva.get(campo, vacio)})
     return cambios
 
 

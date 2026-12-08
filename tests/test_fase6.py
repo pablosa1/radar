@@ -27,7 +27,7 @@ senales_clave: [RUNNING_META_ADS, HIRING_ROLE, 'revision_manual:redes_abandonada
 senales_apoyo: [SIN_VIDEO]
 pesos: {SIN_INSTAGRAM: 3, SIN_VIDEO: 2, INCUMBENT_AGENCY: -2}
 umbral_b: 2
-descartar_si: [ES_COMPETIDOR, NO_WEBSITE]
+descartar_si: [NO_WEBSITE]
 exportar_grupos: [A, B]
 aceptar_arriesgados: false
 municipios: [Murcia]
@@ -44,7 +44,7 @@ CASOS = {
                                                      ("fran.gil@f.es", "personal", "desconocido")]),
     "g.es": ("Murcia", {"RUNNING_META_ADS": True}, [("gema@g.es", "personal", "verificado")]),  # email excluido
     "h.es": ("Murcia", {"RUNNING_META_ADS": True}, [("hugo@h.es", "personal", "verificado")]),  # dominio excluido
-    "i.es": ("Murcia", {"ES_COMPETIDOR": True}, [("ines@i.es", "personal", "verificado")]),
+    "i.es": ("Murcia", {"NO_WEBSITE": True}, [("ines@i.es", "personal", "verificado")]),  # señal de descartar_si
     "j.es": ("Madrid", {"RUNNING_META_ADS": True}, [("juan@j.es", "personal", "verificado")]),
     "k.es": ("Murcia", {"RUNNING_META_ADS": True}, [("kike@k.es", "personal", None)]),
     "l.es": ("", {}, [("luis@l.es", "personal", "verificado")]),  # sin municipio + revisión manual
@@ -101,24 +101,33 @@ def leer_csv(ruta, separador=","):
 
 
 def test_grupos_y_motivos(con, lote):
+    """El grupo mide el potencial; el contacto va aparte (2026-12-08). Sin web o sin email no descarta."""
     resultados = puntuar(con, lote, cargar_ficha("prueba"), "prueba")
     assert grupos(resultados) == {
-        "a.es": "A", "l.es": "A", "b.es": "B", "c.es": "C", "d.es": "C", "e.es": "C",
-        "f.es": "descartada", "g.es": "descartada", "h.es": "descartada", "i.es": "descartada",
-        "j.es": "descartada", "k.es": "descartada", "sin web": "descartada",
+        "a.es": "A", "l.es": "A", "b.es": "B", "c.es": "C", "d.es": "A", "e.es": "A", "f.es": "A", "g.es": "A",
+        "h.es": "descartada", "i.es": "descartada", "j.es": "descartada", "k.es": "A", "sin web": "C",
     }
-    motivos = {r.empresa.fila["dominio"]: r.motivo for r in resultados}
+    contactos = {(r.empresa.fila["dominio"] or "sin web"): r.contacto for r in resultados}
+    assert contactos == {
+        "a.es": "listo", "l.es": "listo", "b.es": "listo", "c.es": "listo", "d.es": "generico", "e.es": "arriesgado",
+        "f.es": "sin_email", "g.es": "sin_email", "h.es": "sin_email", "i.es": "listo", "j.es": "listo",
+        "k.es": "por_verificar", "sin web": "sin_email",
+    }
+    motivos = {(r.empresa.fila["dominio"] or "sin web"): r.motivo for r in resultados}
     assert motivos["a.es"].startswith("A: ")
     assert "encaje 5" in motivos["b.es"]
     assert motivos["c.es"].startswith("C: encaje bajo") and "-2" in motivos["c.es"]
-    assert motivos["d.es"].startswith("C: solo email genérico")
+    assert "contacto: solo email genérico" in motivos["d.es"]
     assert "arriesgado" in motivos["e.es"]
+    assert "contacto: sin email: inválidos" in motivos["f.es"]
     assert motivos["h.es"] == "excluida (lista de exclusión)"
+    assert motivos["i.es"].startswith(catalogo()["NO_WEBSITE"].nombre)
     assert "fuera de zona: Madrid" in motivos["j.es"]
     assert "sin verificar" in motivos["k.es"]
     assert "revisión manual" in motivos["l.es"]
-    guardadas = con.execute("SELECT COUNT(*) FROM puntuaciones WHERE lote_id = ?", (lote,)).fetchone()[0]
-    assert guardadas == len(CASOS) + 1
+    assert "contacto: sin email: sin web" in motivos["sin web"]
+    guardadas = con.execute("SELECT COUNT(*), COUNT(contacto) FROM puntuaciones WHERE lote_id = ?", (lote,)).fetchone()
+    assert tuple(guardadas) == (len(CASOS) + 1, len(CASOS) + 1)
 
 
 def test_smartlead_solo_lleva_emails_verificados_y_no_excluidos(con, lote, tmp_path):
@@ -136,8 +145,8 @@ def test_smartlead_solo_lleva_emails_verificados_y_no_excluidos(con, lote, tmp_p
     assert ana["senal_principal"] == META
     assert ana["evidencia"] == "evidencia de RUNNING_META_ADS"
     assert list(filas[0]) == ["email", "first_name", "last_name", "company_name", "website", "cargo", "grupo",
-                              "senal_principal", "evidencia", "redes", "municipio", "servicio", "oferta_entrada", "sector",
-                              "origen_contacto"]
+                              "senal_principal", "evidencia", "redes", "municipio", "servicio", "plantilla",
+                              "oferta_entrada", "sector", "origen_contacto"]
     assert ana["origen_contacto"] == "web de la empresa"
     assert r.filas_smartlead == 3
     registrados = {f[0] for f in con.execute(
@@ -160,7 +169,8 @@ def test_arriesgados_si_la_ficha_lo_acepta(con, lote, tmp_path, monkeypatch):
     (clientes / "prueba.yaml").write_text(FICHA.replace("aceptar_arriesgados: false", "aceptar_arriesgados: true"),
                                           encoding="utf-8")
     resultados = puntuar(con, lote, cargar_ficha("prueba"), "prueba")
-    assert grupos(resultados)["e.es"] == "A"
+    e = next(r for r in resultados if r.empresa.fila["dominio"] == "e.es")
+    assert (e.grupo, e.contacto) == ("A", "listo")
 
 
 def test_completo_y_descartes(con, lote, tmp_path):
@@ -177,9 +187,10 @@ def test_completo_y_descartes(con, lote, tmp_path):
     assert completo["h.es"]["persona1"] == "" and completo["h.es"]["email1"] == ""  # nada de una excluida
     assert completo["g.es"]["email1"] == ""  # ni un email excluido
     assert completo["a.es"][META] == "sí" and completo["k.es"]["email1"] == "kike@k.es"
+    assert (completo["d.es"]["grupo"], completo["d.es"]["contacto"]) == ("A", "generico")
     descartes = {f["dominio"]: f for f in leer_csv(carpeta / "descartes.csv", ";")}
-    assert set(descartes) == {"f.es", "g.es", "h.es", "i.es", "j.es", "k.es", ""}
-    assert descartes[""]["motivo"] == "sin web"
+    assert set(descartes) == {"h.es", "i.es", "j.es"}  # sin web o sin email ya no descarta
+    assert descartes["j.es"]["motivo"] == "fuera de zona: Madrid"
 
 
 def test_celdas_que_parecen_formulas(con, lote, tmp_path):
@@ -210,7 +221,8 @@ def test_olvidar(con, lote, tmp_path, carpeta_datos):
     assert "Ana Gil Ruiz" not in texto and "ana@a.es" not in texto and "Bea Gil Ruiz" in texto
     assert len(r.archivos) == 2
     # Tras olvidarla, la empresa ya no tiene email utilizable.
-    assert grupos(puntuar(con, lote, cargar_ficha("prueba"), "prueba"))["a.es"] == "descartada"
+    a = next(x for x in puntuar(con, lote, cargar_ficha("prueba"), "prueba") if x.empresa.fila["dominio"] == "a.es")
+    assert (a.grupo, a.contacto) == ("A", "sin_email")  # sigue teniendo potencial, pero ya no hay a quién escribir
 
 
 def test_olvidar_un_email_desconocido_solo_lo_excluye(con, carpeta_datos):
@@ -224,7 +236,7 @@ def test_olvidar_un_email_desconocido_solo_lo_excluye(con, carpeta_datos):
 def test_cli_puntuar_exportar_y_olvidar(con, lote, tmp_path):
     resultado = runner.invoke(app, ["puntuar", "--lote", "l1", "--detalle"])
     assert resultado.exit_code == 0, resultado.output
-    assert "A 2 · B 1 · C 3 · descartada 7" in resultado.output and "j.es: descartada · fuera de zona" in resultado.output
+    assert "A 7 · B 1 · C 2 · descartada 3" in resultado.output and "j.es: descartada · fuera de zona" in resultado.output
     resultado = runner.invoke(app, ["exportar", "--lote", "l1"])
     assert resultado.exit_code == 0, resultado.output
     assert "smartlead.csv  3 contactos" in resultado.output
@@ -272,12 +284,14 @@ def test_senales_de_confianza_baja_no_cuentan(con, lote):
     assert grupos(resultados)["b.es"] == "B" and "encaje 2" in motivos["b.es"]  # solo SIN_VIDEO
 
 
-def test_web_caida_no_descarta_un_contacto_verificado(con, lote):
+def test_web_caida_no_descarta(con, lote):
     with con:
-        con.execute("UPDATE empresas SET estado_perfil = 'caida' WHERE dominio IN ('a.es', 'k.es')")
-    resultados = puntuar(con, lote, cargar_ficha("prueba"), "prueba")
-    assert grupos(resultados)["a.es"] == "A"
-    assert {r.empresa.fila["dominio"]: r.motivo for r in resultados}["k.es"] == "web caída"
+        con.execute("UPDATE empresas SET estado_perfil = 'caida' WHERE dominio IN ('a.es', 'c.es')")
+        con.execute("DELETE FROM emails WHERE email = 'carlos@c.es'")
+    por_dominio = {r.empresa.fila["dominio"]: r for r in puntuar(con, lote, cargar_ficha("prueba"), "prueba")}
+    assert (por_dominio["a.es"].grupo, por_dominio["a.es"].contacto) == ("A", "listo")
+    assert (por_dominio["c.es"].grupo, por_dominio["c.es"].contacto) == ("C", "sin_email")
+    assert "contacto: sin email: web caída" in por_dominio["c.es"].motivo
 
 
 def test_completo_no_lleva_el_nombre_de_quien_pidio_la_baja(con, lote, tmp_path):

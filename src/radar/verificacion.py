@@ -1,7 +1,7 @@
 """Fase 5: verificar los emails (docs/01_especificacion.md, apartado 7, y docs/03, apartado 3).
 
-- Por defecto solo los emails de persona: los genéricos van al grupo C y no necesitan verificación
-  (`--genericos` para incluirlos).
+- Por defecto solo los emails de persona: un genérico deja el contacto en «solo email genérico» y no necesita
+  verificación (`--genericos` para incluirlos; el plan B añade los suyos al final).
 - De una persona con varios candidatos se verifican en orden y se para en cuanto uno sale verificado
   o arriesgado (dominio que acepta todo: los demás candidatos darían lo mismo y gastarían créditos).
 - Caché de 90 días por email (7 días si salió `desconocido`, que suele ser algo pasajero). `--forzar` la ignora.

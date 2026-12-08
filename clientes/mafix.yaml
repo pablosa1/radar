@@ -21,13 +21,18 @@
 # - Oferta de entrada: auditoría de redes con el planning del mes (contenido) o calculadora de
 #   resultados en 20 minutos (captación) → `oferta_entrada`, que sale en smartlead.csv.
 #
-# Grupos (src/radar/puntuacion.py):
-#   A: email de persona verificado + sector objetivo + una señal clave (ya invierte, busca ayuda ahora o
-#      sus redes están paradas, no existen o tienen contenido pobre).
-#   B: email de persona verificado y encaje >= 3 (un sector objetivo ya suma 3).
-#   C: email arriesgado, solo email genérico o encaje bajo.
-#   Descartada: excluida, competidor, sin web, hostelería, tamaño fuera de 5-50, ningún servicio posible
-#   o sin email utilizable.
+# Grupos (src/radar/puntuacion.py): miden el potencial, no si ya tenemos su email (2026-12-08).
+#   A: sector objetivo + una señal clave (ya invierte, busca ayuda ahora o sus redes están paradas, no
+#      existen o tienen contenido pobre).
+#   B: encaje >= 8 (un sector objetivo suma 3; las señales que tiene casi todo el lote, como "sin reserva
+#      online" o "web sin vídeo", no bastan solas). Con el lote 2: A 16 %, B 39 %, C 45 %.
+#   C: encaje bajo.
+#   Descartada: excluida, tamaño fuera de 5-50 o ningún servicio posible (fuera de la zona de grabación y sin
+#   sector objetivo). Ni la falta de web, ni la falta de email, ni el tipo de negocio descartan: el contacto se
+#   enseña aparte y solo se exporta a quien ya se le puede escribir. La competencia ya no se detecta (daba
+#   falsos positivos; decidido por el usuario el 2026-12-08).
+# - Métricas de Instagram (extensión): interacción baja frente al lote, publica menos que antes o a rachas
+#   suman al encaje; tener más seguidores que la mediana suma 1 (negocio con audiencia que mover).
 cliente: mafix
 nombre: Mafix Studios
 oferta: Contenido para redes (Sistema de contenido), Meta Ads (Sistema de captación) o los dos juntos (Departamento de marketing), por cuota mensual sin permanencia
@@ -79,16 +84,19 @@ pesos:
   NO_ONLINE_BOOKING: 1    # los anuncios pueden llevar reservas o citas
   SIN_WEB_MAPS: 1         # sin web en Google Maps (solo cuenta si después se le encontró la web)
   INCUMBENT_AGENCY: -1    # ya tiene agencia: puede estar contento (no interesa) o no (su mejor cliente)
-umbral_b: 3
+  IG_INTERACCION_BAJA: 2  # extensión: su contenido no engancha (menos de la mitad de la mediana del lote)
+  IG_PUBLICA_MENOS: 1     # extensión: publica la mitad que hace mes y medio
+  IG_A_RACHAS: 1          # extensión: 3 semanas o más sin publicar en los últimos 90 días
+  IG_AUDIENCIA: 1         # extensión: más seguidores que la mediana del lote
+umbral_b: 8
 
 empleados: {min: 5, max: 50}   # solo cuenta si el CSV trae los empleados
 
-descartar_si:
-  - ES_COMPETIDOR
-  - NO_WEBSITE
+descartar_si: []          # nada descarta por señal: sin web o sin email se ve en el contacto
 
-# Palabras que delatan el sector en la columna `sector` del CSV o en el título, la descripción y los
-# encabezados de la web. Frases concretas: una palabra suelta como "club" daría falsos positivos.
+# Palabras que delatan el sector en el nombre, la columna `sector` del CSV o el título, la descripción y los
+# encabezados de la web (tipo de negocio, src/radar/tipo_negocio.py; más tipos en src/radar/datos/tipos_negocio.yaml).
+# Frases concretas: una palabra suelta como "club" daría falsos positivos.
 sectores_objetivo:
   clínica estética: [clínica estética, medicina estética, estética avanzada, centro de estética, depilación láser]
   clínica dental: [clínica dental, dentista, dentistas, odontología, ortodoncia, implantes dentales, implantología]
@@ -106,10 +114,9 @@ sectores_objetivo:
   grupo de restauración: [grupo de restauración, grupo hostelero, nuestros restaurantes]
   club de pádel o tenis: [club de pádel, club de padel, pistas de pádel, club de tenis, escuela de pádel]
 
-sectores_descartados:
+sectores_descartados:     # ya no descartan (2026-12-08): se informa del tipo y no suma sector objetivo
   hostelería: [restaurante, bar, cafetería, taberna, tasca, pizzería, hamburguesería, mesón, gastrobar, bar de tapas, cervecería, heladería, churrería, arrocería, asador, hostelería]
 
-palabras_competidor: [agencia de marketing, marketing digital, social media, community manager, agencia de publicidad]
 palabras_vacante:    [community manager, marketing, redes sociales, social media, contenido, fotógrafo, videógrafo, audiovisual, diseñador]
 
 cargos_preferidos:        # orden de prioridad
@@ -125,3 +132,59 @@ aceptar_arriesgados: false
 # Smartlead ("¿Podéis hacérselo llegar a Juan?"). Solo con el genérico verificado.
 alternativa_generico: true
 municipios: []            # sin filtro: la zona va por servicio (`servicios[].provincias`)
+
+# Plantillas de Smartlead (casos de docs/07_casos_de_email.md). Se prueban en orden y se queda la primera que
+# encaja; su id sale en la columna `plantilla` de smartlead.csv y smartlead_generico.csv para elegir la plantilla
+# en Smartlead. servicio: solo si es el servicio propuesto · senales: todas · alguna: al menos una (con listas de
+# listas, una de cada) · sin: ninguna · grupos: solo esos grupos. Las de reserva van al final de cada servicio.
+plantillas:
+  - id: anuncios_y_redes_paradas
+    nombre: Paga anuncios y sus redes están paradas
+    alguna: [[RUNNING_META_ADS, RUNNING_GOOGLE_ADS], [REDES_ABANDONADAS, SIN_REELS, CONTENIDO_POBRE]]
+  - id: captacion_pixel_meta
+    nombre: Ya tiene el píxel de Meta
+    servicio: Sistema de captación
+    senales: [RUNNING_META_ADS]
+  - id: captacion_google_ads
+    nombre: Invierte en Google, no en Meta
+    servicio: Sistema de captación
+    senales: [RUNNING_GOOGLE_ADS]
+  - id: captacion_general
+    nombre: Captación (reserva)
+    servicio: Sistema de captación
+  - id: contenido_busca_cm
+    nombre: Busca a alguien para redes
+    servicio: Sistema de contenido
+    senales: [HIRING_ROLE]
+  - id: contenido_redes_paradas
+    nombre: Redes paradas
+    servicio: Sistema de contenido
+    senales: [REDES_ABANDONADAS]
+  - id: contenido_sin_redes
+    nombre: Sin redes
+    servicio: Sistema de contenido
+    senales: [SIN_REDES]
+  - id: contenido_audiencia_parada
+    nombre: Tiene audiencia pero no la mueve
+    servicio: Sistema de contenido
+    senales: [IG_AUDIENCIA]
+    alguna: [IG_A_RACHAS, IG_PUBLICA_MENOS, IG_INTERACCION_BAJA]
+  - id: contenido_sin_video_redes
+    nombre: Contenido sin vídeo o que no engancha
+    servicio: Sistema de contenido
+    alguna: [SIN_REELS, CONTENIDO_POBRE, IG_INTERACCION_BAJA]
+  - id: contenido_a_rachas
+    nombre: Publica a rachas o cada vez menos
+    servicio: Sistema de contenido
+    alguna: [IG_A_RACHAS, IG_PUBLICA_MENOS]
+  - id: contenido_sin_instagram
+    nombre: Su web no enlaza Instagram
+    servicio: Sistema de contenido
+    senales: [SIN_INSTAGRAM]
+  - id: contenido_sin_video_web
+    nombre: Sin vídeo en la web
+    servicio: Sistema de contenido
+    senales: [SIN_VIDEO]
+  - id: contenido_general
+    nombre: Contenido (reserva)
+    servicio: Sistema de contenido

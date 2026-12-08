@@ -1,0 +1,58 @@
+# Tipos de negocio que Radar reconoce (src/radar/tipo_negocio.py), además de los sectores de la ficha del cliente.
+#
+# Cada tipo: palabras o frases que lo delatan en el nombre, la columna de sector del CSV, el título, la
+# descripción o los encabezados de la web. Se compara sin mayúsculas ni tildes y con palabras enteras.
+# `prefijos` (opcional): comienzos de palabra que solo se miran en el nombre y el dominio ("Inmobimurcia",
+# inmo-terramar.com). En el dominio, además, se buscan dentro de las palabras las de una sola palabra con 6 letras o
+# más (martinezrinconinmobiliaria.com).
+# Si un tipo se llama igual que un sector de la ficha, sus palabras se suman a las de la ficha.
+# Frases concretas: una palabra suelta como "venta" o "club" daría falsos positivos.
+
+inmobiliaria:
+  palabras: [inmobiliaria, inmobiliarias, inmobiliario, inmobiliarios, agencia inmobiliaria, asesores inmobiliarios,
+             agentes inmobiliarios, inmuebles, real estate, estate agent, estate agents, properties, property,
+             property for sale, propiedades, venta de pisos, compra venta de inmuebles, compraventa de inmuebles,
+             alquiler de pisos, pisos, viviendas, alquileres, alquiler de habitaciones, homes, locales comerciales,
+             agence immobilière, immobilier, fastighetsmäklare, fastighetsbyrå, mäklare, makelaar, immobilien]
+  prefijos: [inmo]
+promotora o constructora:
+  palabras: [promotora, promociones, promociones inmobiliarias, obra nueva, constructora, construcciones,
+             construcción de viviendas, desarrollos urbanos, passivhaus]
+administración de fincas:
+  palabras: [administración de fincas, administrador de fincas, administradores de fincas, administración de
+             comunidades, gestión de comunidades, comunidades de propietarios]
+alojamiento turístico:
+  palabras: [apartamentos turísticos, apartamentos vacacionales, alquiler vacacional, alojamiento turístico,
+             alojamientos turísticos, alojamiento temporal, alojamientos, holiday rentals, vacation rentals,
+             holiday homes]
+hotel:
+  palabras: [hotel, hoteles, hostal, casa rural, casas rurales, alojamiento rural, resort]
+hostelería:
+  palabras: [restaurante, bar, cafetería, taberna, tasca, pizzería, hamburguesería, mesón, gastrobar, bar de tapas,
+             cervecería, heladería, churrería, arrocería, asador, hostelería, venta de comidas]
+comercio o tienda:
+  palabras: [tienda, tiendas, multiprecios, bazar, supermercado, ferretería, droguería, papelería, boutique de moda,
+             tienda online]
+instalaciones y electricidad:
+  palabras: [electricidad, electricista, instalaciones eléctricas, fontanería, fontanero, climatización, aire
+             acondicionado, calefacción]
+seguros:
+  palabras: [seguros, correduría de seguros, corredores de seguros, agencia de seguros, aseguradora]
+asesoría o gestoría:
+  palabras: [asesoría, gestoría, gestión administrativa, asesoría fiscal, consultoría, consultora,
+             abogados, abogado, despacho de abogados]
+arquitectura:
+  palabras: [arquitectura, arquitectos, estudio de arquitectura, arquitecto]
+asociación u organización:
+  palabras: [asociación, federación, colegio oficial, confederación, fundación, cámara de comercio]
+mudanzas y vaciados:
+  palabras: [mudanzas, vaciado de pisos, vaciados, recogida de muebles, guardamuebles]
+peluquería o barbería:
+  palabras: [peluquería, barbería, salón de belleza]
+academia o formación:
+  palabras: [academia, centro de formación, escuela de idiomas, autoescuela]
+taller o automoción:
+  palabras: [taller mecánico, concesionario, automoción, venta de coches, coches de ocasión]
+salud:
+  palabras: [fisioterapia, fisioterapeuta, psicología, psicólogo, podología, centro médico, clínica veterinaria,
+             veterinario, óptica, farmacia]

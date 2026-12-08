@@ -258,7 +258,8 @@ def enlaces(empresa: "Empresa") -> list[EnlaceRed]:
 
 
 def cola(con: sqlite3.Connection, lote_id: int, ficha: dict, hoy: date | None = None) -> list[ElementoCola]:
-    """Empresas del lote que pueden salir en una campaña (no descartadas y con quien decide): primero las
+    """Empresas del lote que pueden salir en una campaña (no descartadas, con quien decide y con algún email posible,
+    aunque esté por verificar): primero las
     pendientes y caducadas (antes aquellas cuyo Instagram enlazado no existe), por grupo y encaje; al final las
     revisadas."""
     from radar.instagram_extension import no_existen
@@ -269,7 +270,7 @@ def cola(con: sqlite3.Connection, lote_id: int, ficha: dict, hoy: date | None = 
     elementos = []
     for e in cargar_empresas(con, lote_id):
         p = puntuar_empresa(e, ficha)
-        if p.grupo == "descartada" or persona_principal(e) is None:
+        if p.grupo == "descartada" or p.contacto == "sin_email" or persona_principal(e) is None:
             continue
         cuando = EstudioRedes(e.redes).revisada_en
         estado = "pendiente" if cuando is None else "caducada" if (hoy - cuando).days > validez else "revisada"

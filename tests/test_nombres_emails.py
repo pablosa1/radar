@@ -101,6 +101,11 @@ def test_extrae_publicados_y_ofuscados():
     assert em.extraer_emails(html) == ["reservas@bar.es", "info@bar.es", "mgarcia@bar.es", "juan@bar.es"]
 
 
+def test_ejemplos_de_formulario_no_son_emails():
+    html = '<input placeholder="xxxxxx@xxxxxxx.es"> <p>ejemplo@gmail.com</p> <a href="mailto:hola@bar.es">'
+    assert em.extraer_emails(html) == ["hola@bar.es"]
+
+
 def test_genericos():
     assert em.es_generico("info@bar.es") and em.es_generico("info2@bar.es")
     assert not em.es_generico("mgarcia@bar.es")
