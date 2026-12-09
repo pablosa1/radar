@@ -241,10 +241,15 @@ def test_meta_se_recupera_sola_de_los_errores(con, principal, carpeta_datos, mon
             raise paso
         return paso
 
-    def dormir(segundos):
+    reloj = [0.0]
+
+    def dormir(segundos):  # el tiempo pasa de golpe
         esperas.append(segundos)
+        reloj[0] += segundos
         if len(esperas) == 3:
             m._cerrar.set()
+
+    monkeypatch.setattr(automatico.time, "monotonic", lambda: reloj[0])
 
     monkeypatch.setattr(m, "_meta_tanda", tanda)
     monkeypatch.setattr(m, "dormir", dormir)
@@ -256,6 +261,23 @@ def test_meta_se_recupera_sola_de_los_errores(con, principal, carpeta_datos, mon
     assert textos[1] == "Sigue: ha pasado la espera."
     assert textos[2].startswith("Parada: Facebook pide iniciar sesión o verificar") and "no se esquiva" in textos[2]
     assert textos[3] == "Sigue: ha pasado la espera."
+
+
+def test_otra_parte_no_acorta_la_espera_de_meta(con, principal, monkeypatch):
+    """Si el barrido despierta al motor mientras Meta espera las 6 horas de Facebook, Meta sigue esperando."""
+    m = automatico.motor()
+    reloj = [0.0]
+    esperas = []
+
+    def dormir(segundos):  # a la mitad de cada espera, otra parte despierta al motor
+        esperas.append(segundos)
+        reloj[0] += segundos / 2
+
+    monkeypatch.setattr(m, "dormir", dormir)
+    monkeypatch.setattr(automatico.time, "monotonic", lambda: reloj[0])
+    m.pausar(m.meta, "meta", "Facebook pide iniciar sesión", 3600)
+    assert reloj[0] >= 3600 and esperas[:2] == [3600, 1800]
+    assert m.avisos[0]["texto"] == "Sigue: ha pasado la espera."
 
 
 def test_un_lote_principal_que_se_llama_maps_vale(con, tmp_path, monkeypatch):

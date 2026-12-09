@@ -227,7 +227,10 @@ class Motor:
         hasta = (datetime.now() + timedelta(seconds=segundos)).strftime("%H:%M")
         parte.poner("esperando", f"{motivo}; sigue sola a las {hasta}")
         self.avisar(nombre, f"Parada: {motivo}. Sigue sola a las {hasta}; mientras, las demás partes siguen.")
-        self.dormir(segundos)
+        fin = time.monotonic() + segundos
+        # La espera se cumple entera: que otra parte despierte al motor no la acorta (Facebook, 6 horas).
+        while not self._cerrar.is_set() and (queda := fin - time.monotonic()) > 0:
+            self.dormir(queda)
         if not self._cerrar.is_set():
             self.avisar(nombre, "Sigue: ha pasado la espera.")
 
