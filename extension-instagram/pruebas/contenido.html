@@ -56,6 +56,15 @@
         }, 500);
         return;
       }
+      if (ev.target.value === "fm torres ejemplo") {
+        // Instagram contesta sin cuentas (o solo con el propio perfil) y la página no pinta nada.
+        setTimeout(() => {
+          window.postMessage({ fuente: "radar-ig", datos: { data: { xdt_api__v1__fbsearch__topsearch_connection: { users: [] } } } }, location.origin);
+          window.postMessage({ fuente: "radar-ig", datos: { users: [{ position: 0, user: { username: "mi_cuenta", full_name: "Yo" } }] } }, location.origin);
+        }, 500);
+        return;
+      }
+      if (ev.target.value === "sin respuesta") return;  // ni respuesta ni resultados: algo falla
       setTimeout(() => {
         const filas = RESULTADOS[ev.target.value];
         if (!filas) { lista.innerHTML = "<div>No se han encontrado resultados.</div>"; return; }
@@ -115,6 +124,11 @@
            `sin resultados pintados: los 3 primeros de la respuesta de Instagram, por su posición → ${JSON.stringify(red.cuentas)}`);
     const vacia = await buscar("nada parecido");
     anotar(vacia.estado === "resultados" && vacia.cuentas.length === 0, `sin resultados → ${JSON.stringify(vacia)}`);
+    const contestada = await buscar("fm torres ejemplo");
+    anotar(contestada.estado === "resultados" && contestada.cuentas.length === 0,
+           `Instagram contesta sin cuentas y no pinta nada: sin resultados, no error → ${JSON.stringify(contestada)}`);
+    const muda = await buscar("sin respuesta");
+    anotar(muda.estado === "error", `sin respuesta de Instagram ni resultados: error → ${muda.estado}`);
     document.getElementById("resumen").textContent = fuera.length ? `${fuera.length} fallan` : "todas bien";
     document.title = fuera.length ? "FALLAN" : "OK";
   })();

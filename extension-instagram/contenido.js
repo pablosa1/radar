@@ -144,6 +144,26 @@
    * en el orden en que las enseña. Nada de otras respuestas (las publicaciones de /explore/ no van en "users"),
    * ni de las que solo traen cuentas que ya estaban en la página antes de escribir (los recientes que lleguen
    * tarde): para esas se miran los resultados pintados. */
+  /** Instagram contestó a la búsqueda con su lista de cuentas («users») vacía y no llegó ninguna cuenta nueva: la
+   * búsqueda funcionó y no hay nada que proponer. Una lista con solo cuentas ya vistas no cuenta (puede ser otra
+   * petición de la página, no la respuesta a la barra). */
+  function contestoSinCuentas(jsons, yaVistas) {
+    let contesto = false;
+    for (const json of jsons) {
+      const pila = [json];
+      let nodos = 0;
+      while (pila.length && nodos < 50000) {
+        const o = pila.pop();
+        nodos += 1;
+        if (!o || typeof o !== "object") continue;
+        if (!Array.isArray(o) && Array.isArray(o.users) && o.users.length === 0) contesto = true;
+        for (const v of Array.isArray(o) ? o : Object.values(o)) if (v && typeof v === "object") pila.push(v);
+      }
+      if (cuentasDe(json).some((c) => !yaVistas.has(c.usuario.toLowerCase()))) return false;
+    }
+    return contesto;
+  }
+
   function cuentasDeLaRed(jsons, yaVistas) {
     for (const json of jsons) {
       const cuentas = cuentasDe(json);
@@ -245,6 +265,7 @@
         if (primeros.length && quietos >= QUIETOS && Date.now() - inicio >= MINIMO_RESULTADOS) break;
         if (!primeros.length && Date.now() - inicio > 3000 && sinResultados()) return { estado: "resultados", cuentas: [] };
       }
+      if (!primeros.length && contestoSinCuentas(deLaBusqueda, yaVistas)) return { estado: "resultados", cuentas: [] };
       if (!primeros.length) {
         // Lo que vio, para saber dónde falla (sin datos de nadie): lo escrito, respuestas y enlaces nuevos.
         const visto = `barra «${campo.isConnected ? campo.value : "(ya no está)"}», ${deLaBusqueda.length} respuestas,` +
