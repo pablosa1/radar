@@ -77,7 +77,9 @@
   function leerArticulo(articulo) {
     const enlace = articulo.querySelector('a[href*="/maps/place/"]');
     if (!enlace || !esFicha(enlace.href)) return null;
-    const nombre = (enlace.getAttribute("aria-label") || texto(enlace)).trim();
+    // Un enlace ya visitado trae «·Enlace visitado» pegado al nombre: no es parte del nombre.
+    const nombre = (enlace.getAttribute("aria-label") || texto(enlace))
+      .replace(/\s*·?\s*(Enlace visitado|Visited link)\s*$/i, "").trim();
     if (!nombre) return null;
     const web = articulo.querySelector('a[data-value="Sitio web"], a[data-value="Website"], a[aria-label^="Visitar el sitio web"], a[aria-label^="Visit "]');
     const lineas = (articulo.innerText || articulo.textContent || "").split("\n").map((l) => l.trim())

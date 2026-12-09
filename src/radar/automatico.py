@@ -8,9 +8,10 @@
 - **Barrido de Maps**: al activarlo se preparan las búsquedas del tipo de negocio en los municipios grandes de la
   zona del cliente (provincias de sus servicios, desde `min_poblacion` habitantes). Las búsquedas con error se
   repiten hasta 3 veces. Cuando ya no queda ninguna, el barrido ha terminado.
-- **Fusión**: los negocios nuevos de Maps se importan a un lote aparte (el «barrido», `<lote>-barrido`), pasan el enriquecimiento
-  gratis (web, perfil, señales, decisores, direcciones) y se fusionan con el lote principal cada `cada` empresas
-  (o con las que haya, cuando el barrido termina). Ya en el lote principal, Meta e Instagram las cogen solos.
+- **Lote principal** (decisión del usuario): cada `cada` negocios nuevos de Maps (o con los que haya, cuando el
+  barrido termina) entran directamente en el lote principal y después se enriquece el lote, solo con los pasos
+  gratis (web, perfil, señales, decisores, direcciones). Lo que ya estaba en Radar (misma web, teléfono o enlace
+  de Maps) no entra otra vez. Meta e Instagram cogen las nuevas solos.
 
 El estado de cada parte vive en memoria (se ve en la página «Automático»); la configuración, en la tabla
 `automatico`, así que al volver a abrir el panel el modo automático sigue donde estaba.
@@ -43,7 +44,7 @@ ESPERAS = (60, 300, 900, 1800)  # reintentos tras un fallo: 1, 5, 15 y 30 minuto
 PIDE_CUENTA_HORAS = 6
 MAPS_REINTENTOS = 3
 MAPS_REINTENTO_HORAS = 2
-ENRIQUECER_REINTENTOS = 2  # si el enriquecimiento del barrido falla, se repite; después se fusiona igual
+ENRIQUECER_REINTENTOS = 2  # si el enriquecimiento tras una tanda de Maps falla, se repite; después se da por hecho
 MAX_AVISOS = 200
 
 
@@ -99,12 +100,7 @@ def config(con: sqlite3.Connection) -> dict:
     return dict(con.execute("SELECT * FROM automatico WHERE id = 1").fetchone())
 
 
-SUFIJO_BARRIDO = "-barrido"
-
-
-def nombre_barrido(nombre_lote: str) -> str:
-    """El lote aparte donde entra lo nuevo de Maps antes de fusionarse («inmobiliarias-maps-barrido»)."""
-    return nombre_lote[:60 - len(SUFIJO_BARRIDO)] + SUFIJO_BARRIDO
+SUFIJO_BARRIDO = "-barrido"  # lotes de barrido de antes del 2026-12-09: no valen como lote principal
 
 
 def preparar_busquedas(con: sqlite3.Connection, ficha: dict, consulta: str, min_poblacion: int) -> tuple[int, int]:
@@ -141,13 +137,11 @@ def activar(con: sqlite3.Connection, lote_id: int, consulta: str = "inmobiliaria
     if not consulta or len(consulta) > 60:
         raise ErrorRadar("Escribe el tipo de negocio que se busca en Maps (como mucho 60 letras)")
     if not 1_000 <= min_poblacion <= 1_000_000 or not 20 <= cada <= 2_000:
-        raise ErrorRadar("La población mínima va de 1.000 a 1.000.000 y la fusión, de 20 a 2.000 empresas")
+        raise ErrorRadar("La población mínima va de 1.000 a 1.000.000 y las tandas, de 20 a 2.000 negocios")
     municipios, nuevas = preparar_busquedas(con, ficha, consulta, min_poblacion)
-    barrido = con.execute("SELECT id FROM lotes WHERE nombre = ?", (nombre_barrido(lote["nombre"]),)).fetchone()
     with con:
-        con.execute("UPDATE automatico SET activo = 1, lote_id = ?, barrido_id = ?, consulta = ?, min_poblacion = ?,"
-                    " cada = ?, cambiado_en = ? WHERE id = 1",
-                    (lote_id, barrido[0] if barrido else None, consulta, min_poblacion, cada, ahora()))
+        con.execute("UPDATE automatico SET activo = 1, lote_id = ?, consulta = ?, min_poblacion = ?, cada = ?,"
+                    " cambiado_en = ? WHERE id = 1", (lote_id, consulta, min_poblacion, cada, ahora()))
     motor().despertar()
     return (f"Modo automático encendido con el lote {lote['nombre']}: {municipios} municipios de"
             f" {min_poblacion:,} habitantes o más, {nuevas} búsquedas nuevas de «{consulta}» en Maps.").replace(",", ".")
@@ -275,7 +269,8 @@ class Motor:
                 self.pausar(self.barrido, "barrido", f"error ({error})", pausa)
 
     def vuelta(self, con: sqlite3.Connection) -> None:
-        """Una vuelta del supervisor: reintentos de Maps, importar lo nuevo al barrido, enriquecerlo y fusionarlo."""
+        """Una vuelta del supervisor: reintentos de Maps, meter lo nuevo de Maps en el lote principal (cada `cada`
+        negocios) y enriquecer el lote después de cada tanda."""
         from radar.fusion import fusionar
         from radar.maps import crear_lote, negocios_nuevos
 
@@ -285,32 +280,18 @@ class Motor:
             return
         if (n := reintentar_maps(con)):
             self.avisar("maps", f"{n} búsquedas de Maps con error vuelven a la cola.")
-        lote = con.execute("SELECT * FROM lotes WHERE id = ?", (c["lote_id"],)).fetchone()
-        barrido_id = c["barrido_id"]
-        en_barrido = con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?",
-                                 (barrido_id,)).fetchone()[0] if barrido_id else 0
-        if en_barrido:
-            trabajo = enriquecimiento.trabajo_de(barrido_id)
-            if trabajo is not None and trabajo.estado == "en_curso":
-                self.barrido.poner("trabajando", f"enriqueciendo {en_barrido} empresas nuevas de Maps")
-                return
-            if trabajo is None or (trabajo.estado == "error" and self._enriquecer_intentos < ENRIQUECER_REINTENTOS):
-                if enriquecimiento.en_curso() is not None:
-                    self.barrido.poner("esperando", "hay otro enriquecimiento en marcha; el barrido espera su turno")
-                    return
-                if trabajo is not None:
-                    self._enriquecer_intentos += 1
-                    self.avisar("barrido", f"El enriquecimiento del barrido falló ({trabajo.error or 'ver avisos'}):"
-                                           " se repite.")
-                enriquecimiento.empezar(barrido_id, con_red=True, exportar=False)
-                self.barrido.poner("trabajando", f"enriqueciendo {en_barrido} empresas nuevas de Maps")
-                self.avisar("barrido", f"Empieza el enriquecimiento de {en_barrido} empresas nuevas de Maps.")
-                return
-            nuevas, ya = fusionar(con, barrido_id, c["lote_id"])
-            self._enriquecer_intentos = 0
-            self.barrido.hechas += nuevas
-            self.avisar("barrido", f"Fusión: {nuevas} empresas nuevas pasan al lote {lote['nombre']}"
-                                   + (f" ({ya} ya estaban)" if ya else "") + ".")
+        lote_id = c["lote_id"]
+        lote = con.execute("SELECT * FROM lotes WHERE id = ?", (lote_id,)).fetchone()
+        if c["barrido_id"]:  # lote de barrido de antes (hasta el 2026-12-09): lo que quede pasa al principal
+            nuevas, _ya = fusionar(con, c["barrido_id"], lote_id) if c["barrido_id"] != lote_id else (0, 0)
+            with con:
+                con.execute("UPDATE automatico SET barrido_id = NULL, por_enriquecer = por_enriquecer OR ?"
+                            " WHERE id = 1", (nuevas > 0,))
+            if nuevas:
+                self.avisar("barrido", f"{nuevas} empresas que esperaban en el lote de barrido pasan a {lote['nombre']}.")
+            return
+        if c["por_enriquecer"]:
+            self._enriquecer(con, lote_id, lote["nombre"])
             return
         maps = estado_maps(con, c["consulta"])
         pendientes = {f["Google Maps URL"] for f in negocios_nuevos(con, c["consulta"])}
@@ -319,25 +300,54 @@ class Motor:
             if enriquecimiento.en_curso() is not None:
                 self.barrido.poner("esperando", f"{nuevos} negocios nuevos; espera a que acabe otro enriquecimiento")
                 return
-            resumen, _ruta = crear_lote(con, nombre_barrido(lote["nombre"]), lote["cliente"], consulta=c["consulta"])
+            # Directamente al lote principal. Lo que ya está en Radar (misma web, teléfono o enlace de Maps) no es
+            # «nuevo» y no entra; dos negocios con la misma web son una sola empresa.
+            resumen, _ruta = crear_lote(con, lote["nombre"], lote["cliente"], consulta=c["consulta"])
             # Lo que sigue sin empresa tras importarlo (no debería pasar) no se vuelve a importar en cada vuelta.
             self._sin_enlazar |= {f["Google Maps URL"] for f in negocios_nuevos(con, c["consulta"])} & pendientes
-            barrido_id = con.execute("SELECT id FROM lotes WHERE nombre = ?",
-                                     (nombre_barrido(lote["nombre"]),)).fetchone()[0]
             with con:
-                con.execute("UPDATE automatico SET barrido_id = ? WHERE id = 1", (barrido_id,))
-            enriquecimiento._trabajos.pop(barrido_id, None)  # el trabajo anterior era de otra tanda
-            self.avisar("barrido", f"{nuevos} negocios nuevos de Maps importados al lote de barrido:"
-                                   f" {resumen.empresas_nuevas} empresas nuevas en Radar,"
-                                   f" {resumen.empresas_reutilizadas} que ya estaban (misma web).")
+                con.execute("UPDATE automatico SET por_enriquecer = 1 WHERE id = 1")
+            enriquecimiento._trabajos.pop(lote_id, None)  # el trabajo anterior era de otra tanda
+            self._enriquecer_intentos = 0
+            self.barrido.hechas += resumen.empresas_nuevas
+            repetidas = resumen.empresas_reutilizadas + resumen.duplicadas_en_archivo + resumen.ya_en_lote
+            self.avisar("barrido", f"{nuevos} negocios nuevos de Maps entran en {lote['nombre']}:"
+                                   f" {resumen.empresas_nuevas} empresas nuevas"
+                                   + (f", {repetidas} repetidas que no se duplican" if repetidas else "") + ".")
             self.despertar()
             return
         if maps["terminado"]:
             self.barrido.poner("terminado", f"barrido de Maps terminado: {maps['hechas']} búsquedas hechas"
                                             + (f", {maps['fallidas']} fallidas" if maps["fallidas"] else ""))
         else:
-            self.barrido.poner("esperando", f"{nuevos} de {c['cada']} negocios nuevos para la siguiente fusión;"
+            self.barrido.poner("esperando", f"{nuevos} de {c['cada']} negocios nuevos para la siguiente tanda;"
                                             f" {maps['pendientes']} búsquedas de Maps pendientes")
+
+    def _enriquecer(self, con: sqlite3.Connection, lote_id: int, nombre: str) -> None:
+        """Enriquece el lote principal tras una tanda de Maps (solo pasos gratis y sin exportar; lo ya hecho se
+        reutiliza: perfiles de menos de 90 días y páginas en caché). Si falla, se repite; después se da por hecho."""
+        trabajo = enriquecimiento.trabajo_de(lote_id)
+        if trabajo is not None and trabajo.estado == "en_curso":
+            self.barrido.poner("trabajando", f"enriqueciendo {nombre} con las empresas nuevas de Maps")
+            return
+        if trabajo is None or (trabajo.estado == "error" and self._enriquecer_intentos < ENRIQUECER_REINTENTOS):
+            if enriquecimiento.en_curso() is not None:
+                self.barrido.poner("esperando", "hay otro enriquecimiento en marcha; espera su turno")
+                return
+            if trabajo is not None:
+                self._enriquecer_intentos += 1
+                self.avisar("barrido", f"El enriquecimiento falló ({trabajo.error or 'ver avisos'}): se repite.")
+            enriquecimiento.empezar(lote_id, con_red=True, exportar=False)
+            self.barrido.poner("trabajando", f"enriqueciendo {nombre} con las empresas nuevas de Maps")
+            self.avisar("barrido", f"Empieza el enriquecimiento de {nombre} (las empresas nuevas de Maps; lo ya hecho"
+                                   " se reutiliza).")
+            return
+        with con:
+            con.execute("UPDATE automatico SET por_enriquecer = 0 WHERE id = 1")
+        self._enriquecer_intentos = 0
+        self.avisar("barrido", f"Enriquecimiento de {nombre} terminado"
+                               + (" con errores (ver «Enriquecimiento de datos» del lote)." if trabajo.estado == "error"
+                                  else "."))
 
     # --- Meta ---
 

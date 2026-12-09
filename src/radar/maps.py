@@ -119,7 +119,7 @@ def negocio_valido(datos) -> dict:
     url = datos.get("url")
     if not isinstance(url, str) or len(url) > 2000 or not es_ficha(url):
         raise ErrorRadar("Dato no válido: el enlace no es de una ficha de Google Maps")
-    nombre = _texto(datos.get("nombre"), 200)
+    nombre = limpiar_nombre(_texto(datos.get("nombre"), 200))
     if not nombre:
         raise ErrorRadar("Dato no válido: negocio sin nombre")
     telefono = _texto(datos.get("telefono"), 30)
@@ -140,6 +140,16 @@ def negocio_valido(datos) -> dict:
 
 def _digitos(telefono: str | None) -> str:
     return re.sub(r"\D", "", telefono or "")[-9:]
+
+
+# Lo que el navegador añade al nombre de un enlace ya visitado en la lista de resultados («Franco·Enlace visitado»).
+_ENLACE_VISITADO = re.compile(r"\s*·?\s*(Enlace visitado|Visited link)\s*$", re.IGNORECASE)
+
+
+def limpiar_nombre(nombre: str | None) -> str | None:
+    if not nombre:
+        return nombre
+    return _ENLACE_VISITADO.sub("", nombre).strip() or None
 
 
 def empresa_de(con: sqlite3.Connection, n: dict) -> int | None:
@@ -430,11 +440,21 @@ def negocios_nuevos(con: sqlite3.Connection, consulta: str | None = None, ciudad
         filtro = (" AND id IN (SELECT n.id FROM maps_negocios n JOIN maps_busquedas b ON b.id = n.busqueda_id"
                   " WHERE (? IS NULL OR b.consulta = ?) AND (? IS NULL OR b.ciudad = ?))")
         parametros = [consulta, consulta, ciudad, ciudad]
+    negocios = con.execute("SELECT * FROM maps_negocios WHERE empresa_id IS NULL AND estado != 'cerrado_definitivo'"
+                           + filtro + " ORDER BY id", parametros).fetchall()
+    # Dos fichas de Maps con el mismo teléfono son el mismo negocio: entra una sola (la que tiene web; si ninguna,
+    # la primera). La otra se enlaza después con esa empresa por el teléfono (empresa_de).
+    con_web = {_digitos(n["telefono"]) for n in negocios if n["web"] and len(_digitos(n["telefono"])) == 9}
+    vistos: set[str] = set()
     filas = []
-    for n in con.execute("SELECT * FROM maps_negocios WHERE empresa_id IS NULL AND estado != 'cerrado_definitivo'"
-                         + filtro + " ORDER BY id", parametros):
+    for n in negocios:
+        telefono = _digitos(n["telefono"])
+        if len(telefono) == 9:
+            if telefono in vistos or (telefono in con_web and not n["web"]):
+                continue
+            vistos.add(telefono)
         d = _direccion(dict(n))
-        filas.append({"Business": n["nombre"], "Category": n["tipo"] or "", "Phone": n["telefono"] or "",
+        filas.append({"Business": limpiar_nombre(n["nombre"]), "Category": n["tipo"] or "", "Phone": n["telefono"] or "",
                       "Website": n["web"] or "", "Address": n["direccion"] or "",
                       "Municipio": (d.municipio if d else None) or "", "Codigo postal": (d.codigo_postal if d else None) or "",
                       "Google Maps URL": n["url"],

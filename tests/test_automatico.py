@@ -85,7 +85,7 @@ def test_las_busquedas_de_maps_con_error_vuelven_a_la_cola(con, principal):
     assert (estado["fallidas"], estado["terminado"]) == (1, False)
 
 
-def test_barrido_enriquece_y_fusiona_cada_n_empresas(con, principal, monkeypatch):
+def test_lo_nuevo_de_maps_entra_solo_en_el_lote_principal_sin_repetidos(con, principal, monkeypatch):
     lanzados = []
 
     def empezar(lote_id, **opciones):  # el enriquecimiento de verdad descargaría las webs
@@ -96,33 +96,54 @@ def test_barrido_enriquece_y_fusiona_cada_n_empresas(con, principal, monkeypatch
     monkeypatch.setattr(enriquecimiento, "_trabajos", {})
     automatico.activar(con, principal, "inmobiliaria", 400_000, 20)
     m = automatico.motor()
+    en_principal = lambda: con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?",  # noqa: E731
+                                       (principal,)).fetchone()[0]
+    lotes_antes = con.execute("SELECT COUNT(*) FROM lotes").fetchone()[0]
     busquedas = [t["busqueda_id"] for t in tareas(con, None)]
     guardar_busqueda(con, busquedas[0], {"estado": "resultados", "completa": True, "negocios": negocios(15)})
     m.vuelta(con)
-    assert m.barrido.estado == "esperando" and "15 de 20" in m.barrido.detalle
-    guardar_busqueda(con, busquedas[1], {"estado": "resultados", "completa": True, "negocios": negocios(10, 15)})
-    m.vuelta(con)  # 25 nuevos ≥ 20: se importan al lote de barrido
-    barrido = automatico.config(con)["barrido_id"]
-    assert con.execute("SELECT nombre FROM lotes WHERE id = ?", (barrido,)).fetchone()[0] == "inmobiliarias-barrido"
-    assert con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (barrido,)).fetchone()[0] == 25
-    m.vuelta(con)  # se enriquece
-    assert lanzados == [(barrido, {"con_red": True, "exportar": False})]  # gratis y sin exportar
-    m.vuelta(con)  # terminado: se fusiona
-    assert con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (principal,)).fetchone()[0] == 27
-    assert con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (barrido,)).fetchone()[0] == 0
-    assert any("Fusión: 25 empresas nuevas pasan al lote inmobiliarias" in a["texto"] for a in m.avisos)
+    assert m.barrido.estado == "esperando" and "15 de 20" in m.barrido.detalle and en_principal() == 2
+    # La segunda búsqueda repite 5 negocios de la primera (mismo enlace) y trae uno con la web de uno ya en el lote.
+    repetido_web = {"nombre": "Pisos Sol Centro", "web": "https://pisos-sol-ejemplo.es/",
+                    "url": "https://www.google.com/maps/place/PS/data=!4m7!3m6!1s0xd63ffff:0x0000ffff"}
+    guardar_busqueda(con, busquedas[1], {"estado": "resultados", "completa": True,
+                                         "negocios": negocios(5, 10) + negocios(10, 15) + [repetido_web]})
+    m.vuelta(con)  # 25 nuevos ≥ 20: entran directamente en el lote principal
+    assert en_principal() == 27  # 2 + 25: ni los 5 repetidos ni el de la misma web se duplican
+    assert con.execute("SELECT COUNT(*) FROM lotes").fetchone()[0] == lotes_antes  # ningún lote aparte
+    assert any("25 negocios nuevos de Maps entran en inmobiliarias: 25 empresas nuevas" in a["texto"] for a in m.avisos)
+    m.vuelta(con)  # después se enriquece el lote principal
+    assert lanzados == [(principal, {"con_red": True, "exportar": False})]  # gratis y sin exportar
+    m.vuelta(con)  # terminado
+    assert automatico.config(con)["por_enriquecer"] == 0
+    assert any("Enriquecimiento de inmobiliarias terminado." == a["texto"] for a in m.avisos)
 
-    # Al terminar el barrido de Maps se fusiona lo que quede, aunque no llegue a 20.
+    # Al terminar el barrido de Maps entra lo que quede, aunque no llegue a 20.
     guardar_busqueda(con, busquedas[2], {"estado": "resultados", "completa": True, "negocios": negocios(3, 40)})
     m.vuelta(con)
-    assert con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (barrido,)).fetchone()[0] == 0
+    assert en_principal() == 27
     with con:
         con.execute("UPDATE maps_busquedas SET estado = 'hecha' WHERE estado = 'pendiente'")
-    for _ in range(3):  # importar, enriquecer, fusionar
+    for _ in range(3):  # meter, enriquecer, terminar
         m.vuelta(con)
-    assert con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (principal,)).fetchone()[0] == 30
+    assert en_principal() == 30 and len(lanzados) == 2
     m.vuelta(con)
     assert m.barrido.estado == "terminado"
+
+
+def test_lo_que_quedaba_en_un_lote_de_barrido_pasa_solo_al_principal(con, principal, tmp_path):
+    automatico.activar(con, principal, "inmobiliaria", 400_000, 20)
+    ruta = tmp_path / "b.csv"
+    ruta.write_text('"Business","Website"\n"Casa Luna","casa-luna-ejemplo.es"\n', encoding="utf-8")
+    importar_csv(con, ruta, "mafix", "inmobiliarias-barrido")
+    barrido = con.execute("SELECT id FROM lotes WHERE nombre = 'inmobiliarias-barrido'").fetchone()[0]
+    with con:
+        con.execute("UPDATE automatico SET barrido_id = ? WHERE id = 1", (barrido,))
+    m = automatico.motor()
+    m.vuelta(con)
+    assert con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (principal,)).fetchone()[0] == 3
+    c = automatico.config(con)
+    assert c["barrido_id"] is None and c["por_enriquecer"] == 1
 
 
 def test_el_barrido_espera_si_hay_otro_enriquecimiento(con, principal, monkeypatch):
@@ -145,9 +166,12 @@ def test_el_barrido_no_reimporta_lo_que_no_se_enlaza_ni_otros_tipos(con, princip
         importados.append(consulta)
         with con:
             con.execute("INSERT OR IGNORE INTO lotes (nombre, cliente, creado_en) VALUES (?, ?, 'x')", (nombre, cliente))
-        return SimpleNamespace(empresas_nuevas=0, empresas_reutilizadas=0), None
+        return SimpleNamespace(empresas_nuevas=0, empresas_reutilizadas=0, duplicadas_en_archivo=0, ya_en_lote=0), None
 
     monkeypatch.setattr(maps, "crear_lote", crear_lote)
+    monkeypatch.setattr(enriquecimiento, "_trabajos", {})
+    monkeypatch.setattr(enriquecimiento, "empezar", lambda lote_id, **_o: enriquecimiento._trabajos.__setitem__(
+        lote_id, SimpleNamespace(estado="terminado", error="", lote_id=lote_id)))
     automatico.activar(con, principal, "inmobiliaria", 400_000, 20)
     m = automatico.motor()
     with con:
@@ -165,7 +189,7 @@ def test_el_barrido_no_reimporta_lo_que_no_se_enlaza_ni_otros_tipos(con, princip
     with con:
         con.execute("UPDATE maps_busquedas SET estado = 'pendiente' WHERE id = ?", (busqueda,))
     guardar_busqueda(con, busqueda, {"estado": "resultados", "completa": True, "negocios": negocios(3)})
-    for _ in range(3):
+    for _ in range(4):  # meter, enriquecer, terminar y otra vuelta: no se vuelve a importar
         m.vuelta(con)
     assert importados == ["inmobiliaria"]  # una sola vez, y solo las inmobiliarias
     assert m.barrido.estado == "terminado"
@@ -289,8 +313,6 @@ def test_un_lote_principal_que_se_llama_maps_vale(con, tmp_path, monkeypatch):
     importar_csv(con, ruta, "mafix", "inmobiliarias-maps")
     lote_id = con.execute("SELECT id FROM lotes WHERE nombre = 'inmobiliarias-maps'").fetchone()[0]
     assert "con el lote inmobiliarias-maps" in automatico.activar(con, lote_id, "inmobiliaria", 400_000, 200)
-    assert automatico.nombre_barrido("inmobiliarias-maps") == "inmobiliarias-maps-barrido"
-    assert len(automatico.nombre_barrido("x" * 80)) == 60
     panel = TestClient(crear_app("tok"), base_url=BASE)
     panel.get("/?t=tok")
     assert "inmobiliarias-maps (mafix, 2 empresas)" in panel.get("/automatico").text or "inmobiliarias-maps</a>" in panel.get(
@@ -329,3 +351,24 @@ def test_con_el_modo_automatico_maps_barre_primero_la_zona(con, principal):
     automatico.desactivar(con)
     tipos = [t["tipo"] for t in panel.get(f"/api/extension/maps/cola?lote={principal}", headers=cabecera).json()["tareas"]]
     assert tipos[0] == "ficha" and tipos[-1] == "buscar"  # a mano, como siempre
+
+
+def test_dos_fichas_de_maps_con_el_mismo_telefono_son_una_empresa(con, principal):
+    """Un mismo negocio con dos fichas en Maps (una con web y otra sin ella) entra una sola vez."""
+    from radar.maps import crear_lote, negocios_nuevos
+
+    automatico.activar(con, principal, "inmobiliaria", 400_000, 20)
+    dobles = [{"nombre": "Inmo Romana", "web": None, "telefono": "965 00 00 01",
+               "url": "https://www.google.com/maps/place/R1/data=!4m7!3m6!1s0xd63aaa1:0x0000aaa1"},
+              {"nombre": "Inmoromana SL", "web": "https://inmoromana-ejemplo.es/", "telefono": "+34 965 000 001",
+               "url": "https://www.google.com/maps/place/R2/data=!4m7!3m6!1s0xd63aaa2:0x0000aaa2"},
+              {"nombre": "Raco Inmobiliaria", "web": None, "telefono": "965 00 00 02",
+               "url": "https://www.google.com/maps/place/R3/data=!4m7!3m6!1s0xd63aaa3:0x0000aaa3"},
+              {"nombre": "Racó Inmobiliario", "web": None, "telefono": "965000002",
+               "url": "https://www.google.com/maps/place/R4/data=!4m7!3m6!1s0xd63aaa4:0x0000aaa4"}]
+    guardar_busqueda(con, tareas(con, None)[0]["busqueda_id"],
+                     {"estado": "resultados", "completa": True, "negocios": dobles})
+    assert [f["Business"] for f in negocios_nuevos(con, "inmobiliaria")] == ["Inmoromana SL", "Raco Inmobiliaria"]
+    crear_lote(con, "inmobiliarias", "mafix", consulta="inmobiliaria")
+    assert con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (principal,)).fetchone()[0] == 4
+    assert negocios_nuevos(con, "inmobiliaria") == []  # las otras dos fichas quedan enlazadas por el teléfono

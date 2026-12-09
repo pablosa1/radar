@@ -5,13 +5,13 @@
 <h1>Modo automático</h1>
 <p class="sub">Radar trabaja solo mientras el panel y el navegador están abiertos. Busca en Meta y en Instagram las
 empresas del lote principal que faltan, barre Google Maps por los municipios grandes de la zona del cliente y, cada
-{{ c.cada }} negocios nuevos, los enriquece y los fusiona con el lote principal. Si algo falla, espera y vuelve a
+{{ c.cada }} negocios nuevos, los mete en el lote principal (sin repetir los que ya están) y lo enriquece. Si algo falla, espera y vuelve a
 empezar solo.</p>
 
 {% if c.activo and a.principal %}
 <p><strong>Encendido</strong> con el lote <a href="/lotes/{{ a.principal.id }}">{{ a.principal.nombre }}</a>
 (cliente {{ a.principal.cliente }}) · busca «{{ c.consulta }}» en Maps en municipios de {{ c.min_poblacion|num }}
-habitantes o más · fusiona cada {{ c.cada }} empresas.</p>
+habitantes o más · entran en el lote cada {{ c.cada }} negocios nuevos.</p>
 {% if not a.arrancado %}<p class="aviso">Este panel se abrió sin el modo automático (por ejemplo, en pruebas): ciérralo y
 ábrelo con «Abrir Radar.bat».</p>{% endif %}
 <form method="post" action="/automatico/parar"><button type="submit" class="secundario">Apagar el modo automático</button></form>
@@ -20,7 +20,7 @@ habitantes o más · fusiona cada {{ c.cada }} empresas.</p>
   <div><label for="lote">Lote principal</label><select id="lote" name="lote" required>{% for l in lotes %}<option value="{{ l.id }}" {{ 'selected' if l.id == elegido }}>{{ l.nombre }} ({{ l.cliente }}, {{ l.empresas|num }} empresas)</option>{% endfor %}</select></div>
   <div><label for="consulta">Tipo de negocio en Maps</label><input type="text" id="consulta" name="consulta" value="{{ c.consulta }}" maxlength="60" required></div>
   <div><label for="min_poblacion">Municipios desde (habitantes)</label><input type="number" id="min_poblacion" name="min_poblacion" value="{{ c.min_poblacion }}" min="1000" max="1000000" step="1000"></div>
-  <div><label for="cada">Fusionar cada (empresas)</label><input type="number" id="cada" name="cada" value="{{ c.cada }}" min="20" max="2000"></div>
+  <div><label for="cada">Meter en el lote cada (negocios)</label><input type="number" id="cada" name="cada" value="{{ c.cada }}" min="20" max="2000"></div>
   <div><button type="submit">Encender el modo automático</button></div>
 </form>
 <p class="pequeno">La zona son las provincias de los servicios de la ficha del cliente (Mafix: Murcia, Alicante, Almería,
@@ -47,10 +47,9 @@ tienen que estar instaladas en el navegador con su token; ellas solas preguntan 
   <dt>Estado</dt><dd>{% set ext = a.ext_maps %}{% if not ext %}sin noticias de la extensión desde que se abrió el panel{% elif ext.aviso %}<strong>Parada:</strong> {{ ext.aviso }}{% if ext.reanuda %} · <strong>sigue sola {{ ext.reanuda }}</strong>{% endif %}{% elif ext.callada %}sin noticias desde hace {{ ext.minutos }} min: ¿está abierto el navegador?{% elif ext.corriendo %}trabajando · {{ ext.indice }} de {{ ext.total }}{% else %}esperando trabajo{% endif %}</dd>
   <dt>Búsquedas de «{{ c.consulta }}»</dt><dd id="maps-cifras">{{ a.maps.hechas|num }} de {{ a.maps.total|num }} hechas · {{ a.maps.pendientes|num }} pendientes{% if a.maps.por_reintentar %} · {{ a.maps.por_reintentar }} se repetirán{% endif %}{% if a.maps.fallidas %} · {{ a.maps.fallidas }} fallidas{% endif %}{% if a.maps.terminado %} · <strong>terminado</strong>{% endif %}</dd>
 </dl>
-<h2>Barrido y fusiones</h2>
+<h2>Barrido de Maps</h2>
 <dl class="datos">
   <dt>Estado</dt><dd id="barrido-estado">{{ a.partes.barrido.estado.replace('_', ' ') }}{% if a.partes.barrido.detalle %}: {{ a.partes.barrido.detalle }}{% endif %}</dd>
-  {% if a.barrido %}<dt>Lote de barrido</dt><dd><a href="/lotes/{{ a.barrido.id }}">{{ a.barrido.nombre }}</a> · {{ a.barrido.empresas|num }} empresas esperando la fusión</dd>{% endif %}
 </dl>
 </div>
 </div>

@@ -57,7 +57,7 @@ Las claves van en `.env` (copia `.env.example`): `RADAR_CONTACTO` (identificador
 
 - **Lotes**: importar un CSV (el de Google Maps vale tal cual) y, en cada lote, «enriquecer», que pasa el pipeline entero con un botón. Opcionales: el BORME con el índice propio, las webs con JavaScript (Chromium) y, solo con tope de créditos, SerpApi (webs e Instagram), LibreBOR, Hunter y verificar.
 - **Google Maps**: preparar búsquedas por zonas, ver la base de negocios y crear un lote con los nuevos.
-- **Automático**: elegir el lote principal y encender el modo automático. Radar busca solo en Meta y en Instagram las empresas que faltan, barre Google Maps por los municipios grandes de la zona del cliente y, cada 200 negocios nuevos, los enriquece y los mete en el lote principal. Si algo falla, espera y sigue solo. Hace falta dejar abiertos el panel y Chrome (con las dos extensiones).
+- **Automático**: elegir el lote principal y encender el modo automático. Radar busca solo en Meta y en Instagram las empresas que faltan, barre Google Maps por los municipios grandes de la zona del cliente y, cada 200 negocios nuevos, los mete directamente en el lote principal (sin repetir los que ya están: misma web, teléfono o ficha de Maps) y enriquece el lote. Si algo falla, espera y sigue solo. Hace falta dejar abiertos el panel y el navegador (Chrome o Edge, con las dos extensiones).
 - **Herramientas**: llenar el índice propio del BORME (se puede parar y seguir otro día), fusionar lotes y borrar a una persona que lo pide.
 - **Extensión** y **Google Maps**: cómo va cada extensión. Se arrancan con el botón Empezar de su ventana, en Chrome, o solas con el modo automático.
 - Exclusiones, estudio de redes, créditos y exportar, como antes.
@@ -93,7 +93,7 @@ Con comandos, lo mismo:
 - [ ] Revisar los patrones de señales y de tipos de negocio con más webs reales (`src/radar/datos/`).
 - [ ] Mafix: importar sus clientes actuales a la lista de exclusión y, cuando tenga clientes con exclusividad, sus competidores directos.
 - [ ] Ampliaciones de [docs/06](docs/06_ampliaciones.md): hechas casi todas el 2026-12-08; esperan decisión 3 (resultados de Smartlead) y 6 (purgar, con el plazo del abogado).
-- [ ] Primera vuelta real del modo automático con el lote de inmobiliarias: comprobar en la página «Automático» que Meta, Instagram y Maps avanzan solos, la primera fusión de 200 y que las señales de Meta (umbrales: 30 días sin anunciar, campañas de menos de 14 días, alcance por debajo de la mitad de la mediana) separan bien.
+- [ ] Primera vuelta real del modo automático con el lote de inmobiliarias: comprobar en la página «Automático» que Meta, Instagram y Maps avanzan solos, la primera tanda de 200 en el lote principal y que las señales de Meta (umbrales: 30 días sin anunciar, campañas de menos de 14 días, alcance por debajo de la mitad de la mediana) separan bien.
 - [ ] Pesos de las señales de Meta en la ficha de Mafix (`META_ANUNCIA_AHORA` como señal clave, `META_LO_DEJO` 2, `META_CAMPANAS_CORTAS` 1, `META_ALCANCE_BAJO` 1): propuesta, a revisar con Mafix y con los primeros datos.
 - [ ] Scraper de LinkedIn (decisión del usuario, ya hablada con el abogado; falta dejar por escrito la decisión en docs/05 y CLAUDE.md, que hoy dice «Nada de LinkedIn»).
 - [ ] Probar con datos reales `radar renderizar` y `radar buscar-instagram` (este, de pago) en el lote de inmobiliarias.

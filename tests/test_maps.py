@@ -257,3 +257,12 @@ def test_api_de_la_extension_y_pagina(con, tmp_path):
     assert csv.headers["content-type"].startswith("text/csv") and '"Nueva"' in csv.text
     r = panel.post("/maps/busquedas/quitar", data={"consulta": "clínica dental", "ciudad": "Murcia"})
     assert "5 búsquedas pendientes quitadas" in r.text
+
+
+def test_el_nombre_no_lleva_enlace_visitado():
+    from radar.maps import limpiar_nombre
+
+    assert limpiar_nombre("Franco Inmobiliaria·Enlace visitado") == "Franco Inmobiliaria"
+    assert limpiar_nombre("Casas Mar · Visited link") == "Casas Mar"
+    assert limpiar_nombre("Enlace Visitado Inmobiliaria") == "Enlace Visitado Inmobiliaria"  # solo al final
+    assert limpiar_nombre(None) is None

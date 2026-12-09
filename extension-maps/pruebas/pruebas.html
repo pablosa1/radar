@@ -25,7 +25,7 @@
       <button data-value="Cómo llegar"><div>Cómo llegar</div></button></div>
   </div>
   <div role="article">
-    <a aria-label="Pisos Cerrados" href="https://www.google.com/maps/place/Pisos+Cerrados/data=!4m7!3m6!1s0xd63bbbb:0x2222bbbb!8m2!3d38.01!4d-1.12"><span>Pisos Cerrados</span></a>
+    <a aria-label="Pisos Cerrados·Enlace visitado" href="https://www.google.com/maps/place/Pisos+Cerrados/data=!4m7!3m6!1s0xd63bbbb:0x2222bbbb!8m2!3d38.01!4d-1.12"><span>Pisos Cerrados</span></a>
     <div><div>Pisos Cerrados</div></div>
     <div><span>Sin reseñas</span></div>
     <div><div><span>Inmobiliaria</span><span> · <span>C. Falsa, 3</span></span></div>
@@ -91,6 +91,7 @@
   anotar(!("valoracion" in a) && !JSON.stringify(a).includes("4,7") && !JSON.stringify(a).includes("reseñas"),
          "no guarda valoraciones ni reseñas");
   const b = RadarMaps.leerArticulo(arts[1]);
+  anotar(b.nombre === "Pisos Cerrados", `un enlace ya visitado no añade «Enlace visitado» al nombre → ${b.nombre}`);
   anotar(b.estado === "cerrado_definitivo" && b.telefono === null && b.web === null && b.direccion === "C. Falsa, 3",
          `cerrado permanentemente → ${JSON.stringify(b)}`);
   const c = RadarMaps.leerArticulo(arts[2]);

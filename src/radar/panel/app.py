@@ -617,7 +617,6 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
         c = automatico.config(con)
         m = automatico.motor()
         principal = con.execute("SELECT * FROM lotes WHERE id = ?", (c["lote_id"],)).fetchone() if c["lote_id"] else None
-        barrido = con.execute("SELECT * FROM lotes WHERE id = ?", (c["barrido_id"],)).fetchone() if c["barrido_id"] else None
         meta = None
         if principal is not None:
             total = con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (principal["id"],)).fetchone()[0]
@@ -629,9 +628,6 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
                     "errores": b["errores"], "pendientes": len(meta_pendientes(con, principal["id"]))}
         return {
             "config": c, "principal": dict(principal) if principal else None,
-            "barrido": dict(barrido) | {"empresas": con.execute(
-                "SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (barrido["id"],)).fetchone()[0]}
-            if barrido else None,
             "maps": automatico.estado_maps(con, c["consulta"]), "meta": meta,
             "partes": {"meta": vars(m.meta) | {}, "barrido": vars(m.barrido) | {}},
             "avisos": m.avisos[:60], "ext_instagram": _estado_extension("instagram"),
