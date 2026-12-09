@@ -301,7 +301,7 @@ Pantallas:
 
 10. **Extensión** (`/extension`): instrucciones para instalar la extensión de Instagram y su token.
 
-Diseño: sobrio, en blanco, negro y grises, en la línea de la web de Crece. Tablas legibles, sin adornos.
+Diseño (desde el 2026-12-09, pedido por el usuario): estilo de app de iOS, todo en `static/radar.css`. Fondo gris claro, tarjetas blancas redondeadas para tablas, filtros y datos, azul del sistema para enlaces y botones, la barra superior translúcida con las secciones como un control segmentado y la letra del sistema. Grupos por color: A verde, B azul, C naranja, descartada gris (los mismos en el mapa). Antes era sobrio en blanco, negro y grises.
 
 ## Pruebas
 

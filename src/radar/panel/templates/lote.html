@@ -80,9 +80,9 @@ El contacto va aparte: solo se exporta a quien ya se le puede escribir.
     {% if f.direccion %}<div class="pequeno">{{ f.direccion }}</div>{% endif %}</td>
   <td>{{ f.tipo or '—' }}</td>
   <td class="col-grupo"><span class="grupo grupo-{{ f.grupo.split()[0] }}">{{ f.grupo }}</span>{% if f.servicio %} <strong class="pequeno">{{ f.servicio }}</strong>{% endif %}{% if f.plantilla %}<div class="pequeno">Plantilla: {{ f.plantilla }}</div>{% endif %}<div class="motivo">{{ f.motivo }}</div></td>
-  <td>{% for c in f.claves %}<span class="etiqueta clave">{{ c }}</span>{% endfor %}{% for c in f.apoyo %}<span class="etiqueta">{{ c }}</span>{% endfor %}</td>
+  <td class="col-senales">{% for c in f.claves %}<span class="etiqueta clave">{{ c }}</span>{% endfor %}{% for c in f.apoyo %}<span class="etiqueta">{{ c }}</span>{% endfor %}</td>
   <td>{{ f.persona }}{% if f.cargo %}<div class="pequeno">{{ f.cargo }}</div>{% endif %}</td>
-  <td>{{ f.email }}</td>
+  <td class="col-email">{{ f.email }}</td>
   <td class="estado-{{ f.estado }}">{{ f.estado.replace('_', ' ') }}<div class="pequeno">{{ contactos.get(f.contacto, '') }}</div></td>
 </tr>
 {% else %}
