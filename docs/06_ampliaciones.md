@@ -12,7 +12,7 @@ Ideas para después de la versión 1. Cada una se decide antes con el usuario. *
 | 4 | **Hecha.** Índice del BORME al día | No olvidarse de actualizarlo | 0 € | Nada, o una tarea programada de Windows | Pequeño |
 | 5 | **Descartada por ahora.** Autores del blog (RSS) | Algún nombre más en webs sin página de equipo | 0 € | 1 petición más por empresa | Pequeño |
 | 6 | Conservación automática | Cumplir el plazo que fije el abogado | 0 € | El plazo | Pequeño |
-| 7 | **Primer paso hecho (a mano).** Anuncios activos confirmados | Pasar de "tiene el píxel" a "anuncia ahora" | 0 € | Cuenta de desarrollador de Meta y decidir si encaja en las reglas | Medio |
+| 7 | **Primer paso hecho (a mano); la búsqueda automática, decidida (2026-12-09).** Anuncios activos confirmados | Pasar de "tiene el píxel" a "anuncia ahora" | 0 € | Cuenta de desarrollador de Meta (API) y decidir cómo se hace | Medio |
 | 8 | **Hecha.** Webs hechas con JavaScript | Leer Wix y similares | 0 € | Playwright y un navegador (dependencia grande) | Medio |
 | 9 | IA para casos difíciles | Nombres y cargos en párrafos libres | Por uso | Clave de API y visto bueno del abogado | Medio |
 | 10 | Subir a Smartlead por API | Quitar la importación a mano | 0 € | Clave de Smartlead | Pequeño |
@@ -25,6 +25,8 @@ Ideas para después de la versión 1. Cada una se decide antes con el usuario. *
 | 17 | **Hecha.** Personalización del email con cifras | Cifras listas para la plantilla (`dato_1`, `dato_2`); los casos y la plantilla de cada empresa están en docs/07 | 0 € | Las plantillas de Smartlead | Pequeño |
 | 18 | **Hecha.** Fichas de inmueble | Precio medio (perfil premium), fotos por inmueble y vídeo en las fichas | 0 € | 3 peticiones más por empresa | Medio |
 | 19 | **Hecha.** Varias oficinas | Empresas en crecimiento | 0 € | Guardar más de una dirección por empresa | Medio |
+| 20 | **Decidida (2026-12-09), sin hacer.** Lector propio de Google Maps | Lotes completos por sector y ciudad (recorriendo sus pedanías y barrios) y saber qué negocios están cerrados | 0 € | Visto bueno del abogado (dado); la lista de núcleos del IGN; cambiar la regla de CLAUDE.md y docs/05 al hacerlo | Grande |
+| 21 | **Pedida (2026-12-09), sin hacer.** Fusionar lotes en el panel | Pasar todo el pipeline solo a las empresas nuevas de un CSV y, al terminar, juntarlas con el lote principal sin repetidas | 0 € | Decidir cómo se reconocen las repetidas (web, teléfono, enlace de Google Maps) | Pequeño |
 
 ## Detalle
 
@@ -106,4 +108,7 @@ Reglas: solo se contesta solo a "interesado" y con plantillas aprobadas por el c
 
 1. **3** (resultados de Smartlead), tras la primera campaña: cierra el círculo de bajas y rebotes, y los rebotes afinan los formatos aprendidos (1).
 2. **6** cuando el abogado dé el plazo.
-3. **7 por API**, si el primer paso a mano demuestra que merece la pena. El resto, según lo que enseñen los primeros lotes.
+3. **7, búsqueda automática** (decidido por el usuario el 2026-12-09: «tenemos que implementar la búsqueda automática en la biblioteca de anuncios de Meta»): para cada empresa, si tiene anuncios activos en España y si alguno usa vídeo, en lugar de mirarlo a mano. Antes de hacerla, decidir con el usuario si va por la API oficial (`ads_archive`, con cuenta de desarrollador de Meta y su verificación) o con una extensión en el navegador, como la de Instagram.
+4. **20, lector propio de Google Maps** (decidido por el usuario el 2026-12-09 con el visto bueno del abogado: solo información pública del negocio, es decir, nombre, web, correo, dirección, si está cerrado definitivamente y, por decisión del usuario, teléfono y tipo de negocio). Dos usos: completar los lotes que ya vienen de Google Maps (el enlace de cada ficha está en el CSV) y crear lotes buscando un tipo de negocio en una ciudad, una a una por sus pedanías y barrios (Nomenclátor del IGN), con una base propia que no repite negocios. Su diseño se decide antes de hacerlo.
+5. **21, fusionar lotes** (pedido por el usuario el 2026-12-09): el CSV nuevo se importa como un lote aparte, se le pasa todo el pipeline (web, redes, BORME…) y, al terminar, se fusiona con el lote principal desde el panel. Para no analizar dos veces la misma empresa, al importar se avisa (o se quitan) de las que ya están en otro lote. Ya hoy una empresa con la misma web no se duplica y reutiliza su perfil 90 días; falta reconocerlas también por teléfono o por el enlace de Google Maps y el botón de fusionar.
+6. El resto, según lo que enseñen los primeros lotes.
