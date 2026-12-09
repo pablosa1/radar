@@ -216,6 +216,11 @@ async function siguiente() {
     estado.errores += 1;
     estado.seguidos += 1;
     anotar(estado, `${etiqueta}: ${respuesta.motivo}`);
+    if (busqueda) {  // el panel la deja para más tarde (2 h, hasta 3 veces): no vuelve la primera en la cola
+      await panel("/api/extension/maps/busqueda", {
+        method: "POST", body: JSON.stringify({ busqueda_id: tarea.busqueda_id, estado: "error", motivo: respuesta.motivo }),
+      }).catch(() => {});
+    }
     if (estado.seguidos >= MAX_ERRORES_SEGUIDOS) {
       await parar(estado, `${estado.seguidos} errores seguidos. Puede que Google Maps haya cambiado: avisa para revisar la extensión.`);
       return;
@@ -282,6 +287,10 @@ chrome.runtime.onMessage.addListener((mensaje, remitente, responder) => {
   if (mensaje.tipo === "latido") {  // contenido.js sigue leyendo una lista larga
     responder({ ok: true });
     return false;
+  }
+  if (mensaje.tipo === "esperar") {  // la espera de contenido.js, sin el freno de las pestañas que no se ven
+    setTimeout(() => responder({ ok: true }), Math.max(0, Math.min(Number(mensaje.ms) || 0, 5000)));
+    return true;
   }
   (async () => {
     if (mensaje.tipo === "estado") return leerEstado();

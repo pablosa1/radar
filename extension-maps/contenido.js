@@ -11,7 +11,10 @@
   const MAX_NEGOCIOS = 250;
   const QUIETA = 4;                // vueltas seguidas sin resultados nuevos: la lista ya no crece
 
-  const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  // La espera la cuenta background.js: en una pestaña que no se ve, Edge y Chrome retrasan los setTimeout de la
+  // página hasta un minuto, y la lectura de una lista pasaba del plazo («no se pudo leer a tiempo»).
+  const esperaLocal = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const espera = (ms) => chrome.runtime.sendMessage({ tipo: "esperar", ms }).catch(() => esperaLocal(ms));
   // Avisa a background.js de que sigue trabajando (así Chrome no lo duerme durante una lista larga).
   const latido = () => chrome.runtime.sendMessage({ tipo: "latido" }).catch(() => {});
 
