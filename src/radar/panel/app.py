@@ -43,6 +43,7 @@ CARPETA = Path(__file__).parent
 API_EXTENSION = "/api/extension/"
 MAX_JSON_EXTENSION = 512 * 1024
 CARPETA_EXTENSION = CARPETA.parents[2] / "extension-instagram"
+CARPETA_EXTENSION_MAPS = CARPETA.parents[2] / "extension-maps"
 COOKIE = "radar_panel"
 MAX_FORMULARIO = 2 * 1024 * 1024  # 2 MB: de sobra para pegar un CSV de exclusiones
 GRUPOS = ("A", "B", "C", "descartada")
@@ -290,6 +291,133 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
                 return {"ok": True, "resumen": guardar(con, empresa_id, usuario, leido)}
         except ErrorRadar as error:
             return JSONResponse({"error": str(error)}, status_code=400)
+
+    # Extensión de Google Maps (docs/05; src/radar/maps.py) ---------------------------------------
+    @app.get(API_EXTENSION + "maps/cola")
+    def extension_maps_cola(lote: int | None = None):
+        from radar.maps import tareas as tareas_maps
+
+        with _bd() as con:
+            if lote is not None:
+                datos.lote_por_id(con, lote)
+            return {"lote": lote, "tareas": tareas_maps(con, lote)}
+
+    async def _json_extension(request: Request) -> dict | JSONResponse:
+        longitud = request.headers.get("content-length", "")
+        cuerpo = await request.body()
+        if (longitud.isdigit() and int(longitud) > MAX_JSON_EXTENSION) or len(cuerpo) > MAX_JSON_EXTENSION:
+            return JSONResponse({"error": "Demasiados datos"}, status_code=413)
+        try:
+            leido = json.loads(cuerpo)
+        except ValueError:
+            return JSONResponse({"error": "JSON no válido"}, status_code=400)
+        return leido if isinstance(leido, dict) else JSONResponse({"error": "JSON no válido"}, status_code=400)
+
+    @app.post(API_EXTENSION + "maps/ficha")
+    async def extension_maps_ficha(request: Request):
+        leido = await _json_extension(request)
+        if isinstance(leido, JSONResponse):
+            return leido
+        try:
+            empresa_id = int(leido["empresa_id"])
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "JSON no válido"}, status_code=400)
+        return await run_in_threadpool(_extension_maps, "ficha", empresa_id, leido)
+
+    @app.post(API_EXTENSION + "maps/busqueda")
+    async def extension_maps_busqueda(request: Request):
+        leido = await _json_extension(request)
+        if isinstance(leido, JSONResponse):
+            return leido
+        try:
+            busqueda_id = int(leido["busqueda_id"])
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "JSON no válido"}, status_code=400)
+        return await run_in_threadpool(_extension_maps, "busqueda", busqueda_id, leido)
+
+    def _extension_maps(tipo: str, ident: int, leido: dict):
+        from radar.maps import guardar_busqueda as guardar_busqueda_maps, guardar_ficha
+
+        try:
+            with _bd() as con:
+                guardar = guardar_ficha if tipo == "ficha" else guardar_busqueda_maps
+                return {"ok": True, "resumen": guardar(con, ident, leido)}
+        except ErrorRadar as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
+
+    @app.get("/maps", response_class=HTMLResponse)
+    def ver_maps(request: Request):
+        from radar.config import carpeta_clientes
+        from radar.maps import resumen as resumen_maps
+
+        from radar.instagram_extension import token as token_extension
+
+        clientes = sorted(r.stem for r in carpeta_clientes().glob("*.yaml"))
+        with _bd() as con:
+            return pagina(request, "maps.html", r=resumen_maps(con), clientes=clientes, lotes=datos.lotes(con),
+                          token=token_extension(), carpeta=str(CARPETA_EXTENSION_MAPS),
+                          panel=str(request.base_url).rstrip("/"), seccion="maps")
+
+    @app.post("/maps/busquedas")
+    async def crear_busquedas_maps(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_crear_busquedas_maps, campos)
+
+    def _crear_busquedas_maps(campos: dict[str, str]):
+        from radar.maps import crear_busquedas
+
+        try:
+            radio, paso = float(campos.get("radio", "").replace(",", ".")), float(campos.get("paso", "").replace(",", "."))
+        except ValueError:
+            return avisar("/maps", "El radio y la separación tienen que ser números (en km).", "error")
+        consultas = re.split(r"[\r\n,;]+", campos.get("tipos", ""))
+        with _bd() as con:
+            try:
+                nuevas, ya, ciudad = crear_busquedas(con, consultas, campos.get("ciudad", ""),
+                                                     campos.get("provincia", "").strip() or None, radio, paso)
+            except ErrorRadar as error:
+                return avisar("/maps", str(error), "error")
+        return avisar("/maps", f"{nuevas} búsquedas preparadas en {ciudad}" + (f" ({ya} ya estaban)" if ya else "")
+                      + ". Abre la extensión de Maps y pulsa Empezar.")
+
+    @app.post("/maps/busquedas/quitar")
+    async def quitar_busquedas_maps(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_quitar_busquedas_maps, campos)
+
+    def _quitar_busquedas_maps(campos: dict[str, str]):
+        with _bd() as con, con:
+            quitadas = con.execute("DELETE FROM maps_busquedas WHERE estado = 'pendiente' AND consulta = ?"
+                                   " AND ciudad = ?", (campos.get("consulta", ""), campos.get("ciudad", ""))).rowcount
+        return avisar("/maps", f"{quitadas} búsquedas pendientes quitadas. Lo ya encontrado sigue en la base.")
+
+    @app.get("/maps/nuevos.csv")
+    def descargar_nuevos_maps(consulta: str | None = None, ciudad: str | None = None):
+        from radar.maps import csv_de, negocios_nuevos
+
+        with _bd() as con:
+            texto = csv_de(negocios_nuevos(con, consulta or None, ciudad or None))
+        return PlainTextResponse("﻿" + texto, media_type="text/csv; charset=utf-8",  # BOM: Excel lee bien las tildes
+                                 headers={"Content-Disposition": 'attachment; filename="negocios_nuevos_maps.csv"'})
+
+    @app.post("/maps/lote")
+    async def crear_lote_maps(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_crear_lote_maps, campos)
+
+    def _crear_lote_maps(campos: dict[str, str]):
+        from radar.maps import crear_lote
+
+        with _bd() as con:
+            try:
+                r, ruta = crear_lote(con, campos.get("nombre", ""), campos.get("cliente", ""),
+                                     campos.get("consulta") or None, campos.get("ciudad") or None)
+                lote_id = con.execute("SELECT id FROM lotes WHERE nombre = ?", (r.lote,)).fetchone()[0]
+            except ErrorRadar as error:
+                return avisar("/maps", str(error), "error")
+        return avisar(f"/lotes/{lote_id}", f"Lote «{r.lote}»: {r.empresas_nuevas} empresas nuevas, {r.sin_web} sin web,"
+                      f" {r.empresas_reutilizadas} que ya estaban en Radar. El CSV está en {ruta.as_posix()}."
+                      " Ahora pásale el enriquecimiento.")
 
     # 4. Estudio de redes ------------------------------------------------------------------------
     @app.get("/redes", response_class=HTMLResponse)

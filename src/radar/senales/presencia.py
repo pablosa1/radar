@@ -91,7 +91,8 @@ def sin_web_maps(ctx: Contexto) -> Observacion:
                            ctx.web_marca, "alta")
     if ctx.dominio and ctx.web_encontrada:
         como = {"nombre": "por su nombre", "buscador": "con el buscador",
-                "instagram": "porque la enlaza su Instagram"}.get(ctx.web_encontrada, "a mano")
+                "instagram": "porque la enlaza su Instagram",
+                "maps": "en su ficha de Google Maps"}.get(ctx.web_encontrada, "a mano")
         evidencia += f"; su web, encontrada después {como}: {ctx.dominio}"
     return Observacion(True, evidencia, f"https://{ctx.dominio}/" if ctx.dominio else None, "alta")
 

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block titulo %}Google Maps{% endblock %}
+{% block contenido %}
+<h1>Google Maps</h1>
+<p class="sub">La extensión de Maps lee Google Maps en tu Chrome, una página cada 10–15 segundos. Sirve para dos cosas:
+<strong>completar un lote</strong> que viene de Google Maps (si cada negocio sigue abierto, su dirección, su web y su
+teléfono) y <strong>buscar negocios</strong> de un tipo en una ciudad, recorriéndola punto a punto. Lo que encuentra
+va a una base propia, sin repetir, y desde aquí creas un lote con los que aún no están en Radar.</p>
+
+<p class="aviso">Solo guarda información pública del negocio: nombre, enlace, web, dirección, teléfono, tipo y si está
+cerrado (visto bueno del abogado, docs/05). Nunca reseñas, valoraciones, fotos, horarios ni personas. Google no
+permite sacar datos de Maps de forma automatizada: si pide un captcha o avisa de tráfico inusual, la extensión se
+para y te avisa; no intenta esquivarlo.</p>
+
+<h2>Base de negocios</h2>
+<dl class="datos">
+  <dt>En la base</dt><dd>{{ r.base.total|num }} negocios · {{ r.base.con_web|num }} con web</dd>
+  <dt>Ya en Radar</dt><dd>{{ r.base.en_radar|num }} (en algún lote: por su ficha, su web o su teléfono)</dd>
+  <dt>Nuevos</dt><dd><strong>{{ r.base.nuevos|num }}</strong> abiertos que aún no están en Radar</dd>
+  <dt>Cerrados</dt><dd>{{ r.base.cerrados|num }} definitivamente · {{ r.base.temporales|num }} temporalmente</dd>
+</dl>
+
+<h2>Buscar negocios en una ciudad</h2>
+<form method="post" action="/maps/busquedas" class="fila-formulario">
+  <div><label for="tipos">Tipos de negocio (uno por línea)</label>
+    <textarea id="tipos" name="tipos" rows="3" placeholder="inmobiliaria&#10;clínica dental" required></textarea></div>
+  <div><label for="ciudad">Ciudad (municipio)</label><input type="text" id="ciudad" name="ciudad" placeholder="Murcia" required></div>
+  <div><label for="provincia">Provincia (si hay dos iguales)</label><input type="text" id="provincia" name="provincia"></div>
+  <div><label for="radio">Radio (km)</label><input type="text" id="radio" name="radio" value="6" size="4"></div>
+  <div><label for="paso">Separación (km)</label><input type="text" id="paso" name="paso" value="2" size="4"></div>
+  <div><button type="submit">Preparar búsquedas</button></div>
+</form>
+<p class="pequeno">Maps enseña los negocios cercanos al punto donde se busca, así que la ciudad se recorre con una
+rejilla de puntos alrededor de su centro: con 6 km de radio y 2 km de separación salen 29 búsquedas por tipo. Para
+un municipio grande con pedanías lejanas, sube el radio. Las búsquedas que ya estaban no se repiten.</p>
+
+{% if r.busquedas %}
+<table>
+<thead><tr><th>Tipo</th><th>Ciudad</th><th>Búsquedas</th><th>Negocios</th><th>Nuevos</th><th>Última</th><th></th></tr></thead>
+<tbody>{% for b in r.busquedas %}
+<tr>
+  <td>{{ b.consulta }}</td><td>{{ b.ciudad }}</td>
+  <td>{{ b.hechas }} de {{ b.total }}{% if b.errores %} <span class="pequeno">({{ b.errores }} con error)</span>{% endif %}</td>
+  <td>{{ b.encontrados|num }}</td><td>{{ b.nuevos|num }}</td>
+  <td class="pequeno">{{ (b.ultima or '')[:16]|replace('T', ' ') }}</td>
+  <td>
+    <a href="/maps/nuevos.csv?consulta={{ b.consulta|urlencode }}&amp;ciudad={{ b.ciudad|urlencode }}">CSV de nuevos</a>
+    {% if b.pendientes %}<form method="post" action="/maps/busquedas/quitar" style="display:inline">
+      <input type="hidden" name="consulta" value="{{ b.consulta }}"><input type="hidden" name="ciudad" value="{{ b.ciudad }}">
+      <button type="submit" class="secundario">Quitar las {{ b.pendientes }} pendientes</button></form>{% endif %}
+  </td>
+</tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+
+<h2>Crear un lote con los nuevos</h2>
+<form method="post" action="/maps/lote" class="fila-formulario">
+  <div><label for="nombre">Nombre del lote</label><input type="text" id="nombre" name="nombre" placeholder="inmobiliarias-murcia-maps" required></div>
+  <div><label for="cliente">Cliente</label><select id="cliente" name="cliente">{% for c in clientes %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select></div>
+  <div><label for="consulta">Solo el tipo (opcional)</label><input type="text" id="consulta" name="consulta"></div>
+  <div><label for="ciudad-lote">Solo la ciudad (opcional)</label><input type="text" id="ciudad-lote" name="ciudad"></div>
+  <div><button type="submit">Crear lote</button></div>
+</form>
+<p class="pequeno">Entran los negocios abiertos de la base que aún no están en ningún lote, con las mismas columnas que el
+CSV de Google Maps. Si ya existe un lote con ese nombre, se añaden a él. Después, pásale el enriquecimiento.
+<a href="/maps/nuevos.csv">Descargar todos los nuevos en CSV</a>.</p>
+
+<h2>Completar un lote</h2>
+<p>Elige el lote en la extensión: antes de las búsquedas abre la ficha de Maps de cada empresa del lote (el enlace
+viene en su CSV) sin leer en los últimos 90 días. Las cerradas definitivamente salen descartadas al puntuar; a las
+demás se les rellenan, si les faltan, la web, el teléfono, el tipo de negocio y la dirección.</p>
+{% if lotes %}<ul>{% for l in lotes %}<li><a href="/lotes/{{ l.id }}">{{ l.nombre }}</a></li>{% endfor %}</ul>{% endif %}
+
+<h2>Instalar la extensión (una vez)</h2>
+<ol>
+  <li>En Chrome, abre <code>chrome://extensions</code> con el <strong>Modo de desarrollador</strong> activado.</li>
+  <li>Pulsa <strong>Cargar descomprimida</strong> y elige la carpeta <code>{{ carpeta }}</code>.</li>
+  <li>Abre la extensión (icono del puzle → Radar · Maps) y pega estos dos datos (el token es el mismo que el de la de Instagram):</li>
+</ol>
+<dl class="datos">
+  <dt>Panel</dt><dd><code>{{ panel }}</code></dd>
+  <dt>Token</dt><dd><code id="token">{{ token }}</code> <button type="button" class="secundario" onclick="navigator.clipboard.writeText(document.getElementById('token').textContent)">Copiar</button></dd>
+</dl>
+<ol start="4">
+  <li>Abre una vez google.com/maps en ese Chrome y responde al aviso de cookies.</li>
+  <li>Con el panel abierto, elige en la extensión un lote (o ninguno, para hacer solo las búsquedas) y pulsa <strong>Empezar</strong>.</li>
+</ol>
+{% endblock %}

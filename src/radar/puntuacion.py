@@ -5,7 +5,8 @@ se enseña aparte y decide qué se exporta (cambio del 2026-12-08: antes A y B e
 el lote entero acababa en C hasta verificar).
 
 Grupo, en este orden:
-1. Descartada, solo por lo que el cliente no puede atender: excluida; fuera de `municipios`; empleados fuera del
+1. Descartada, solo por lo que el cliente no puede atender: excluida; cerrada definitivamente según Google Maps
+   (extensión de Maps, src/radar/maps.py); fuera de `municipios`; empleados fuera del
    rango de la ficha; una señal de `descartar_si`; o ningún servicio de la ficha posible (por zona o por sector).
    No descarta: no tener web, una web caída, no tener email ni ser de un tipo de negocio que no es objetivo (se
    aplica la misma lógica a todos los tipos; decidido por el usuario el 2026-12-08).
@@ -54,6 +55,7 @@ from radar.direcciones import direcciones_de
 from radar.estudio_redes import cargar_revisiones, sin_instagram_revisado
 from radar.exclusion import email_excluido, empresas_excluidas
 from radar.ficha import PREFIJO_REVISION
+from radar.maps import cerradas
 from radar.nombres import sin_tildes
 from radar.tipo_negocio import detectar, zonas_de_fila
 from radar.zonas import provincia_de
@@ -101,6 +103,7 @@ class Empresa:
     emails: list[EmailEmpresa] = field(default_factory=list)
     redes: dict = field(default_factory=dict)  # estudio de redes: red → última RevisionRed
     direccion: dict | None = None  # dirección de su web (src/radar/direcciones.py)
+    cerrada: str | None = None  # cerrada definitivamente según Google Maps: el motivo (src/radar/maps.py)
 
 
 @dataclass
@@ -174,6 +177,8 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
             email_excluido(con, f["email"]), f["fuente"]))
     for empresa_id, direccion in direcciones_de(con, ids).items():
         empresas[empresa_id].direccion = direccion
+    for empresa_id, motivo in cerradas(con, ids).items():
+        empresas[empresa_id].cerrada = motivo
     for empresa_id, redes in cargar_revisiones(con, ids).items():
         e = empresas[empresa_id]
         e.redes = redes
@@ -398,6 +403,8 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
 
     if empresa.excluida:
         return descartada("excluida (lista de exclusión)")
+    if empresa.cerrada:
+        return descartada(empresa.cerrada)
     if _fuera(fila.get("municipio"), ficha.get("municipios") or []):
         return descartada(f"fuera de zona: {fila['municipio']}")
     if motivo := _empleados_fuera(empresa, ficha):

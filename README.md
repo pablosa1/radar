@@ -65,12 +65,16 @@ Las claves van en `.env` (copia `.env.example`): `RADAR_CONTACTO` (identificador
 
 **Extensión de Instagram** (pendiente del abogado, docs/05): en Chrome o Edge, `chrome://extensions` (o `edge://extensions`) → Modo de desarrollador → Cargar descomprimida → carpeta `extension-instagram`. En su ventana pega la dirección del panel y el token de la página «Extensión» del panel, inicia sesión en instagram.com, elige el lote y pulsa Empezar (con `radar panel` abierto). Va a un perfil cada 10–15 segundos y se para si Instagram pide iniciar sesión o verificar la cuenta. Tras actualizarla, recárgala y vuelve a pulsar Empezar.
 
+**Extensión de Google Maps** (visto bueno del abogado, docs/05): igual, con la carpeta `extension-maps` y el mismo token (página «Google Maps» del panel). Abre google.com/maps una vez en ese Chrome y responde al aviso de cookies. En el panel, «Google Maps» prepara las búsquedas de un tipo de negocio en una ciudad; en la extensión eliges un lote para completarlo (o ninguno) y pulsas Empezar. Va a una página cada 10–15 segundos, como mucho 300 al día, y se para si Google pide un captcha. Con lo encontrado, «Crear lote» importa los negocios abiertos que aún no están en Radar.
+
 ## Pendiente
 
 - [ ] Primera verificación real (la lanza el usuario, con créditos). Verificador por defecto: Reoon (600 gratis al mes) o Reacher autoalojado.
 - [ ] Revisar los grupos en el panel con contactos ya verificados y hacer la primera exportación para una campaña.
 - [ ] Primer estudio de redes real: unas 20 empresas, comprobar los umbrales (90 días, 6 publicaciones) y que la columna `redes` sirve para el primer email.
 - [ ] Probar en el navegador del usuario la búsqueda de Instagram por el nombre.
+- [ ] Probar la extensión de Google Maps (docs/06, ampliación 20): completar el lote de inmobiliarias y una búsqueda por zonas; comprobar con un negocio cerrado de verdad cómo lo enseña Maps. Pedanías y barrios por su nombre: con el Nomenclátor del IGN.
+- [ ] Con el abogado: confirmar el teléfono y el tipo de negocio de Google Maps (decisión del usuario, no estaban en su lista).
 - [ ] Índice del BORME: completar las provincias de los servicios desde 2009 (después, `radar borme` lo pone al día solo). Comprobar las condiciones de reutilización de los datos del BOE.
 - [ ] Con el abogado: plazo de conservación, interés legítimo documentado, LSSI, el plan B, SerpApi y la extensión de Instagram (docs/05).
 - [ ] Plan B en Smartlead: campaña aparte para `smartlead_generico.csv` con un texto para un buzón compartido.

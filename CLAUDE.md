@@ -7,7 +7,7 @@ Responde siempre en español.
 ## Reglas que no se negocian
 
 - No copies código, prompts ni archivos de datos de Sellbird (github.com/ethanplusai/sellbird): es AGPL-3.0. Úsalo solo como referencia de qué hacer, nunca de cómo está escrito.
-- Respeta robots.txt, el identificador RadarBot y el ritmo de [docs/05_cumplimiento.md](docs/05_cumplimiento.md). Nada de LinkedIn ni Google Maps. Las redes sociales solo las lee la extensión de Instagram (decisión del usuario, pendiente del abogado) o una persona en el panel.
+- Respeta robots.txt, el identificador RadarBot y el ritmo de [docs/05_cumplimiento.md](docs/05_cumplimiento.md). Nada de LinkedIn. Google Maps solo lo lee la extensión de Maps (decidido por el usuario el 2026-12-09 con el visto bueno del abogado) y solo la información pública del negocio: nombre, web, dirección, teléfono, tipo de negocio y si está cerrado; nunca reseñas, fotos, horarios ni datos de personas. Las redes sociales solo las lee la extensión de Instagram (decisión del usuario, pendiente del abogado) o una persona en el panel.
 - Ninguna prueba sale a internet ni gasta créditos: fixtures de HTML y respuestas HTTP simuladas (`respx`).
 - Para la API de cada proveedor (verificadores, LibreBOR, Hunter, SerpApi), su documentación oficial; no inventes endpoints ni campos.
 - Claves solo en `.env` (`.env.example` sin valores). `datos/`, `exportaciones/` y `.env` fuera de git.

@@ -71,7 +71,7 @@ class Direccion:
     lat: float | None = None
     lon: float | None = None
     precision: str | None = None  # exacta (coordenadas) | municipio (centro del término municipal)
-    metodo: str = "texto"         # schema | mapa | texto: de dónde sale la dirección
+    metodo: str = "texto"         # schema | mapa | texto | maps (su ficha de Google Maps): de dónde sale
     confianza: str = "media"
     evidencia: str = ""
     url: str | None = None
@@ -364,9 +364,10 @@ def extraer(ctx: Contexto) -> Direccion | None:
 # --- Base de datos ---------------------------------------------------------------------------------
 
 def guardar(con: sqlite3.Connection, empresa_id: int, d: Direccion | None) -> None:
-    """Sustituye la dirección de la empresa (o la borra si su web ya no publica ninguna)."""
+    """Sustituye la dirección de la empresa (o la borra si su web ya no publica ninguna, salvo la de su ficha de
+    Google Maps, que no sale de la web)."""
     if d is None:
-        con.execute("DELETE FROM direcciones WHERE empresa_id = ?", (empresa_id,))
+        con.execute("DELETE FROM direcciones WHERE empresa_id = ? AND metodo != 'maps'", (empresa_id,))
         return
     con.execute(
         "INSERT INTO direcciones (empresa_id, calle, codigo_postal, municipio, provincia, lat, lon, precision,"

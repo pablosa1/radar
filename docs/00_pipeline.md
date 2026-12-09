@@ -43,7 +43,9 @@ flowchart TD
 
 | Paso | Comando | Panel | Coste | Qué deja |
 | --- | --- | --- | --- | --- |
-| 1 · Importar | `radar importar archivo.csv --cliente mafix --lote nombre` | — | Gratis | Lote y empresas; fila sin web = señal `SIN_WEB_MAPS` |
+| 0 · Google Maps | — (extensión de Maps, Chrome) | Google Maps | Gratis (tu navegador) | Negocios de un tipo en una ciudad, en una base propia sin repetir; «Crear lote» con los que no están en Radar |
+| 1 · Importar | `radar importar archivo.csv --cliente mafix --lote nombre` | Google Maps («Crear lote») | Gratis | Lote y empresas; fila sin web = señal `SIN_WEB_MAPS` |
+| 1a · Completar con Maps | — (extensión de Maps, con el lote elegido) | Google Maps | Gratis (tu navegador) | De la ficha de cada empresa: si está cerrada (descartada), web, teléfono, tipo y dirección que falten |
 | Exclusión | `radar exclusiones importar/anadir` | Exclusiones | Gratis | Dominios y emails que nunca se tocan; se cruza en cada paso |
 | 1b · Buscar web | `radar buscar-web` | Buscar webs | Gratis | Webs probadas con el nombre; asignadas (teléfono) o por confirmar |
 | 1b · Buscador | `radar buscar-web --buscador serpapi --max-creditos N` | Enriquecimiento (con tope) | 1 crédito por empresa | Webs propuestas por SerpApi, cruzadas con la fila |
