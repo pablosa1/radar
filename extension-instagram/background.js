@@ -3,8 +3,9 @@
 // La cola tiene dos tipos de tarea:
 // - perfil: abre (o reutiliza) una pestaña de Radar con instagram.com/<usuario>/, espera a que cargue, pide a
 //   contenido.js que lea las cifras y se las manda al panel de Radar (127.0.0.1) con el token de la extensión;
-// - buscar: abre la búsqueda de Instagram con el nombre de una empresa sin web y manda al panel las cuentas
-//   que salen; el panel se queda con las que encajan con el nombre y devuelve la mejor, que se lee a continuación.
+// - buscar: abre instagram.com/explore/, escribe el nombre de la empresa en la barra de búsqueda y manda al panel
+//   las 3 primeras cuentas que salen; el panel se queda con las que encajan y devuelve la mejor, que se lee a
+//   continuación. Si ninguna encaja y la empresa tiene web, busca enseguida el nombre de su web.
 // Se para sola si Instagram pide iniciar sesión o verificar la cuenta (no intenta esquivarlo),
 // si el panel rechaza el token o tras 5 errores seguidos.
 "use strict";
@@ -139,14 +140,17 @@ async function siguiente() {
   estado.indice += 1;
   const busqueda = tarea.tipo === "buscar";
   const etiqueta = busqueda ? `Buscar «${tarea.consulta}»` : `@${tarea.usuario}`;
+  // La búsqueda se escribe en la barra desde /explore/: su rejilla no tiene enlaces a perfiles que se confundan
+  // con los resultados.
   const url = busqueda
-    ? `https://www.instagram.com/explore/search/keyword/?q=${encodeURIComponent(tarea.consulta)}`
+    ? "https://www.instagram.com/explore/"
     : `https://www.instagram.com/${encodeURIComponent(tarea.usuario)}/`;
   let respuesta;
   try {
     const pestana = await abrir(estado, url);
     await guardarEstado(estado);
-    respuesta = await pedir(pestana, busqueda ? { tipo: "buscar" } : { tipo: "leer", usuario: tarea.usuario });
+    respuesta = await pedir(pestana, busqueda ? { tipo: "buscar", consulta: tarea.consulta }
+      : { tipo: "leer", usuario: tarea.usuario });
   } catch (error) {
     respuesta = { estado: "error", motivo: String(error.message || error) };
   }
@@ -182,8 +186,14 @@ async function siguiente() {
       estado.hechos += 1;
       estado.seguidos = 0;
       anotar(estado, `${etiqueta}: ${r.resumen}`);
-      // La cuenta que mejor encaja se lee justo después de la búsqueda.
-      if (Array.isArray(r.leer) && r.leer.length) estado.cola.splice(estado.indice, 0, ...r.leer.slice(0, 1));
+      // La cuenta que mejor encaja se lee justo después de la búsqueda; si no encajó ninguna, se busca a
+      // continuación el nombre de su web (si lo trae la tarea).
+      if (Array.isArray(r.leer) && r.leer.length) {
+        estado.cola.splice(estado.indice, 0, ...r.leer.slice(0, 1));
+      } else if (busqueda && tarea.alternativa && !r.encajan) {
+        estado.cola.splice(estado.indice, 0, { tipo: "buscar", empresa_id: tarea.empresa_id, nombre: tarea.nombre,
+                                                consulta: tarea.alternativa });
+      }
     } catch (error) {
       if (error.token || /no responde/.test(error.message)) {
         estado.indice -= 1;

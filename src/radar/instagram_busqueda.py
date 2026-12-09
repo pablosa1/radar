@@ -27,6 +27,7 @@ from radar.nombres import sin_tildes
 
 MAX_CUENTAS = 200  # cuentas que se aceptan de una búsqueda
 MAX_PROPUESTAS = 3  # cuentas que se guardan por empresa
+MAX_RESULTADOS = 3  # solo se miran los 3 primeros resultados de cada búsqueda (decidido por el usuario el 2026-12-09)
 MAX_CONSULTA = 80
 # Palabras que no distinguen a una empresa de otra: para encajar hacen falta las demás.
 GENERICAS = frozenset({
@@ -84,9 +85,12 @@ def encaja(nombre: str | None, usuario: str, nombre_cuenta: str | None) -> int |
     """Puntos si la cuenta encaja con el nombre de la empresa; None si no.
 
     Encaja si salen todas sus palabras distintivas (las que no están en GENERICAS; si todas lo son, todas),
-    como palabra del nombre de la cuenta o dentro del usuario ("solvia" en @solvia_alicante). Los puntos son
-    cuántas de sus palabras salen. La oficina (lo que va tras un guion o un paréntesis) no hace falta que salga,
-    pero suma puntos: entre varias cuentas de una franquicia, gana la de esa oficina."""
+    y todas en el mismo sitio: dentro del usuario ("solvia" en @solvia_alicante) o como palabras del nombre de
+    la cuenta. Repartidas no vale: con «Locales Murcia», @murcia_underground («Locales de Ensayo…») no es
+    (2026-12-09). Los puntos son cuántas de sus palabras salen, y uno más si el usuario o el nombre de la cuenta
+    es el nombre entero (@franco_inmobiliaria gana a @francoinmobiliariaortiz). La oficina (lo que va tras un
+    guion o un paréntesis) no hace falta que salga, pero suma puntos: entre varias cuentas de una franquicia,
+    gana la de esa oficina."""
     principales = palabras(nombre_principal(nombre))
     todas = palabras(nombre)
     if not principales:
@@ -98,14 +102,17 @@ def encaja(nombre: str | None, usuario: str, nombre_cuenta: str | None) -> int |
     de_la_cuenta = set(palabras(nombre_cuenta))
     junto_cuenta = "".join(_palabras(nombre_cuenta or ""))
 
-    def sale(p: str) -> bool:
-        if p in de_la_cuenta or p in trozos_usuario:
-            return True
-        return len(p) >= 4 and (p in junto_usuario or p in junto_cuenta)
+    def en_el_usuario(p: str) -> bool:
+        return p in trozos_usuario or (len(p) >= 4 and p in junto_usuario)
 
-    if not all(sale(p) for p in clave):
+    def en_la_cuenta(p: str) -> bool:
+        return p in de_la_cuenta or (len(p) >= 4 and p in junto_cuenta)
+
+    if not (all(en_el_usuario(p) for p in clave) or all(en_la_cuenta(p) for p in clave)):
         return None
-    return sum(sale(p) for p in todas)
+    entero = "".join(_palabras(nombre_principal(nombre)))
+    exacto = len(entero) >= 4 and entero in (junto_usuario, junto_cuenta)
+    return sum(en_el_usuario(p) or en_la_cuenta(p) for p in todas) + exacto
 
 
 # --- Cola -----------------------------------------------------------------------------------------
@@ -117,7 +124,8 @@ def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
     no se sabe si lo enlaza). Una cuenta enlazada que no existe cuenta como ninguna (2026-12-09).
 
     Se busca el nombre (sin la oficina); si esa búsqueda no dio ninguna cuenta que encaje y la empresa tiene web,
-    una segunda vez con el nombre de su web (pisosejemplo)."""
+    una segunda vez con el nombre de su web (pisosejemplo). La tarea lleva esa segunda consulta en "alternativa"
+    para que la extensión la haga justo después si la primera no encaja."""
     from radar.instagram_extension import cuentas_inexistentes, usuario_de, usuario_vivo
     from radar.puntuacion import cargar_empresas
 
@@ -145,8 +153,13 @@ def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
                 continue  # su web aún no se ha mirado (o no se pudo): quizá lo enlaza
         texto = siguiente_consulta(e.fila.get("nombre"), e.fila.get("dominio"), hechas.get(e.id, []))
         if texto:
-            (con_web if web_legible else sin_web).append(
-                {"tipo": "buscar", "empresa_id": e.id, "nombre": e.fila.get("nombre") or "", "consulta": texto})
+            tarea = {"tipo": "buscar", "empresa_id": e.id, "nombre": e.fila.get("nombre") or "", "consulta": texto}
+            # Si la primera no encaja, la extensión busca enseguida el nombre de su web.
+            alternativa = siguiente_consulta(e.fila.get("nombre"), e.fila.get("dominio"),
+                                             hechas.get(e.id, []) + [(texto, 0)])
+            if alternativa:
+                tarea["alternativa"] = alternativa
+            (con_web if web_legible else sin_web).append(tarea)
     return sin_web + con_web
 
 
@@ -208,7 +221,7 @@ def guardar_busqueda(con: sqlite3.Connection, empresa_id: int, cuerpo: dict) -> 
     empresa = con.execute("SELECT nombre, dominio FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
     if empresa is None:
         raise ErrorRadar("No existe esa empresa")
-    cuentas = _cuentas(cuerpo)
+    cuentas = _cuentas(cuerpo)[:MAX_RESULTADOS]  # solo deciden los primeros resultados, en su orden
     texto = " ".join(str(cuerpo.get("consulta") or "").split())[:200] or consulta(empresa["nombre"])
     puntuadas = [(puntos, i, c) for i, c in enumerate(cuentas)
                  if (puntos := encaja(empresa["nombre"], c["usuario"], c["nombre"])

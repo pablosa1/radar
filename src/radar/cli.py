@@ -1023,7 +1023,7 @@ def redes(
         typer.echo(f"\n{i}. {x.nombre or x.dominio} · {x.dominio}{' · ' + x.municipio if x.municipio else ''}"
                    f" · grupo {x.grupo} ({x.puntos} puntos){caducada}")
         if x.instagram_no_existe:
-            typer.echo("   El Instagram que enlaza su web no existe (lo vio la extensión). Búscalo a mano.")
+            typer.echo("   El Instagram que enlaza su web no existe (lo vio la extensión): la extensión lo busca por su nombre; si no lo encuentra, búscalo a mano.")
         for enlace in x.enlaces:
             origen = {"web": "enlazado en su web", "revisión": "anotado antes", "búsqueda": "buscar"}[enlace.origen]
             typer.echo(f"   {enlace.nombre} ({origen}): {enlace.url}")

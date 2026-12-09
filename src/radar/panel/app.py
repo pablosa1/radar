@@ -275,7 +275,10 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         try:
             with _bd() as con:
                 resumen, leer = guardar_busqueda(con, empresa_id, leido)
-                return {"ok": True, "resumen": resumen, "leer": leer}
+                # Cuántas encajaron: la extensión solo busca el nombre de la web si no encajó ninguna.
+                encajan = con.execute("SELECT encajan FROM instagram_busquedas WHERE empresa_id = ?"
+                                      " ORDER BY id DESC LIMIT 1", (empresa_id,)).fetchone()[0]
+                return {"ok": True, "resumen": resumen, "leer": leer, "encajan": encajan}
         except ErrorRadar as error:
             return JSONResponse({"error": str(error)}, status_code=400)
 

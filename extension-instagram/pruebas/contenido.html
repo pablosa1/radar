@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>Pruebas de contenido.js (con Chrome simulado)</h1>
-<p id="resumen">Esperando (tarda unos 25 segundos)…</p>
+<p id="resumen">Esperando (tarda unos 40 segundos)…</p>
 <ul id="resultados"></ul>
 <script>
   // Chrome simulado: contenido.js registra su oyente aquí.
@@ -16,9 +16,61 @@
   function preguntar(usuario) {
     return new Promise((ok) => oyentes[0]({ tipo: "leer", usuario }, {}, ok));
   }
-  function buscar() {
-    return new Promise((ok) => oyentes[0]({ tipo: "buscar" }, {}, ok));
+  function buscar(consulta) {
+    return new Promise((ok) => oyentes[0]({ tipo: "buscar", consulta }, {}, ok));
   }
+</script>
+<!-- Instagram simulado: menú con el propio perfil y el botón de búsqueda; al pulsarlo sale la barra con una
+     búsqueda reciente; al escribir, los resultados (un hashtag, cuatro cuentas) y una publicación. -->
+<nav id="menu">
+  <a href="/mi_cuenta/">Perfil</a>
+  <a href="#" id="boton-busqueda"><svg aria-label="Búsqueda" width="10" height="10"></svg></a>
+</nav>
+<div id="cajon"></div>
+<script>
+  const RESULTADOS = {
+    "solvia alicante": [["explore/tags/solvia", "#solvia"], ["solvia_alicante", "Solvia Inmobiliaria Alicante • 1.240 seguidores"],
+                        ["solvia_murcia", "Solvia M."], ["otra.cuenta", "Otra"], ["cuarta", "La cuarta"]],
+  };
+  document.getElementById("boton-busqueda").addEventListener("click", (e) => {
+    e.preventDefault();
+    const cajon = document.getElementById("cajon");
+    cajon.innerHTML = '<input aria-label="Introduce la búsqueda" placeholder="Buscar"><div id="lista">' +
+      '<a href="/reciente_vieja/"><div>reciente_vieja</div></a></div>';
+    cajon.querySelector("input").addEventListener("input", (ev) => {
+      const lista = document.getElementById("lista");
+      lista.innerHTML = "";
+      if (ev.target.value === "pisos ejemplo") {
+        // La página no pinta nada (pestaña en segundo plano), pero llega la respuesta de Instagram a la barra,
+        // desordenada, y otra con publicaciones de /explore/ que no son resultados.
+        setTimeout(() => {
+          window.postMessage({ fuente: "radar-ig", datos: { items: [{ media: { user: { username: "autor_post", full_name: "Autor" } } }] } }, location.origin);
+          // Una lista que llega tarde con cuentas que ya estaban en la página antes de escribir (recientes, el propio
+          // perfil): no son resultados.
+          window.postMessage({ fuente: "radar-ig", datos: { users: [{ position: 0, user: { username: "mi_cuenta", full_name: "Yo" } }] } }, location.origin);
+          window.postMessage({ fuente: "radar-ig", datos: { data: { xdt_api__v1__fbsearch__topsearch_connection: { users: [
+            { position: 3, user: { username: "cuarta", full_name: "Cuarta" } },
+            { position: 0, user: { username: "pisos_ejemplo", full_name: "Pisos Ejemplo" } },
+            { position: 2, user: { username: "otro", full_name: "Otro" } },
+            { position: 1, user: { username: "pisosejemplo.alicante", full_name: "Pisos Ejemplo Alicante" } }] } } } }, location.origin);
+        }, 500);
+        return;
+      }
+      setTimeout(() => {
+        const filas = RESULTADOS[ev.target.value];
+        if (!filas) { lista.innerHTML = "<div>No se han encontrado resultados.</div>"; return; }
+        lista.innerHTML = filas.map(([ruta, nombre]) =>
+          `<a href="/${ruta}/"><div>${ruta.split("/").pop()}</div><div>${nombre}</div></a>`).join("") +
+          '<article><a href="/autor_publicacion/">autor_publicacion</a></article>';
+        // Lo que pediría la barra a Instagram, con las cuentas en el mismo orden que la página.
+        window.postMessage({ fuente: "radar-ig", datos: { data: { users: [
+          { position: 1, user: { username: "solvia_alicante", full_name: "Solvia Inmobiliaria Alicante" } },
+          { position: 2, user: { username: "solvia_murcia", full_name: "Solvia Murcia Oficial" } },
+          { position: 3, user: { username: "otra.cuenta", full_name: "Otra" } },
+          { position: 4, user: { username: "cuarta", full_name: "La cuarta" } }] } } }, location.origin);
+      }, 600);
+    });
+  });
 </script>
 <script src="../parser.js"></script>
 <script src="../contenido.js"></script>
@@ -39,10 +91,6 @@
       comment_count: 1, play_count: 100, user: { username: "clinicasol" } },
     { code: "BBB", taken_at: seg("2026-11-01T09:00:00Z"), media_type: 1, like_count: 3, comment_count: 0,
       user: { username: "clinicasol" } } ] } } } }, location.origin);
-  // Lo que pasaría la página de búsqueda por nombre.
-  window.postMessage({ fuente: "radar-ig", datos: { data: { users: [
-    { position: 0, user: { username: "solvia_alicante", full_name: "Solvia Inmobiliaria Alicante" } }] } } },
-    location.origin);
   // Un mensaje de otra fuente no cuenta.
   window.postMessage({ fuente: "otra", datos: { data: { user: { username: "clinicasol", follower_count: 1 } } } }, location.origin);
 
@@ -55,9 +103,18 @@
     anotar(Date.now() - inicio >= 4000, "espera al menos 4 s a que lleguen las publicaciones");
     const nadie = await preguntar("nadie");
     anotar(nadie.estado === "error", `perfil sin datos → ${nadie.estado} (${nadie.motivo})`);
-    const b = await buscar();
-    anotar(b.estado === "resultados" && b.cuentas.some((c) => c.usuario === "solvia_alicante"),
-           `búsqueda por nombre → ${b.estado}: ${JSON.stringify(b.cuentas)}`);
+    const b = await buscar("solvia alicante");
+    anotar(b.estado === "resultados" && JSON.stringify(b.cuentas.map((c) => c.usuario)) ===
+           JSON.stringify(["solvia_alicante", "solvia_murcia", "otra.cuenta"]),
+           `barra de búsqueda: los 3 primeros, en orden, sin el propio perfil, los recientes, hashtags ni publicaciones → ${JSON.stringify(b.cuentas)}`);
+    anotar(b.cuentas && b.cuentas[0].nombre === "Solvia Inmobiliaria Alicante" && b.cuentas[1].nombre === "Solvia Murcia Oficial",
+           "nombre: el de los datos de la búsqueda o la línea del resultado sin los seguidores");
+    const red = await buscar("pisos ejemplo");
+    anotar(red.estado === "resultados" && JSON.stringify(red.cuentas.map((c) => c.usuario)) ===
+           JSON.stringify(["pisos_ejemplo", "pisosejemplo.alicante", "otro"]),
+           `sin resultados pintados: los 3 primeros de la respuesta de Instagram, por su posición → ${JSON.stringify(red.cuentas)}`);
+    const vacia = await buscar("nada parecido");
+    anotar(vacia.estado === "resultados" && vacia.cuentas.length === 0, `sin resultados → ${JSON.stringify(vacia)}`);
     document.getElementById("resumen").textContent = fuera.length ? `${fuera.length} fallan` : "todas bien";
     document.title = fuera.length ? "FALLAN" : "OK";
   })();

@@ -48,7 +48,7 @@ def test_cola_de_busquedas_y_propuestas(con, tmp_path):
     s = empresa(con, "Solvia Inmobiliaria")["id"]
     resumen, leer = guardar_busqueda(con, s, {"estado": "resultados", "consulta": "solvia inmobiliaria",
                                               "cuentas": CUENTAS})
-    assert resumen == "4 cuentas en la búsqueda · 2 encajan con el nombre · se lee @solvia_alicante"
+    assert resumen == "3 cuentas en la búsqueda · 2 encajan con el nombre · se lee @solvia_alicante"
     assert leer == [{"tipo": "perfil", "empresa_id": s, "usuario": "solvia_alicante"}]
     guardadas = [tuple(f) for f in con.execute("SELECT usuario, resultado FROM instagram_candidatos ORDER BY id")]
     assert guardadas == [("solvia_alicante", "propuesta"), ("solvia", "propuesta")]  # de las demás, nada
@@ -143,7 +143,7 @@ def test_api_de_la_busqueda(con, tmp_path):
     r = externo.post("/api/extension/instagram/busqueda", headers=cabecera,
                      json={"empresa_id": s, "consulta": "solvia inmobiliaria", "estado": "resultados",
                            "cuentas": CUENTAS}).json()
-    assert r["ok"] and r["leer"][0]["usuario"] == "solvia_alicante"
+    assert r["ok"] and r["leer"][0]["usuario"] == "solvia_alicante" and r["encajan"] == 2
     malo = externo.post("/api/extension/instagram/busqueda", headers=cabecera,
                         json={"empresa_id": s, "estado": "resultados", "cuentas": [{"usuario": "no vale!"}]})
     assert malo.status_code == 400
@@ -287,3 +287,44 @@ def test_web_generica_no_encaja_y_la_oficina_suma_puntos():
     assert marca_web("inmobiliaria.es") is None  # encajaría con cualquier inmobiliaria
     assert encaja_con_la_web("inmobiliaria.es", "inmobiliaria_lopez", None) is None
     assert encaja("Remax Costa - Elche", "remaxcostaelche", None) > encaja("Remax Costa - Elche", "remaxcosta_alicante", None)
+
+
+# --- Barra de búsqueda: los 3 primeros resultados y el nombre de la web enseguida (2026-12-09) ----------------
+
+def test_solo_deciden_los_tres_primeros_resultados(con, tmp_path):
+    preparar_marca(con, tmp_path)
+    s = empresa(con, "Solvia Inmobiliaria")["id"]
+    cuentas = [{"usuario": "otra", "nombre": "Otra"}, {"usuario": "tercera", "nombre": "Tercera"},
+               {"usuario": "cuarta", "nombre": None}, {"usuario": "solvia_inmo", "nombre": "Solvia Inmobiliaria"}]
+    resumen, leer = guardar_busqueda(con, s, {"estado": "resultados", "consulta": "solvia inmobiliaria", "cuentas": cuentas})
+    assert leer == [] and "3 cuentas" in resumen  # la que encaja salió la cuarta: no cuenta
+    assert con.execute("SELECT COUNT(*) FROM instagram_candidatos").fetchone()[0] == 0
+
+
+def test_la_tarea_lleva_el_nombre_de_la_web_para_buscarlo_enseguida(con, tmp_path):
+    from radar.senales.catalogo import Observacion
+    from radar.senales.ejecucion import guardar_observacion
+
+    lote_id = preparar_marca(con, tmp_path)
+    m = empresa(con, "Solvia Murcia")["id"]
+    with con:
+        con.execute("UPDATE empresas SET estado_perfil = 'ok', dominio = 'pisos-ejemplo.com' WHERE id = ?", (m,))
+        guardar_observacion(con, m, "REDES_ENLAZADAS", Observacion([], "ninguna red", None, "alta"), False)
+    tarea = next(x for x in por_buscar(con, lote_id) if x["empresa_id"] == m)
+    assert (tarea["consulta"], tarea["alternativa"]) == ("solvia murcia", "pisosejemplo")
+    sin_web = next(x for x in por_buscar(con, lote_id) if x["nombre"] == "Pisos Centro")
+    assert "alternativa" not in sin_web  # sin web no hay segunda
+    # La primera no encajó: en la siguiente vuelta queda la del nombre de la web, ya sin otra detrás.
+    guardar_busqueda(con, m, {"estado": "resultados", "consulta": "solvia murcia", "cuentas": []})
+    tarea = next(x for x in por_buscar(con, lote_id) if x["empresa_id"] == m)
+    assert tarea["consulta"] == "pisosejemplo" and "alternativa" not in tarea
+
+
+def test_las_palabras_tienen_que_salir_juntas_y_gana_el_nombre_exacto():
+    # Caso real: «murcia» en el usuario y «locales» en el nombre de la cuenta no es la empresa.
+    assert encaja("Locales Murcia", "murcia_underground", "Locales de Ensayo Underground") is None
+    assert encaja("Locales Murcia", "ushuaia_murcia", "USHUAIA ALQUILER LOCALES PRIVADOS") is None
+    assert encaja("Locales Murcia", "localesmurcia", None) is not None
+    assert encaja("Locales Murcia", "otra_cuenta", "Locales Murcia") is not None
+    # Entre dos que encajan, la que es el nombre entero.
+    assert encaja("Franco Inmobiliaria", "franco_inmobiliaria", None) >         encaja("Franco Inmobiliaria", "francoinmobiliariaortiz", "Franco Inmobiliaria Ortiz")
