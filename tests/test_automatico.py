@@ -314,3 +314,18 @@ def test_el_panel_dice_a_que_hora_sigue_una_extension_parada(con, principal):
     assert "Google pide comprobar que no eres un robot." in texto and "sigue sola a las 18:40" in texto
     assert "con el modo automático sigue sola a las 18:40" in panel.get("/maps").text
     assert "Permitir avisos en el escritorio" in texto
+
+
+def test_con_el_modo_automatico_maps_barre_primero_la_zona(con, principal):
+    panel = TestClient(crear_app("tok"), base_url=BASE)
+    cabecera = {"Authorization": f"Bearer {token()}"}
+    with con:  # una empresa del lote con su ficha de Maps sin leer
+        con.execute("UPDATE empresas SET extra_json = ? WHERE id = (SELECT MIN(empresa_id) FROM lote_empresas"
+                    " WHERE lote_id = ?)", ('{"Google Maps URL": "https://www.google.com/maps/place/P1/data=!4m7!3m6'
+                                            '!1s0xd630001:0x00000001"}', principal))
+    automatico.activar(con, principal, "inmobiliaria", 400_000, 200)
+    tipos = [t["tipo"] for t in panel.get(f"/api/extension/maps/cola?lote={principal}", headers=cabecera).json()["tareas"]]
+    assert tipos[0] == "buscar" and tipos[-1] == "ficha"
+    automatico.desactivar(con)
+    tipos = [t["tipo"] for t in panel.get(f"/api/extension/maps/cola?lote={principal}", headers=cabecera).json()["tareas"]]
+    assert tipos[0] == "ficha" and tipos[-1] == "buscar"  # a mano, como siempre

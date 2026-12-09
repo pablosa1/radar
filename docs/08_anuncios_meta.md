@@ -86,7 +86,7 @@ no se envían nombres de personas ni datos de quien ve el anuncio, solo los agre
 
 ## Búsquedas anotadas y análisis (2026-12-09)
 
-Cada empresa buscada queda en `anuncios_meta_busquedas` (con anuncios, sin anuncios o error, y cuántos errores seguidos lleva): así `radar anuncios-meta` y el modo automático (docs/04, pantalla 13) siguen solo por las que faltan. Las que dieron error se vuelven a probar pasadas 6 horas, hasta 3 veces.
+Cada empresa buscada queda en `anuncios_meta_busquedas` (con anuncios, sin anuncios o error, y cuántos errores seguidos lleva): así `radar anuncios-meta` y el modo automático (docs/04, pantalla 13) siguen solo por las que faltan. Las que dieron error se vuelven a probar pasadas 6 horas, hasta 3 veces. De cada empresa se abren las cifras de como mucho sus 20 anuncios más recientes con Transparencia de la UE (y 60 detalles en total), y una empresa que tarda más de 20 minutos queda como error: así una con cientos de anuncios no para a las demás ni multiplica las visitas.
 
 El análisis, como el de Instagram, está en `src/radar/meta_metricas.py` (cifras de cada empresa: activos e inactivos, días sin anunciar, anuncios en 90 días, duración media, alcance por anuncio, edad y sexo a los que más llega, textos distintos, anuncios por mes) y en las señales `META_*` (docs/02), que no se guardan: se calculan al puntuar con las medianas del lote. Se ven en la ficha de cada empresa («Anuncios en Meta»).
 

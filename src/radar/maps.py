@@ -363,10 +363,12 @@ def guardar_busqueda(con: sqlite3.Connection, busqueda_id: int, cuerpo: dict) ->
 
 # --- Cola de la extensión -----------------------------------------------------------------------------
 
-def tareas(con: sqlite3.Connection, lote_id: int | None) -> list[dict]:
+def tareas(con: sqlite3.Connection, lote_id: int | None, busquedas_primero: bool = False) -> list[dict]:
     """Primero las fichas de las empresas del lote (sin leer, o leídas hace más de 90 días), después las
-    búsquedas pendientes, en el orden en que se crearon."""
-    salida = []
+    búsquedas pendientes, en el orden en que se crearon. Con `busquedas_primero` (el modo automático: lo que
+    importa es barrer la zona), al revés."""
+    fichas, busquedas = [], []
+    salida = fichas
     if lote_id is not None:
         limite = (datetime.now(timezone.utc) - timedelta(days=VALIDEZ_FICHA_DIAS)).isoformat(timespec="seconds")
         leidas, empresas_leidas = set(), set()  # por su enlace o por la empresa (si Maps la abrió con otro id)
@@ -381,10 +383,10 @@ def tareas(con: sqlite3.Connection, lote_id: int | None) -> list[dict]:
             if url and f["id"] not in sin_ficha | empresas_leidas and id_de_url(url) not in leidas:
                 salida.append({"tipo": "ficha", "empresa_id": f["id"], "nombre": f["nombre"] or "", "url": url})
     for b in con.execute("SELECT * FROM maps_busquedas WHERE estado = 'pendiente' ORDER BY id"):
-        salida.append({"tipo": "buscar", "busqueda_id": b["id"], "consulta": b["consulta"],
+        busquedas.append({"tipo": "buscar", "busqueda_id": b["id"], "consulta": b["consulta"],
                        "zona": f"{b['ciudad']}, {b['zona']}", "url": url_busqueda(b["consulta"], b["lat"], b["lon"],
                                                                                   b["zoom"])})
-    return salida
+    return busquedas + fichas if busquedas_primero else fichas + busquedas
 
 
 # --- Panel: resumen y nuevos lotes --------------------------------------------------------------------

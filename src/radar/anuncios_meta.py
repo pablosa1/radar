@@ -285,13 +285,19 @@ async def buscar_propios(pagina, nombre: str, claves: list[str], avisar) -> tupl
     return [], todos
 
 
+MAX_CIFRAS = 20  # anuncios por empresa de los que se abren las cifras (los más recientes): acota el tiempo y las visitas
+MAX_DETALLES = 60  # detalles que se abren como mucho por empresa (también los de otros anunciantes de la lista)
+MAX_MINUTOS_EMPRESA = 20  # una empresa que tarda más se deja como error y se reintenta más tarde
+
+
 async def leer_cifras(pagina, propios: list[Tarjeta]) -> dict[str, Detalle]:
-    """Abre «Ver detalles del anuncio» de cada anuncio de la empresa con Transparencia de la UE y lee su alcance y
-    su desglose. Cada detalle se comprueba por su identificador antes de leer nada."""
+    """Abre «Ver detalles del anuncio» de los anuncios de la empresa con Transparencia de la UE (los MAX_CIFRAS más
+    recientes) y lee su alcance y su desglose. Cada detalle se comprueba por su identificador antes de leer nada."""
     cifras: dict[str, Detalle] = {}
-    pendientes = {a.biblioteca_id for a in propios if a.transparencia_ue}
+    con_ue = sorted((a for a in propios if a.transparencia_ue), key=lambda a: a.inicio or date.min, reverse=True)
+    pendientes = {a.biblioteca_id for a in con_ue[:MAX_CIFRAS]}
     botones = pagina.get_by_role("button", name="Ver detalles del anuncio", exact=True)
-    for k in range(await botones.count()):
+    for k in range(min(await botones.count(), MAX_DETALLES)):
         if not pendientes:
             break
         await botones.nth(k).click()
@@ -357,30 +363,38 @@ async def recoger_empresa(con: sqlite3.Connection, contexto, empresa_id: int, no
     PideCuenta si Facebook pide iniciar sesión; cualquier otro error queda anotado y se vuelve a lanzar."""
     pagina = await contexto.new_page()
     try:
-        propios, todos = await buscar_propios(pagina, nombre, palabras_de_busqueda(nombre, dominio), avisar)
-        if not propios:
-            anotar(con, empresa_id, "sin_anuncios")
-            avisar(f"{nombre}: ningún anuncio suyo con las palabras probadas")
-            return 0
-        cifras = await leer_cifras(pagina, propios)
-        ids_propios = {a.biblioteca_id for a in propios}
-        ajenos = [a.biblioteca_id for a in todos if a.biblioteca_id not in ids_propios]
-        with con:  # lo que no es de la empresa no se guarda; si ya estaba de antes, se borra
-            for ajeno in ajenos:
-                con.execute("DELETE FROM anuncios_meta WHERE empresa_id = ? AND biblioteca_id = ?",
-                            (empresa_id, ajeno))
-        nuevos, _ya = guardar(con, empresa_id, propios, cifras,
-                              datetime.now(timezone.utc).isoformat(timespec="seconds"))
-        anotar(con, empresa_id, "con_anuncios", len(propios))
-        avisar(f"{nombre}: {len(propios)} anuncios ({nuevos} nuevos, {len(ajenos)} de otros anunciantes descartados)")
-        return len(propios)
+        return await asyncio.wait_for(_recoger(con, pagina, empresa_id, nombre, dominio, avisar),
+                                      MAX_MINUTOS_EMPRESA * 60)
     except PideCuenta:
         raise
     except Exception as error:
+        if isinstance(error, TimeoutError):
+            error = TimeoutError(f"tardó más de {MAX_MINUTOS_EMPRESA} min")
         anotar(con, empresa_id, "error", detalle=str(error).splitlines()[0][:200] if str(error) else type(error).__name__)
-        raise
+        raise error
     finally:
         await pagina.close()
+
+
+async def _recoger(con: sqlite3.Connection, pagina, empresa_id: int, nombre: str, dominio: str | None, avisar) -> int:
+    """Lo que hace recoger_empresa, sin el límite de tiempo."""
+    propios, todos = await buscar_propios(pagina, nombre, palabras_de_busqueda(nombre, dominio), avisar)
+    if not propios:
+        anotar(con, empresa_id, "sin_anuncios")
+        avisar(f"{nombre}: ningún anuncio suyo con las palabras probadas")
+        return 0
+    cifras = await leer_cifras(pagina, propios)
+    ids_propios = {a.biblioteca_id for a in propios}
+    ajenos = [a.biblioteca_id for a in todos if a.biblioteca_id not in ids_propios]
+    with con:  # lo que no es de la empresa no se guarda; si ya estaba de antes, se borra
+        for ajeno in ajenos:
+            con.execute("DELETE FROM anuncios_meta WHERE empresa_id = ? AND biblioteca_id = ?",
+                        (empresa_id, ajeno))
+    nuevos, _ya = guardar(con, empresa_id, propios, cifras,
+                          datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    anotar(con, empresa_id, "con_anuncios", len(propios))
+    avisar(f"{nombre}: {len(propios)} anuncios ({nuevos} nuevos, {len(ajenos)} de otros anunciantes descartados)")
+    return len(propios)
 
 
 async def recoger_lote(con: sqlite3.Connection, lote_id: int, identificador: str, *,

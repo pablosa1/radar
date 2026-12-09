@@ -401,12 +401,15 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
     # Extensión de Google Maps (docs/05; src/radar/maps.py) ---------------------------------------
     @app.get(API_EXTENSION + "maps/cola")
     def extension_maps_cola(lote: int | None = None):
+        from radar.automatico import orden
         from radar.maps import tareas as tareas_maps
 
         with _bd() as con:
             if lote is not None:
                 datos.lote_por_id(con, lote)
-            return {"lote": lote, "tareas": tareas_maps(con, lote)}
+            # Con el modo automático encendido para ese lote, primero se barre la zona y después sus fichas.
+            primero = orden(con)["lote"] == lote and lote is not None
+            return {"lote": lote, "tareas": tareas_maps(con, lote, busquedas_primero=primero)}
 
     async def _json_extension(request: Request) -> dict | JSONResponse:
         longitud = request.headers.get("content-length", "")
