@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block titulo %}Herramientas{% endblock %}
+{% block contenido %}
+<h1>Herramientas</h1>
+<p class="sub">Lo que antes solo se hacía con comandos: llenar el índice propio del BORME y borrar a una persona que
+lo pide (derecho de supresión). El resto del proceso está en cada lote, en «enriquecer», y en la página Google Maps.</p>
+
+<h2>Índice propio del BORME</h2>
+<p>Para que el paso «BORME (índice propio)» del enriquecimiento encuentre a los administradores, primero hay que
+indexar las provincias de las empresas: qué sociedades salen cada día en el BORME (datos abiertos del BOE, gratis).
+Solo se guarda qué sociedades salen, ningún nombre de persona. Son horas por provincia: puedes dejarlo trabajando
+con el panel abierto, pararlo y seguir otro día donde lo dejó.</p>
+{% if coberturas %}
+<dl class="datos">{% for p, c in coberturas %}
+  <dt>{{ p }}</dt><dd>{% if c %}{{ c[2]|num }} días revisados, del {{ c[0] }} al {{ c[1] }}{% else %}sin indexar{% endif %}</dd>
+{% endfor %}</dl>
+{% else %}<p class="pequeno">Aún no hay ninguna provincia indexada.</p>{% endif %}
+
+<div id="indice" data-estado="{{ tarea.estado if tarea else '' }}">
+{% if tarea and tarea.estado == 'en_curso' %}
+  <p><strong>Indexando {{ tarea.provincias|join(', ') }}</strong> (del {{ tarea.desde }} al {{ tarea.hasta }},
+  {{ tarea.dias|num }} días por revisar, {{ tarea.duracion() }}).</p>
+  <form method="post" action="/herramientas/borme/parar"><button type="submit" class="secundario">Parar</button></form>
+{% elif tarea %}
+  <p>Último índice ({{ tarea.estado }}): {{ tarea.resumen }}</p>
+{% endif %}
+{% if tarea %}<ol id="avisos-indice" class="pequeno">{% for a in tarea.avisos[-40:]|reverse %}<li>{{ a }}</li>{% endfor %}</ol>{% endif %}
+</div>
+
+{% if not tarea or tarea.estado != 'en_curso' %}
+<form method="post" action="/herramientas/borme" class="fila-formulario">
+  <div><label for="provincias">Provincias (separadas por comas)</label><input type="text" id="provincias" name="provincias" placeholder="Murcia, Alicante"></div>
+  <div><label for="lote-borme">… o las de un lote</label><select id="lote-borme" name="lote"><option value="">—</option>{% for l in lotes %}<option value="{{ l.id }}">{{ l.nombre }}</option>{% endfor %}</select></div>
+  <div><label for="desde">Desde</label><input type="date" id="desde" name="desde" value="2009-01-01" min="2009-01-01"></div>
+  <div><label for="hasta">Hasta (vacío: hoy)</label><input type="date" id="hasta" name="hasta"></div>
+  <div><label for="por_segundo">Peticiones por segundo</label><select id="por_segundo" name="por_segundo">
+    <option value="1">1</option><option value="2">2</option><option value="4" selected>4 (lo más rápido permitido)</option></select></div>
+  <div><button type="submit">Indexar</button></div>
+</form>
+<p class="pequeno">Va del día más reciente al más antiguo y no repite días ya revisados. Hace falta RADAR_CONTACTO en
+.env (el identificador de RadarBot). El enriquecimiento pone al día solo los días nuevos de las provincias ya
+indexadas.</p>
+{% endif %}
+
+<h2>Borrar a una persona (derecho de supresión)</h2>
+<p>Si alguien pide que borremos sus datos: se borran la persona, sus emails, sus páginas en caché y sus filas de los
+CSV exportados, y su email queda en la lista de exclusión para no volver a contactarle. <strong>No se puede
+deshacer.</strong></p>
+<form method="post" action="/herramientas/olvidar" class="fila-formulario">
+  <div><label for="email-olvidar">Su email</label><input type="email" id="email-olvidar" name="email" required size="32"></div>
+  <div><label><input type="checkbox" name="confirmo" value="si" required> Entiendo que no se puede deshacer</label></div>
+  <div><button type="submit" class="peligro">Borrar sus datos</button></div>
+</form>
+<p class="pequeno">Si ya se subió a Smartlead u otra herramienta, bórralo también allí.</p>
+
+{% if tarea and tarea.estado == 'en_curso' %}
+<script>
+  // Mientras se indexa, los avisos se ponen al día solos; al terminar se recarga la página.
+  (function () {
+    const lista = document.getElementById("avisos-indice");
+    setInterval(async () => {
+      const r = await fetch("/herramientas/borme/estado").then((x) => x.json()).catch(() => null);
+      if (!r) return;
+      if (r.estado !== "en_curso") { window.location.reload(); return; }
+      lista.replaceChildren(...r.avisos.slice().reverse().map((t) => Object.assign(document.createElement("li"), { textContent: t })));
+    }, 5000);
+  })();
+</script>
+{% endif %}
+{% endblock %}

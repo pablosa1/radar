@@ -53,6 +53,16 @@ Las claves van en `.env` (copia `.env.example`): `RADAR_CONTACTO` (identificador
 
 ## Uso
 
+**Sin comandos:** doble clic en `Abrir Radar.bat` (en la carpeta de Radar; para tenerlo a mano, clic derecho → Enviar a → Escritorio). Abre una ventana negra, que es el panel, y el navegador. Para cerrar Radar, cierra esa ventana; tras actualizar Radar, ciérrala y vuelve a abrirlo. Si Radar ya estaba abierto, el doble clic abre el mismo panel. Todo se hace desde el panel:
+
+- **Lotes**: importar un CSV (el de Google Maps vale tal cual) y, en cada lote, «enriquecer», que pasa el pipeline entero con un botón. Opcionales: el BORME con el índice propio, las webs con JavaScript (Chromium) y, solo con tope de créditos, SerpApi (webs e Instagram), LibreBOR, Hunter y verificar.
+- **Google Maps**: preparar búsquedas por zonas, ver la base de negocios y crear un lote con los nuevos.
+- **Herramientas**: llenar el índice propio del BORME (se puede parar y seguir otro día) y borrar a una persona que lo pide.
+- **Extensión** y **Google Maps**: cómo va cada extensión. Se arrancan y se paran con el botón Empezar de su ventana, en Chrome.
+- Exclusiones, estudio de redes, créditos y exportar, como antes.
+
+Con comandos, lo mismo:
+
 ```powershell
 .\.venv\Scripts\python.exe -m radar importar lista.csv --cliente mafix --lote murcia-01
 .\.venv\Scripts\python.exe -m radar todo --lote murcia-01 --max-creditos 100
@@ -61,7 +71,7 @@ Las claves van en `.env` (copia `.env.example`): `RADAR_CONTACTO` (identificador
 
 `radar todo` pasa todos los pasos en orden; cada uno se puede lanzar suelto (`radar perfil --lote …`, `radar senales --lote …`; la lista completa en [docs/00_pipeline.md](docs/00_pipeline.md) y [docs/04_arquitectura.md](docs/04_arquitectura.md)). Lo que gasta créditos pide siempre `--max-creditos` y confirmación.
 
-**Panel** (`radar panel`): abre el navegador en 127.0.0.1 con un token nuevo. Tiene la lista de lotes, la tabla de cada lote con mapa y filtros de varios valores, la ficha de cada empresa, el estudio de redes, buscar webs, exclusiones, créditos, exportar y **Enriquecimiento de datos**, que pasa todo el pipeline desde un botón (lo de pago, solo con tope y casilla de confirmación). La tabla se recalcula sola con cada dato nuevo.
+**Panel** (`Abrir Radar.bat` o `radar panel`): abre el navegador en 127.0.0.1 con un token nuevo. Tiene la lista de lotes, la tabla de cada lote con mapa y filtros de varios valores, la ficha de cada empresa, el estudio de redes, buscar webs, exclusiones, créditos, exportar y **Enriquecimiento de datos**, que pasa todo el pipeline desde un botón (lo de pago, solo con tope y casilla de confirmación). La tabla se recalcula sola con cada dato nuevo.
 
 **Extensión de Instagram** (pendiente del abogado, docs/05): en Chrome o Edge, `chrome://extensions` (o `edge://extensions`) → Modo de desarrollador → Cargar descomprimida → carpeta `extension-instagram`. En su ventana pega la dirección del panel y el token de la página «Extensión» del panel, inicia sesión en instagram.com, elige el lote y pulsa Empezar (con `radar panel` abierto). Va a un perfil cada 10–15 segundos y se para si Instagram pide iniciar sesión o verificar la cuenta. Tras actualizarla, recárgala y vuelve a pulsar Empezar.
 

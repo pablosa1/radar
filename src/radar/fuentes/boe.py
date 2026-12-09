@@ -394,9 +394,10 @@ async def _indexar_documento(con: sqlite3.Connection, cliente: ClienteDescarga, 
 
 
 async def indexar(con: sqlite3.Connection, plan: PlanIndice, cliente: ClienteDescarga, *, hoy: date | None = None,
-                  avisar: Callable[[str], None] = lambda _m: None) -> ResumenIndice:
+                  avisar: Callable[[str], None] = lambda _m: None,
+                  parar: Callable[[], bool] = lambda: False) -> ResumenIndice:
     """Recorre los días pendientes del plan. Cada documento y cada día revisado se guardan en cuanto se
-    terminan: si se corta, la siguiente ejecución sigue donde se quedó."""
+    terminan: si se corta (o `parar()` dice que sí, desde el panel), la siguiente ejecución sigue donde se quedó."""
     hoy = hoy or date.today()
     resumen = ResumenIndice()
     robots = await leer_robots(cliente)
@@ -408,6 +409,10 @@ async def indexar(con: sqlite3.Connection, plan: PlanIndice, cliente: ClienteDes
     seguidos = 0
     mes, cuenta = None, [0, 0]  # documentos y anuncios del mes en curso, para ir informando
     for i, (dia, faltan) in enumerate(plan.pendientes):
+        if parar():
+            resumen.parada = "parado a mano; lo indexado queda guardado"
+            resumen.sin_hacer = len(plan.pendientes) - i
+            break
         if mes is not None and mes != dia.strftime("%Y-%m"):
             avisar(f"{mes}: {cuenta[0]} documentos, {cuenta[1]} anuncios")
             cuenta = [0, 0]

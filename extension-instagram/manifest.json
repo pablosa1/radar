@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Radar · Instagram",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Lee las cifras de los perfiles de Instagram de la cola de Radar (y busca por nombre, en la barra de búsqueda, los que no se conocen) y las manda al panel local.",
   "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": ["https://www.instagram.com/*", "http://127.0.0.1/*", "http://localhost/*"],

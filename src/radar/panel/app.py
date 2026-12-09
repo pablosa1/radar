@@ -21,7 +21,9 @@ import json
 import re
 import secrets
 import tempfile
+import time
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -46,6 +48,7 @@ CARPETA_EXTENSION = CARPETA.parents[2] / "extension-instagram"
 CARPETA_EXTENSION_MAPS = CARPETA.parents[2] / "extension-maps"
 COOKIE = "radar_panel"
 MAX_FORMULARIO = 2 * 1024 * 1024  # 2 MB: de sobra para pegar un CSV de exclusiones
+MAX_CSV = 30 * 1024 * 1024  # 30 MB: un CSV de empresas que se sube desde la página de lotes
 GRUPOS = ("A", "B", "C", "descartada")
 _ARCHIVO_CSV = re.compile(r"^[\w.-]+\.csv$")
 
@@ -147,7 +150,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
             return respuesta
         if not _igual(request.cookies.get(COOKIE, ""), token):
             return PlainTextResponse(
-                "Acceso no autorizado. Abre el panel con la dirección que muestra `radar panel`"
+                "Acceso no autorizado. Abre Radar con doble clic en «Abrir Radar.bat» (o la dirección que muestra `radar panel`)"
                 " (lleva el token).", status_code=403)
         if request.method not in ("GET", "HEAD"):
             # El origen tiene que ser exactamente este panel (host y puerto): otra web servida en
@@ -172,8 +175,61 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
     # 1. Lotes -------------------------------------------------------------------------------------
     @app.get("/", response_class=HTMLResponse)
     def ver_lotes(request: Request):
+        from radar.config import carpeta_clientes
+
+        clientes = sorted(r.stem for r in carpeta_clientes().glob("*.yaml"))
         with _bd() as con:
-            return pagina(request, "lotes.html", lotes=datos.lotes(con), seccion="lotes")
+            return pagina(request, "lotes.html", lotes=datos.lotes(con), clientes=clientes, seccion="lotes")
+
+    @app.post("/lotes/importar")
+    async def importar_lote(request: Request, cliente: str = "", lote: str = "", archivo: str = ""):
+        """El CSV llega tal cual en el cuerpo (lo manda la página con fetch): así se detectan su codificación y su
+        separador igual que con `radar importar`. Se escribe en datos/importados/, se importa y se borra: no queda
+        ninguna copia (podría tener datos de personas que «Borrar a una persona» no limpiaría)."""
+        longitud = request.headers.get("content-length", "")
+        if longitud.isdigit() and int(longitud) > MAX_CSV:
+            return JSONResponse({"error": "El archivo es demasiado grande (máximo 30 MB)"}, status_code=413)
+        cuerpo = bytearray()
+        async for trozo in request.stream():
+            cuerpo += trozo
+            if len(cuerpo) > MAX_CSV:
+                return JSONResponse({"error": "El archivo es demasiado grande (máximo 30 MB)"}, status_code=413)
+        return await run_in_threadpool(_importar_lote, bytes(cuerpo), cliente, lote, archivo)
+
+    def _importar_lote(cuerpo: bytes, cliente: str, lote: str, archivo: str):
+
+        from radar.config import carpeta_datos, cargar_ficha
+        from radar.importar import importar_csv
+
+        lote = " ".join(lote.split())
+        try:
+            if not cuerpo.strip():
+                raise ErrorRadar("El archivo está vacío")
+            if not lote or len(lote) > 60:
+                raise ErrorRadar("Pon un nombre al lote (como mucho 60 letras)")
+            if cargar_ficha(cliente) is None:
+                raise ErrorRadar(f"No existe la ficha del cliente «{cliente}» en clientes/")
+            carpeta = carpeta_datos() / "importados"
+            carpeta.mkdir(parents=True, exist_ok=True)
+            base = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(archivo or "lote.csv").name).strip("-.") or "lote"
+            ruta = carpeta / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}_{base[:80]}"
+            if ruta.suffix.lower() != ".csv":
+                ruta = ruta.with_name(ruta.name + ".csv")
+            ruta.write_bytes(cuerpo)
+            try:
+                with _bd() as con:
+                    r = importar_csv(con, ruta, cliente.strip().lower(), lote)
+                    lote_id = con.execute("SELECT id FROM lotes WHERE nombre = ?", (r.lote,)).fetchone()[0]
+            finally:
+                ruta.unlink(missing_ok=True)
+        except ErrorRadar as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
+        texto = (f"Lote «{r.lote}»: {r.filas} filas · {r.empresas_con_web} con web ({r.empresas_nuevas} nuevas,"
+                 f" {r.empresas_reutilizadas} ya conocidas) · {r.sin_web} sin web · {r.excluidas} excluidas"
+                 f" · {r.duplicadas_en_archivo} repetidas en el archivo"
+                 + (f" · {r.ya_en_lote} ya estaban en el lote" if r.ya_en_lote else "")
+                 + ". Ahora pásale el enriquecimiento.")
+        return {"ok": True, "destino": avisar(f"/lotes/{lote_id}", texto).headers["location"]}
 
     # 2. Empresas del lote ------------------------------------------------------------------------
     @app.get("/lotes/{lote_id}", response_class=HTMLResponse)
@@ -229,7 +285,42 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
 
         with _bd() as con:
             return pagina(request, "extension.html", token=token_extension(), carpeta=str(CARPETA_EXTENSION),
-                          lotes=datos.lotes(con), panel=str(request.base_url).rstrip("/"), seccion="extension")
+                          lotes=datos.lotes(con), panel=str(request.base_url).rstrip("/"), seccion="extension",
+                          ext=_estado_extension("instagram"))
+
+    estado_extensiones: dict[str, dict] = {}  # lo último que contó cada extensión (se pierde al cerrar el panel)
+
+    @app.post(API_EXTENSION + "estado")
+    async def extension_estado(request: Request):
+        leido = await _json_extension(request)
+        if isinstance(leido, JSONResponse):
+            return leido
+        nombre = leido.get("extension")
+        if nombre not in ("instagram", "maps"):
+            return JSONResponse({"error": "Extensión desconocida"}, status_code=400)
+
+        def entero(clave: str) -> int:
+            valor = leido.get(clave)
+            return valor if isinstance(valor, int) and not isinstance(valor, bool) and 0 <= valor < 10**7 else 0
+
+        def texto(valor, maximo: int = 300) -> str:
+            return " ".join(valor.split())[:maximo] if isinstance(valor, str) else ""
+
+        registro = leido.get("registro") if isinstance(leido.get("registro"), list) else []
+        estado_extensiones[nombre] = {
+            "corriendo": leido.get("corriendo") is True, "indice": entero("indice"), "total": entero("total"),
+            "hechos": entero("hechos"), "errores": entero("errores"), "aviso": texto(leido.get("aviso")),
+            "registro": [texto(r) for r in registro[:8] if isinstance(r, str)],
+            "visto": datetime.now().strftime("%H:%M:%S"), "visto_ts": time.time()}
+        return {"ok": True}
+
+    def _estado_extension(nombre: str) -> dict | None:
+        e = estado_extensiones.get(nombre)
+        if e is None:
+            return None
+        minutos = int((time.time() - e["visto_ts"]) // 60)
+        # Si lleva más de 5 minutos sin contar nada mientras «corría», Chrome se cerró o la extensión se paró.
+        return {**e, "minutos": minutos, "callada": e["corriendo"] and minutos >= 5}
 
     @app.get(API_EXTENSION + "lotes")
     def extension_lotes():
@@ -356,7 +447,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         with _bd() as con:
             return pagina(request, "maps.html", r=resumen_maps(con), clientes=clientes, lotes=datos.lotes(con),
                           token=token_extension(), carpeta=str(CARPETA_EXTENSION_MAPS),
-                          panel=str(request.base_url).rstrip("/"), seccion="maps")
+                          panel=str(request.base_url).rstrip("/"), seccion="maps", ext=_estado_extension("maps"))
 
     @app.post("/maps/busquedas")
     async def crear_busquedas_maps(request: Request):
@@ -418,6 +509,94 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         return avisar(f"/lotes/{lote_id}", f"Lote «{r.lote}»: {r.empresas_nuevas} empresas nuevas, {r.sin_web} sin web,"
                       f" {r.empresas_reutilizadas} que ya estaban en Radar. El CSV está en {ruta.as_posix()}."
                       " Ahora pásale el enriquecimiento.")
+
+    # Herramientas: índice del BORME y derecho de supresión (lo que antes solo se hacía con comandos) -----
+    @app.get("/herramientas", response_class=HTMLResponse)
+    def ver_herramientas(request: Request):
+        from radar import tarea_borme
+        from radar.fuentes.boe import cobertura
+        from radar.zonas import nombre_provincia
+
+        with _bd() as con:
+            indexadas = [f[0] for f in con.execute("SELECT DISTINCT provincia FROM borme_revisados ORDER BY 1")]
+            coberturas = [(p, cobertura(con, p)) for p in indexadas if nombre_provincia(p)]
+            return pagina(request, "herramientas.html", tarea=tarea_borme.actual(), coberturas=coberturas,
+                          lotes=datos.lotes(con), seccion="herramientas")
+
+    @app.get("/herramientas/borme/estado")
+    def estado_indice_borme():
+        from radar import tarea_borme
+
+        t = tarea_borme.actual()
+        if t is None:
+            return {"estado": None}
+        return {"estado": t.estado, "resumen": t.resumen, "avisos": t.avisos[-40:], "inicio": t.inicio, "fin": t.fin}
+
+    @app.post("/herramientas/borme")
+    async def indexar_borme_panel(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_indexar_borme_panel, campos)
+
+    def _indexar_borme_panel(campos: dict[str, str]):
+        from datetime import date
+
+        from radar import tarea_borme
+
+        try:
+            try:
+                desde = date.fromisoformat(campos.get("desde") or "2009-01-01")
+                hasta = date.fromisoformat(campos["hasta"]) if campos.get("hasta") else None
+                por_segundo = float((campos.get("por_segundo") or "1").replace(",", "."))
+            except ValueError:
+                raise ErrorRadar("Las fechas van como AAAA-MM-DD y las peticiones por segundo, como número") from None
+            lote = campos.get("lote") or ""
+            with _bd() as con:
+                provincias = tarea_borme.provincias_de(con, campos.get("provincias", ""),
+                                                       int(lote) if lote.isdigit() else None)
+                t = tarea_borme.empezar(con, provincias, desde, hasta, por_segundo)
+        except ErrorRadar as error:
+            return avisar("/herramientas", str(error), "error")
+        return avisar("/herramientas", f"Indexando el BORME de {', '.join(t.provincias)}: {t.dias} días por revisar,"
+                      f" {t.duracion()}. Puedes cerrar esta página; no cierres el panel.")
+
+    @app.post("/herramientas/borme/parar")
+    async def parar_indice_borme():
+        from radar import tarea_borme
+
+        t = tarea_borme.actual()
+        if t is not None and t.estado == "en_curso":
+            t.parar.set()
+        return avisar("/herramientas", "Parando el índice del BORME: termina el día que está leyendo y se para."
+                      " Lo indexado queda guardado.")
+
+    @app.post("/herramientas/olvidar")
+    async def olvidar_panel(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_olvidar_panel, campos)
+
+    def _olvidar_panel(campos: dict[str, str]):
+        from radar.config import carpeta_datos
+        from radar.descarga.cache import Cache
+        from radar.olvidar import olvidar as olvidar_email
+
+        email = campos.get("email", "").strip().lower()
+        if "@" not in email or len(email) > 254:
+            return avisar("/herramientas", "Escribe el email completo de la persona.", "error")
+        if campos.get("confirmo") != "si":
+            return avisar("/herramientas", "Marca la casilla de confirmación: el borrado no se puede deshacer.", "error")
+        with _bd() as con:
+            r = olvidar_email(con, Cache(carpeta_datos()), email)
+        partes = [(f"Borrado: {r.personas} persona(s), {r.emails} email(s), {r.observaciones} observaciones de"
+                   f" contacto y {r.paginas} página(s) en caché"
+                   + (f"; {r.candidatos} dato(s) de otras fuentes" if r.candidatos else ""))
+                  if r.encontrado else "Ese email no estaba en la base de datos",
+                  f"corregidos {len(r.archivos)} CSV exportados",
+                  "el email ya estaba en la lista de exclusión" if r.ya_excluido
+                  else "el email queda en la lista de exclusión: no se volverá a contactar"]
+        if r.portada_borrada:
+            partes.append("la portada de su empresa también salió de la caché: repite su perfil en el enriquecimiento")
+        partes.append("si ya se subió a Smartlead u otra herramienta, bórralo también allí")
+        return avisar("/herramientas", ". ".join(p[0].upper() + p[1:] for p in partes) + ".")
 
     # 4. Estudio de redes ------------------------------------------------------------------------
     @app.get("/redes", response_class=HTMLResponse)
@@ -655,7 +834,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         try:
             enriquecimiento.empezar(lote_id, con_red=campos.get("red") == "1", limite=int(limite) if limite else None,
                                     topes=topes, verificador=campos.get("verificador", "reoon"),
-                                    borme=campos.get("borme") == "1")
+                                    borme=campos.get("borme") == "1", renderizar=campos.get("renderizar") == "1")
         except ErrorRadar as error:
             return avisar(destino, str(error), "error")
         return RedirectResponse(destino, status_code=303)

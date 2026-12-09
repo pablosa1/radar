@@ -42,6 +42,7 @@ function anotar(estado, texto) {
 }
 
 async function insignia(estado) {
+  contarAlPanel(estado);
   const texto = estado.aviso ? "!" : estado.corriendo ? String(estado.cola.length - estado.indice) : "";
   await chrome.action.setBadgeText({ text: texto });
   await chrome.action.setBadgeBackgroundColor({ color: estado.aviso ? "#b00020" : "#111111" });
@@ -69,6 +70,16 @@ async function panel(ruta, opciones = {}) {
   }
   if (!r.ok) throw new Error(cuerpo.error || `El panel respondió ${r.status}`);
   return cuerpo;
+}
+
+/** Cuenta al panel cómo va (página «Extensión»). Si no responde, da igual: no para nada. */
+function contarAlPanel(estado) {
+  panel("/api/extension/estado", {
+    method: "POST",
+    body: JSON.stringify({ extension: "instagram", corriendo: estado.corriendo, indice: estado.indice,
+                           total: estado.cola.length, hechos: estado.hechos, errores: estado.errores,
+                           aviso: estado.aviso || "", registro: estado.registro.slice(0, 8) }),
+  }).catch(() => {});
 }
 
 // --- Pestaña de Instagram ---------------------------------------------------------------------------

@@ -1,0 +1,13 @@
+{# Cómo va la extensión (lo cuenta ella misma al panel tras cada página). Se arranca y se para con su botón, en Chrome. #}
+<h2>Cómo va</h2>
+{% if not ext %}
+<p class="pequeno">La extensión aún no ha dado noticias desde que se abrió el panel. Ábrela en Chrome (icono del puzle),
+elige el lote y pulsa <strong>Empezar</strong>; aquí verás cómo va.</p>
+{% else %}
+<dl class="datos">
+  <dt>Estado</dt><dd>{% if ext.aviso %}<strong>Parada:</strong> {{ ext.aviso }}{% elif ext.callada %}Sin noticias desde hace {{ ext.minutos }} minutos: ¿se cerró Chrome? Ábrela y pulsa Empezar{% elif ext.corriendo %}Trabajando{% else %}Parada{% endif %}</dd>
+  {% if ext.total %}<dt>Cola</dt><dd>{{ ext.indice|num }} de {{ ext.total|num }} · {{ ext.hechos|num }} hechas · {{ ext.errores|num }} errores</dd>{% endif %}
+  <dt>Última noticia</dt><dd>a las {{ ext.visto }}{% if ext.minutos %} (hace {{ ext.minutos }} min){% endif %}</dd>
+</dl>
+{% if ext.registro %}<ol class="pequeno">{% for r in ext.registro %}<li>{{ r }}</li>{% endfor %}</ol>{% endif %}
+{% endif %}

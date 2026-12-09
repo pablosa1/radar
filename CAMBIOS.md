@@ -12,6 +12,8 @@ Estado del proyecto y decisiones tomadas. El detalle de cada cambio está en el 
 
 ## Decisiones tomadas
 
+- **Todo desde el panel, sin comandos** (2026-12-09, pedido por el usuario: «que no dependa de hablar contigo para hacer ningún proceso»). Doble clic en `Abrir Radar.bat` para abrir Radar. Importar un CSV en «Lotes». El índice del BORME y borrar a una persona, en «Herramientas». Las webs con JavaScript y la búsqueda de Instagram con SerpApi entran en el enriquecimiento. Las extensiones se siguen arrancando con su botón en Chrome (decisión del usuario), y el panel enseña cómo va cada una. Rama `pablo/panel-sin-comandos`, que sale de la de extensiones y se fusiona después de ella.
+
 No están en los documentos de `docs/`. No cambiarlas sin hablarlo.
 
 - **Exclusiones:** no se guardan en la empresa. Se calculan cruzando la tabla `exclusiones` cada vez. Una exclusión de dominio cubre sus subdominios.

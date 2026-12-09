@@ -1119,6 +1119,23 @@ def olvidar(
     typer.echo("Recuerda: si el contacto ya se subió a Smartlead u otra herramienta, bórralo también allí.")
 
 
+ARCHIVO_PANEL = "panel_abierto.txt"  # dirección del panel abierto (con su token), solo en datos/ de este equipo
+
+
+def _es_radar(puerto: int) -> bool:
+    """El puerto lo tiene un panel de Radar (y no otro programa): sin token contesta con su aviso de acceso."""
+    import urllib.error
+    import urllib.request
+
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{puerto}/", timeout=3)
+    except urllib.error.HTTPError as error:
+        return error.code == 403 and "radar" in error.read(2000).decode("utf-8", "replace").lower()
+    except OSError:
+        return False
+    return False
+
+
 def _puerto_libre(puerto: int) -> bool:
     import socket
 
@@ -1144,11 +1161,20 @@ def panel(
 
     from radar.panel.app import crear_app
 
-    conectar(ruta_bd()).close()  # crea la base o aplica migraciones antes de servir
+    abierto = carpeta_datos() / ARCHIVO_PANEL
     if not _puerto_libre(puerto):
+        # Ya hay un panel abierto (p. ej., doble clic otra vez en «Abrir Radar.bat»): se abre ese, con su dirección.
+        anterior = abierto.read_text(encoding="utf-8").strip() if abierto.exists() else ""
+        if anterior.startswith(f"http://127.0.0.1:{puerto}/?t=") and abrir and _es_radar(puerto):
+            typer.echo("Radar ya está abierto: abro su panel en el navegador. Esta ventana se puede cerrar.")
+            webbrowser.open(anterior)
+            return
         _fallar(ErrorRadar(f"El puerto {puerto} está ocupado (¿ya hay un panel abierto?). Prueba con --puerto 8766."))
+    conectar(ruta_bd()).close()  # crea la base o aplica migraciones antes de servir
     token = secrets.token_urlsafe(24)
     url = f"http://127.0.0.1:{puerto}/?t={token}"
+    abierto.parent.mkdir(parents=True, exist_ok=True)
+    abierto.write_text(url, encoding="utf-8")  # para abrir este mismo panel con otro doble clic
     typer.echo(f"Panel en {url}")
     typer.echo("Solo se puede abrir desde este equipo y con esta dirección (lleva un token nuevo en cada arranque).")
     typer.echo("Ctrl+C para cerrarlo.")
@@ -1160,3 +1186,5 @@ def panel(
         uvicorn.run(crear_app(token), host="127.0.0.1", port=puerto, log_level="warning")
     finally:
         temporizador.cancel()  # si el servidor no llega a arrancar, no se abre el navegador
+        if abierto.exists() and abierto.read_text(encoding="utf-8").strip() == url:
+            abierto.unlink()

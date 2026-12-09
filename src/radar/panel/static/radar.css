@@ -99,6 +99,7 @@ button:hover, a.boton:hover { filter: brightness(1.08); color: #fff; text-decora
 button:active, a.boton:active { transform: scale(.97); filter: brightness(.92); }
 button.secundario { background: var(--relleno); color: var(--azul); }
 button.secundario:hover { color: var(--azul); background: var(--relleno-2); filter: none; }
+button.peligro { background: var(--rojo); color: #fff; }
 button[disabled], button[disabled]:hover { background: var(--relleno); color: var(--texto-3); cursor: not-allowed; filter: none; transform: none; }
 label.casilla { display: inline-flex; gap: 7px; align-items: center; font-size: 14px; color: var(--texto); margin: 0; }
 .fila-formulario { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }

@@ -24,7 +24,7 @@ Radar pasa el pipeline entero, fase a fase, sobre la tabla y marca cada dato que
   <li class="paso pendiente" data-paso="{{ p.id }}">
     <span class="paso-numero" aria-hidden="true">{{ loop.index }}</span>
     <div class="paso-texto">
-      <strong>{{ p.nombre }}</strong>{% if p.pago %} <span class="pequeno">· gasta créditos, solo con tope</span>{% elif p.opcional %} <span class="pequeno">· si se marca</span>{% elif p.red %} <span class="pequeno">· usa internet</span>{% endif %}
+      <strong>{{ p.nombre }}</strong>{% if p.pago %} <span class="pequeno">· gasta créditos, solo con tope</span>{% elif p.opcion %} <span class="pequeno">· si se marca</span>{% elif p.red %} <span class="pequeno">· usa internet</span>{% endif %}
       <div class="paso-estado pequeno">pendiente</div>
       <div class="paso-resumen pequeno" hidden></div>
       <details class="paso-detalle"><summary class="pequeno">qué hace</summary><p class="pequeno">{{ p.descripcion }}</p></details>
@@ -52,11 +52,13 @@ Radar pasa el pipeline entero, fase a fase, sobre la tabla y marca cada dato que
     {% if otro %}<p class="pequeno">Hay otro enriquecimiento en marcha (lote {{ otro.lote_id }}): espera a que termine.</p>{% endif %}
     {% if not ficha %}<p class="pequeno">El cliente {{ lote.cliente }} no tiene ficha en <code>clientes/</code>: el paso de puntuación dará error.</p>{% endif %}
     <fieldset class="enr-pago">
-      <legend>BORME y servicios de pago</legend>
-      <label class="casilla"><input type="checkbox" name="borme" value="1" checked> BORME con el índice propio (gratis; solo las provincias indexadas con <code>radar indexar-borme</code>)</label>
-      <p class="pequeno">Lo que gasta créditos solo se hace con un tope mayor que 0: como mucho esos créditos, igual que <code>--max-creditos</code> en la línea de comandos. Con 0 se salta.</p>
+      <legend>Pasos opcionales y servicios de pago</legend>
+      <label class="casilla"><input type="checkbox" name="borme" value="1" checked> BORME con el índice propio (gratis; solo las provincias indexadas en <a href="/herramientas">Herramientas</a>)</label>
+      <label class="casilla"><input type="checkbox" name="renderizar" value="1"> Webs con JavaScript: pintarlas con Chromium (gratis; hace falta Playwright instalado)</label>
+      <p class="pequeno">Lo que gasta créditos solo se hace con un tope mayor que 0: como mucho esos créditos, como mucho esos créditos. Con 0 se salta.</p>
       <div class="fila-formulario">
         <div><label for="tope_serpapi">Buscador SerpApi</label><input type="text" id="tope_serpapi" name="tope_serpapi" inputmode="decimal" size="6" value="0"></div>
+        <div><label for="tope_instagram">Instagram con SerpApi</label><input type="text" id="tope_instagram" name="tope_instagram" inputmode="decimal" size="6" value="0"></div>
         <div><label for="tope_librebor">LibreBOR</label><input type="text" id="tope_librebor" name="tope_librebor" inputmode="decimal" size="6" value="0"></div>
         <div><label for="tope_hunter">Hunter</label><input type="text" id="tope_hunter" name="tope_hunter" inputmode="decimal" size="6" value="0"></div>
         <div><label for="tope_verificar">Verificar emails</label><input type="text" id="tope_verificar" name="tope_verificar" inputmode="decimal" size="6" value="0"></div>

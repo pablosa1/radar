@@ -4,7 +4,7 @@
 <h1>Lotes</h1>
 <p class="sub">Avance de cada fase, créditos gastados y empresas por grupo (al día: se recalcula sola cuando cambia un dato).</p>
 {% if not lotes %}
-<p>No hay lotes. Crea uno con <code>radar importar &lt;archivo.csv&gt; --cliente &lt;cliente&gt; --lote &lt;nombre&gt;</code>.</p>
+<p>No hay lotes: importa el primero aquí abajo.</p>
 {% else %}
 <table>
 <thead><tr>
@@ -31,4 +31,16 @@
 </tbody>
 </table>
 {% endif %}
+
+<h2>Importar un CSV</h2>
+<form id="importar" class="fila-formulario">
+  <div><label for="archivo">Archivo CSV (con columna de web; el de Google Maps vale tal cual)</label>
+    <input type="file" id="archivo" accept=".csv,.txt,text/csv" required></div>
+  <div><label for="cliente">Cliente</label><select id="cliente">{% for c in clientes %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select></div>
+  <div><label for="nombre-lote">Nombre del lote</label><input type="text" id="nombre-lote" placeholder="clinicas-alicante-01" required></div>
+  <div><button type="submit">Importar</button></div>
+</form>
+<p class="pequeno">Si ya existe un lote con ese nombre, las empresas se añaden a él sin repetir. Las que estén en la
+lista de exclusión quedan fuera. Después, en el lote, pulsa «enriquecer».</p>
+<script src="/static/importar.js"></script>
 {% endblock %}
