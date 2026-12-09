@@ -92,4 +92,6 @@ Con comandos, lo mismo:
 - [ ] Revisar los patrones de señales y de tipos de negocio con más webs reales (`src/radar/datos/`).
 - [ ] Mafix: importar sus clientes actuales a la lista de exclusión y, cuando tenga clientes con exclusividad, sus competidores directos.
 - [ ] Ampliaciones de [docs/06](docs/06_ampliaciones.md): hechas casi todas el 2026-12-08; esperan decisión 3 (resultados de Smartlead) y 6 (purgar, con el plazo del abogado).
+- [ ] Análisis de anuncios en Meta (decisión del usuario, pendiente de decidir cómo): anuncios activos e inactivos de cada empresa con sus métricas, desde la Meta Ads Library. Antes hay que decidir la fuente: la API oficial de la Ads Library (requiere cuenta de desarrollador y verificación de identidad) o un scraper de Facebook, que va contra las condiciones de Meta y necesita el visto bueno del abogado (docs/05).
+- [ ] Scraper de LinkedIn (decisión del usuario, ya hablada con el abogado; falta dejar por escrito la decisión en docs/05 y CLAUDE.md, que hoy dice «Nada de LinkedIn»).
 - [ ] Probar con datos reales `radar renderizar` y `radar buscar-instagram` (este, de pago) en el lote de inmobiliarias.

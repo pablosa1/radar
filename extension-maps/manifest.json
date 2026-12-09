@@ -5,7 +5,8 @@
   "description": "Lee en Google Maps la información pública de los negocios (nombre, web, dirección, teléfono, tipo y si está cerrado) para la cola de Radar y la manda al panel local.",
   "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": ["https://www.google.com/maps/*", "http://127.0.0.1/*", "http://localhost/*"],
-  "background": { "service_worker": "background.js" },
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "browser_specific_settings": { "gecko": { "id": "radar-maps@radar.local", "strict_min_version": "128.0" } },
   "action": { "default_title": "Radar · Maps", "default_popup": "popup.html" },
   "content_scripts": [
     {
