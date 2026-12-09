@@ -68,6 +68,21 @@ def usuario_de(empresa) -> str | None:
     return None
 
 
+def cuentas_inexistentes(con: sqlite3.Connection) -> set[tuple[int, str]]:
+    """(empresa, usuario en minúsculas) de las cuentas cuya última lectura dice que no existen."""
+    ultimo = {}
+    for f in con.execute("SELECT empresa_id, usuario, resultado FROM instagram_lecturas ORDER BY leida_en, id"):
+        ultimo[(f[0], f[1].lower())] = f[2]
+    return {clave for clave, resultado in ultimo.items() if resultado == "no_existe"}
+
+
+def usuario_vivo(empresa, inexistentes: set[tuple[int, str]]) -> str | None:
+    """usuario_de, salvo que esa cuenta no exista (la web enlaza una antigua o mal escrita): entonces None y
+    la empresa se busca por el nombre como si no tuviera ninguna."""
+    usuario = usuario_de(empresa)
+    return None if usuario and (empresa.id, usuario.lower()) in inexistentes else usuario
+
+
 def no_existen(con: sqlite3.Connection, empresa_ids: list[int]) -> set[int]:
     """Empresas cuya última lectura dice que su cuenta de Instagram no existe (la web enlaza una antigua)."""
     if not empresa_ids:
@@ -94,9 +109,11 @@ def cola(con: sqlite3.Connection, lote_id: int) -> list[dict]:
     for f in con.execute("SELECT empresa_id, usuario FROM instagram_candidatos WHERE resultado IN ('confirmada',"
                          " 'propuesta') ORDER BY resultado = 'confirmada', id DESC"):
         candidatas[f[0]] = f[1]  # se queda la confirmada o, si no hay, la primera propuesta
+    inexistentes = cuentas_inexistentes(con)
     salida = []
     for e in cargar_empresas(con, lote_id):
-        usuario = usuario_de(e) or candidatas.get(e.id)
+        # Si la cuenta que enlaza su web no existe, vale la que encontró la búsqueda por el nombre.
+        usuario = usuario_vivo(e, inexistentes) or candidatas.get(e.id) or usuario_de(e)
         if e.excluida or usuario is None or e.id in manuales:
             continue
         cuando = ultima.get((e.id, usuario.lower()))

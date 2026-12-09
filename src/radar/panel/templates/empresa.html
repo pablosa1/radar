@@ -98,7 +98,7 @@
 {% if not ig %}
 <p class="apagado">Sin leer con la extensión de Instagram (<a href="/extension">Extensión</a>). Hace falta conocer su cuenta: que la enlace su web o que se anote en el estudio de redes.</p>
 {% elif ig.resultado == 'no_existe' %}
-<p class="aviso">La cuenta <strong>@{{ ig.usuario }}</strong> no existe en Instagram (lo vio la extensión el {{ ig.fecha }}): su web enlaza una cuenta antigua o mal escrita. Búscala a mano en el estudio de redes.</p>
+<p class="aviso">La cuenta <strong>@{{ ig.usuario }}</strong> no existe en Instagram (lo vio la extensión el {{ ig.fecha }}): su web enlaza una cuenta antigua o mal escrita. La extensión la buscará por su nombre (y por el de su web); si no la encuentra, búscala a mano en el estudio de redes.</p>
 {% elif not ig.m %}
 <p class="apagado">@{{ ig.usuario }}: {{ ig.detalle }} <span class="pequeno">({{ ig.fecha }})</span></p>
 {% else %}{% set m = ig.m %}

@@ -233,3 +233,57 @@ def test_tambien_las_webs_que_no_enlazan_instagram_al_final(con, tmp_path):
         guardar_observacion(con, m, "REDES_ENLAZADAS", Observacion(
             [{"red": "instagram", "usuario": "solvia_murcia"}], "instagram", None, "alta"), False)
     assert "Solvia Murcia" not in nombres()  # su web ya lo enlaza
+
+
+# --- Sin la oficina, segunda búsqueda por la web y cuenta enlazada que no existe (2026-12-09) ---------------
+
+def test_el_nombre_se_busca_sin_la_oficina():
+    from radar.instagram_busqueda import nombre_principal
+
+    assert nombre_principal("LÓPEZ de inmuebles - centro") == "LÓPEZ de inmuebles"
+    assert nombre_principal("Solvia Inmobiliaria (Alicante)") == "Solvia Inmobiliaria"
+    assert nombre_principal("Bar-Ejemplo") == "Bar-Ejemplo"  # un guion sin espacios es parte del nombre
+    assert consulta("LÓPEZ de inmuebles - centro") == "lopez de inmuebles"
+    # «centro» ya no hace falta para encajar.
+    assert encaja("LÓPEZ de inmuebles - centro", "lopezinmuebles", "López Inmuebles") is not None
+
+
+def test_segunda_busqueda_con_el_nombre_de_su_web():
+    from radar.instagram_busqueda import encaja_con_la_web, siguiente_consulta
+
+    assert siguiente_consulta("LÓPEZ de inmuebles", "pisos-ejemplo.com", []) == "lopez de inmuebles"
+    assert siguiente_consulta("LÓPEZ de inmuebles", "pisos-ejemplo.com", [("lopez de inmuebles", 0)]) == "pisosejemplo"
+    assert siguiente_consulta("LÓPEZ de inmuebles", "pisos-ejemplo.com", [("lopez de inmuebles", 1)]) is None
+    assert siguiente_consulta("LÓPEZ de inmuebles", None, [("lopez de inmuebles", 0)]) is None  # sin web
+    assert siguiente_consulta("LÓPEZ de inmuebles", "pisos-ejemplo.com",
+                              [("lopez de inmuebles", 0), ("pisosejemplo", 0)]) is None  # como mucho dos
+    assert encaja_con_la_web("pisos-ejemplo.com", "pisos_ejemplo", None) == 1
+    assert encaja_con_la_web("pisos-ejemplo.com", "otra", "Pisos Ejemplo Alicante") == 1
+    assert encaja_con_la_web("pisos-ejemplo.com", "pisos.alicante", "Pisos") is None
+
+
+def test_cuenta_enlazada_que_no_existe_se_busca_por_el_nombre_y_se_lee_la_encontrada(con, tmp_path):
+    from radar.senales.catalogo import Observacion
+    from radar.senales.ejecucion import guardar_observacion
+
+    lote_id = preparar_marca(con, tmp_path)
+    m = empresa(con, "Solvia Murcia")["id"]
+    with con:
+        con.execute("UPDATE empresas SET estado_perfil = 'ok' WHERE id = ?", (m,))
+        guardar_observacion(con, m, "REDES_ENLAZADAS", Observacion(
+            [{"red": "instagram", "usuario": "solvia_vieja"}], "instagram", None, "alta"), False)
+    assert "Solvia Murcia" not in [x["nombre"] for x in por_buscar(con, lote_id)]  # su web enlaza una
+    assert [x["usuario"] for x in cola(con, lote_id) if x["empresa_id"] == m] == ["solvia_vieja"]
+    guardar(con, m, "solvia_vieja", {"estado": "no_existe"}, hoy=HOY)
+    assert "Solvia Murcia" in [x["nombre"] for x in por_buscar(con, lote_id)]  # no existe: se busca
+    guardar_busqueda(con, m, {"estado": "resultados", "consulta": "solvia murcia",
+                              "cuentas": [{"usuario": "solvia_murcia", "nombre": "Solvia Murcia"}]})
+    assert [x["usuario"] for x in cola(con, lote_id) if x["empresa_id"] == m] == ["solvia_murcia"]
+
+
+def test_web_generica_no_encaja_y_la_oficina_suma_puntos():
+    from radar.instagram_busqueda import encaja_con_la_web, marca_web
+
+    assert marca_web("inmobiliaria.es") is None  # encajaría con cualquier inmobiliaria
+    assert encaja_con_la_web("inmobiliaria.es", "inmobiliaria_lopez", None) is None
+    assert encaja("Remax Costa - Elche", "remaxcostaelche", None) > encaja("Remax Costa - Elche", "remaxcosta_alicante", None)
