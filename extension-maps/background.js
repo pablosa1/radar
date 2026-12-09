@@ -1,4 +1,4 @@
-// Radar · Maps — recorre la cola de Google Maps, una página cada 10–15 segundos y como mucho 300 al día.
+// Radar · Maps — recorre la cola de Google Maps, una página cada 10 segundos y como mucho 600 al día.
 //
 // La cola (del panel de Radar, 127.0.0.1) tiene dos tipos de tarea:
 // - ficha: abre la ficha de Maps de una empresa del lote elegido y manda al panel su nombre, web, dirección,
@@ -7,11 +7,12 @@
 //   panel los negocios que salen (el panel los añade a su base sin repetir).
 // Se para sola si Google pide un captcha, avisa de tráfico inusual, pide iniciar sesión o responder al aviso de
 // cookies (no intenta esquivarlo), si el panel rechaza el token, al llegar al tope del día o tras 5 errores seguidos.
+// Con el modo automático del panel arranca sola y, tras una parada, se reanuda sola pasado un rato (al final).
 "use strict";
 
 const PAUSA_MIN = 10;   // segundos entre páginas
-const PAUSA_MAX = 15;   // Chrome solo acepta alarmas de menos de 30 s en extensiones cargadas sin empaquetar
-const MAX_DIA = 300;    // páginas al día (docs/05)
+const PAUSA_MAX = 10;   // 10 s justos desde el 2026-12-09 (decisión del usuario). Chrome solo acepta alarmas de menos de 30 s en extensiones cargadas sin empaquetar
+const MAX_DIA = 600;    // páginas al día (docs/05; 600 desde el 2026-12-09, decisión del usuario)
 const MAX_ERRORES_SEGUIDOS = 5;
 const ESPERA_CARGA = 30000;
 const ESPERA_FICHA = 30000;
@@ -87,7 +88,7 @@ function contarAlPanel(estado) {
     method: "POST",
     body: JSON.stringify({ extension: "maps", corriendo: estado.corriendo, indice: estado.indice,
                            total: estado.cola.length, hechos: estado.hechos, errores: estado.errores,
-                           aviso: estado.aviso || "", registro: estado.registro.slice(0, 8) }),
+                           aviso: estado.aviso || "", reanuda: estado.reanuda || "", registro: estado.registro.slice(0, 8) }),
   }).catch(() => {});
 }
 
@@ -150,11 +151,16 @@ function pedir(pestanaId, mensaje, plazo) {
 
 // --- Recorrido --------------------------------------------------------------------------------------
 
-async function parar(estado, aviso) {
+async function parar(estado, aviso, motivo = "error") {
   estado.corriendo = false;
+  estado.paradaEn = Date.now();
+  estado.motivo = aviso ? motivo : null;
+  estado.reanuda = aviso ? cuandoReanuda(estado) : null;
   if (aviso) {
     estado.aviso = aviso;
-    anotar(estado, `PARADA: ${aviso}`);
+    anotar(estado, `PARADA: ${aviso} Con el modo automático sigue sola ${estado.reanuda}.`);
+    avisarEscritorio("Radar · Maps se ha parado",
+      `${aviso} Con el modo automático sigue sola ${estado.reanuda}; mientras, los demás siguen trabajando.`);
   }
   await chrome.alarms.clear(ALARMA);
   await guardarEstado(estado);
@@ -170,13 +176,14 @@ const AVISOS = {
 async function siguiente() {
   const estado = await leerEstado();
   if (!estado.corriendo) return;
+  estado.pasoEn = Date.now();  // si Chrome se cierra a medias, revisarOrden ve que lleva rato sin avanzar
   if (estado.indice >= estado.cola.length) {
     anotar(estado, `Cola terminada: ${estado.hechos} páginas leídas, ${estado.errores} errores.`);
     await parar(estado, null);
     return;
   }
   if (estado.delDia >= MAX_DIA) {
-    await parar(estado, `Ya van ${MAX_DIA} páginas hoy: sigue mañana (pulsa Empezar y retoma donde se quedó).`);
+    await parar(estado, `Ya van ${MAX_DIA} páginas hoy: sigue mañana (pulsa Empezar y retoma donde se quedó).`, "tope");
     return;
   }
   const tarea = estado.cola[estado.indice];
@@ -202,7 +209,7 @@ async function siguiente() {
   }
   if (AVISOS[respuesta.estado]) {
     estado.indice -= 1;
-    await parar(estado, AVISOS[respuesta.estado]);
+    await parar(estado, AVISOS[respuesta.estado], respuesta.estado);
     return;
   }
   if (respuesta.estado === "error") {
@@ -228,7 +235,7 @@ async function siguiente() {
     } catch (error) {
       if (error.token || /no responde/.test(error.message)) {
         estado.indice -= 1;
-        await parar(estado, error.message);
+        await parar(estado, error.message, "panel");
         return;
       }
       estado.errores += 1;
@@ -242,15 +249,23 @@ async function siguiente() {
   await chrome.alarms.create(ALARMA, { delayInMinutes: pausa / 60 });
 }
 
-async function empezar(lote) {
+async function empezar(lote, sola = false) {
   const estado = await leerEstado();
+  if (estado.delDia >= MAX_DIA) {
+    if (!sola) anotar(estado, `Ya van ${MAX_DIA} páginas hoy: sigue mañana.`);
+    await guardarEstado(estado);
+    return estado;
+  }
   const { tareas } = await panel("/api/extension/maps/cola" + (lote ? `?lote=${encodeURIComponent(lote)}` : ""));
   Object.assign(estado, { corriendo: tareas.length > 0, lote: lote || null, cola: tareas, indice: 0, hechos: 0,
-                          errores: 0, seguidos: 0, aviso: null });
+                          errores: 0, seguidos: 0, aviso: null, motivo: null, manual: false,
+                          vaciaEn: tareas.length ? null : Date.now() });
   const busquedas = tareas.filter((t) => t.tipo === "buscar").length;
-  anotar(estado, tareas.length
-    ? `Empieza: ${tareas.length - busquedas} fichas del lote y ${busquedas} búsquedas en la cola.`
-    : "No hay nada por hacer: ni fichas del lote sin leer ni búsquedas pendientes.");
+  if (tareas.length || !sola) {
+    anotar(estado, (sola ? "Modo automático: " : "") + (tareas.length
+      ? `empieza con ${tareas.length - busquedas} fichas del lote y ${busquedas} búsquedas en la cola.`
+      : "no hay nada por hacer: ni fichas del lote sin leer ni búsquedas pendientes."));
+  }
   await guardarEstado(estado);
   await insignia(estado);
   if (tareas.length) siguiente();
@@ -259,6 +274,7 @@ async function empezar(lote) {
 
 chrome.alarms.onAlarm.addListener((alarma) => {
   if (alarma.name === ALARMA) siguiente();
+  if (alarma.name === ORDEN) revisarOrden();
 });
 
 chrome.runtime.onMessage.addListener((mensaje, remitente, responder) => {
@@ -273,7 +289,8 @@ chrome.runtime.onMessage.addListener((mensaje, remitente, responder) => {
     if (mensaje.tipo === "empezar") return empezar(mensaje.lote);
     if (mensaje.tipo === "parar") {
       const estado = await leerEstado();
-      anotar(estado, "Parada a mano.");
+      anotar(estado, "Parada a mano: no vuelve a empezar sola hasta que pulses Empezar.");
+      estado.manual = true;
       await parar(estado, null);
       return estado;
     }
@@ -281,3 +298,77 @@ chrome.runtime.onMessage.addListener((mensaje, remitente, responder) => {
   })().then((r) => responder({ ok: true, r }), (e) => responder({ ok: false, error: String(e.message || e) }));
   return true;
 });
+
+// --- Modo automático: cada minuto se pregunta al panel si hay que trabajar sola ---------------------
+// Tras una parada se reanuda sola pasado un rato que depende del motivo (minutos). Una parada a mano no se
+// reanuda sola: hasta que se pulse Empezar.
+const ORDEN = "radar-orden";
+const VACIA_MIN = 10;  // con la cola vacía, vuelve a pedir trabajo pasados estos minutos
+
+function programarOrden() {
+  chrome.alarms.create(ORDEN, { periodInMinutes: 1 });
+}
+chrome.runtime.onStartup.addListener(programarOrden);
+chrome.runtime.onInstalled.addListener(programarOrden);
+chrome.alarms.get(ORDEN).then((a) => { if (!a) programarOrden(); });
+
+// Minutos sin avanzar con la cola en marcha y sin alarma: Chrome se cerró a medias y la alarma se perdió.
+const ATASCADA_MIN = 5;
+
+async function revisarOrden() {
+  const estado = await leerEstado();
+  if (estado.corriendo) {
+    const atascada = !(await chrome.alarms.get(ALARMA))
+      && (Date.now() - (estado.pasoEn || 0)) / 60000 >= ATASCADA_MIN;
+    if (atascada) {
+      anotar(estado, "Sigue donde se quedó (Chrome se había cerrado a medias).");
+      await guardarEstado(estado);
+      chrome.alarms.create(ALARMA, { delayInMinutes: 0.1 });
+    }
+    return;
+  }
+  if (estado.manual) return;
+  let orden;
+  try {
+    orden = await panel("/api/extension/orden");
+  } catch (_) {
+    return;  // panel cerrado o sin token: no hay nada que hacer
+  }
+  if (!orden.automatico || !orden.lote) return;
+  const minutos = (desde) => (Date.now() - (desde || 0)) / 60000;
+  if (estado.aviso) {
+    if (!puedeReanudar(estado, minutos(estado.paradaEn))) return;
+  } else if (estado.vaciaEn && minutos(estado.vaciaEn) < VACIA_MIN) {
+    return;
+  }
+  if (estado.aviso) {
+    avisarEscritorio("Radar · Maps sigue", `Ha pasado la espera (${estado.aviso}): vuelve a trabajar sola.`);
+  }
+  await empezar(orden.lote, true);
+}
+
+/** Cuándo se reanudará sola, en palabras («a las 18:40», «mañana a las 00:05»): el panel y la notificación lo
+ * enseñan. */
+function cuandoReanuda(estado) {
+  if (estado.motivo === "tope") return "mañana";
+  const minutos = REANUDAR[estado.motivo] ?? REANUDAR.error;
+  // revisarOrden mira cada minuto: puede tardar uno más
+  const hora = new Date(estado.paradaEn + (minutos + 1) * 60000);
+  const hhmm = hora.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+  return (hora.toDateString() === new Date().toDateString() ? "a las " : "mañana a las ") + hhmm;
+}
+
+/** Notificación del sistema (Windows) al parar y al reanudar sola. Si no se puede, no pasa nada. */
+function avisarEscritorio(titulo, texto) {
+  try {
+    chrome.notifications?.create({ type: "basic", iconUrl: "icono.png", title: titulo, message: texto.slice(0, 300) });
+  } catch (_) { /* sin permiso de notificaciones: el aviso sigue en la ventana y en el panel */ }
+}
+
+// Minutos de espera antes de reanudar sola, según el motivo de la parada.
+const REANUDAR = { error: 15, panel: 2, captcha: 180, cookies: 120, sesion: 120 };
+
+function puedeReanudar(estado, minutos) {
+  if (estado.motivo === "tope") return estado.delDia < MAX_DIA;  // leerEstado lo pone a cero cada día
+  return minutos >= (REANUDAR[estado.motivo] ?? REANUDAR.error);
+}

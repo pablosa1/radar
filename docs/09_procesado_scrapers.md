@@ -1,6 +1,6 @@
 # Procesado de los datos de los scrapers en la aplicación
 
-Estado: documento de diseño, sin implementar. Describe cómo la aplicación recorre los datos que llegan por el
+Estado: documento de diseño. **Hecho el 2026-12-09:** P2 y P3 para Meta (`meta_metricas.py` y las señales `META_*`, docs/02 y docs/08: se calculan al puntuar, sin tabla de cursores, y lo buscado queda en `anuncios_meta_busquedas`) y, para Maps, P1 ya lo hacía `maps.vincular`; los negocios nuevos entran solos en el lote principal con el modo automático (docs/04, pantalla 13). El resto, sin implementar. Describe cómo la aplicación recorre los datos que llegan por el
 scraper de Google Maps (`maps_*`) y el de la Biblioteca de anuncios de Meta (`anuncios_meta*`, docs/08), y los
 convierte en lo que usa el lote: grupo, señales y el material para la campaña. Va después de la captura, nunca
 dentro de ella.

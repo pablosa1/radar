@@ -2,8 +2,8 @@
 {% block titulo %}Herramientas{% endblock %}
 {% block contenido %}
 <h1>Herramientas</h1>
-<p class="sub">Lo que antes solo se hacía con comandos: llenar el índice propio del BORME y borrar a una persona que
-lo pide (derecho de supresión). El resto del proceso está en cada lote, en «enriquecer», y en la página Google Maps.</p>
+<p class="sub">Lo que antes solo se hacía con comandos: llenar el índice propio del BORME, fusionar lotes y borrar a una
+persona que lo pide (derecho de supresión). El resto del proceso está en cada lote, en «enriquecer», y en la página Google Maps.</p>
 
 <h2>Índice propio del BORME</h2>
 <p>Para que el paso «BORME (índice propio)» del enriquecimiento encuentre a los administradores, primero hay que
@@ -41,6 +41,17 @@ con el panel abierto, pararlo y seguir otro día donde lo dejó.</p>
 .env (el identificador de RadarBot). El enriquecimiento pone al día solo los días nuevos de las provincias ya
 indexadas.</p>
 {% endif %}
+
+<h2>Fusionar lotes</h2>
+<p>Pasa las empresas de un lote a otro del mismo cliente, sin repetir: lo ya analizado (web, señales, decisores,
+Instagram, Meta) va con cada empresa. El lote de origen se queda vacío. El modo automático lo hace solo con lo nuevo
+de Google Maps cada 200 empresas.</p>
+<form method="post" action="/herramientas/fusionar" class="fila-formulario">
+  <div><label for="fusion-origen">Pasar las empresas de</label><select id="fusion-origen" name="origen" required><option value="">—</option>{% for l in lotes %}<option value="{{ l.id }}">{{ l.nombre }} ({{ l.cliente }})</option>{% endfor %}</select></div>
+  <div><label for="fusion-destino">al lote</label><select id="fusion-destino" name="destino" required><option value="">—</option>{% for l in lotes %}<option value="{{ l.id }}">{{ l.nombre }} ({{ l.cliente }})</option>{% endfor %}</select></div>
+  <div><label><input type="checkbox" name="confirmo" value="si" required> El de origen se queda vacío</label></div>
+  <div><button type="submit">Fusionar</button></div>
+</form>
 
 <h2>Borrar a una persona (derecho de supresión)</h2>
 <p>Si alguien pide que borremos sus datos: se borran la persona, sus emails, sus páginas en caché y sus filas de los

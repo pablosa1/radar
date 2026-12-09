@@ -1,0 +1,427 @@
+"""Modo automático (decidido por el usuario el 2026-12-09): Radar trabaja solo mientras el panel está abierto.
+
+- **Meta**: un hilo recorre el lote principal en la Biblioteca de anuncios de Meta, empresa a empresa (10 s),
+  mientras queden empresas sin buscar. Si algo falla, espera y vuelve a empezar, cada vez un poco más tarde. Si
+  Facebook pide iniciar sesión, para 6 horas y lo vuelve a intentar (no lo esquiva).
+- **Instagram y Google Maps**: son extensiones del navegador. Cada minuto preguntan al panel si hay modo automático
+  (`orden()`); si lo hay, arrancan solas con el lote principal y, tras una parada, se reanudan solas pasado un rato.
+- **Barrido de Maps**: al activarlo se preparan las búsquedas del tipo de negocio en los municipios grandes de la
+  zona del cliente (provincias de sus servicios, desde `min_poblacion` habitantes). Las búsquedas con error se
+  repiten hasta 3 veces. Cuando ya no queda ninguna, el barrido ha terminado.
+- **Fusión**: los negocios nuevos de Maps se importan a un lote aparte (el «barrido», `<lote>-barrido`), pasan el enriquecimiento
+  gratis (web, perfil, señales, decisores, direcciones) y se fusionan con el lote principal cada `cada` empresas
+  (o con las que haya, cuando el barrido termina). Ya en el lote principal, Meta e Instagram las cogen solos.
+
+El estado de cada parte vive en memoria (se ve en la página «Automático»); la configuración, en la tabla
+`automatico`, así que al volver a abrir el panel el modo automático sigue donde estaba.
+"""
+
+import asyncio
+import csv
+import logging
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from functools import cache
+from importlib import resources
+
+from radar import enriquecimiento, geo
+from radar.config import cargar_ficha, contacto, ruta_bd
+from radar.db import ahora, conectar
+from radar.errores import ErrorRadar
+from radar.zonas import codigo_provincia
+
+log = logging.getLogger(__name__)
+
+TICK = 60  # segundos entre dos vueltas del supervisor
+META_EN_VACIO = 300  # sin nada que buscar en Meta: vuelve a mirar pasados estos segundos
+META_POR_NAVEGADOR = 50  # empresas antes de reiniciar el navegador (memoria)
+META_ERRORES_SEGUIDOS = 5  # errores seguidos de Meta: probablemente sin internet; se reinicia más tarde
+ESPERAS = (60, 300, 900, 1800)  # reintentos tras un fallo: 1, 5, 15 y 30 minutos
+PIDE_CUENTA_HORAS = 6
+MAPS_REINTENTOS = 3
+MAPS_REINTENTO_HORAS = 2
+ENRIQUECER_REINTENTOS = 2  # si el enriquecimiento del barrido falla, se repite; después se fusiona igual
+MAX_AVISOS = 200
+
+
+# --- Municipios grandes -------------------------------------------------------------------------------
+
+@cache
+def poblaciones() -> dict[str, int]:
+    """Código INE → última población (src/radar/datos/poblacion_municipios.csv)."""
+    archivo = resources.files("radar") / "datos" / "poblacion_municipios.csv"
+    lineas = [l for l in archivo.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")]
+    return {f["ine"]: int(f["poblacion"]) for f in csv.DictReader(lineas, delimiter=";")}
+
+
+def provincias_del_cliente(ficha: dict) -> list[str]:
+    """Las provincias de trabajo del cliente: las de sus servicios con zona (Mafix: las de grabación)."""
+    salida = []
+    for servicio in ficha.get("servicios") or []:
+        for p in servicio.get("provincias") or []:
+            if p not in salida:
+                salida.append(p)
+    return salida
+
+
+def municipios_grandes(provincias: list[str], min_poblacion: int) -> list[tuple[geo.Municipio, int]]:
+    """Los municipios de esas provincias con al menos `min_poblacion` habitantes, de más a menos."""
+    codigos = set()
+    for p in provincias:
+        codigo = codigo_provincia(p)
+        if codigo is None:
+            raise ErrorRadar(f"Provincia desconocida en la ficha: {p}")
+        codigos.add(f"{codigo:02d}")
+    poblacion = poblaciones()
+    salida = [(m, poblacion[ine]) for ine, m in geo._tablas()[0].items()
+              if ine[:2] in codigos and poblacion.get(ine, 0) >= min_poblacion]
+    return sorted(salida, key=lambda x: -x[1])
+
+
+def radio_de(poblacion: int) -> tuple[float, float]:
+    """(radio, separación) en km de la rejilla de búsquedas: más puntos en las ciudades más grandes, porque Maps
+    solo enseña unos 120 resultados por búsqueda."""
+    if poblacion >= 400_000:
+        return 8.0, 3.0  # 21 puntos
+    if poblacion >= 150_000:
+        return 6.0, 3.0  # 13 puntos
+    if poblacion >= 50_000:
+        return 3.0, 2.5  # 5 puntos
+    return 1.0, 2.0  # solo el centro
+
+
+# --- Configuración ------------------------------------------------------------------------------------
+
+def config(con: sqlite3.Connection) -> dict:
+    return dict(con.execute("SELECT * FROM automatico WHERE id = 1").fetchone())
+
+
+SUFIJO_BARRIDO = "-barrido"
+
+
+def nombre_barrido(nombre_lote: str) -> str:
+    """El lote aparte donde entra lo nuevo de Maps antes de fusionarse («inmobiliarias-maps-barrido»)."""
+    return nombre_lote[:60 - len(SUFIJO_BARRIDO)] + SUFIJO_BARRIDO
+
+
+def preparar_busquedas(con: sqlite3.Connection, ficha: dict, consulta: str, min_poblacion: int) -> tuple[int, int]:
+    """Crea (sin repetir) las búsquedas del barrido. Devuelve (municipios, búsquedas nuevas)."""
+    from radar.maps import crear_busquedas
+
+    provincias = provincias_del_cliente(ficha)
+    if not provincias:
+        raise ErrorRadar("La ficha del cliente no tiene provincias en sus servicios: no sé por dónde buscar")
+    lista = municipios_grandes(provincias, min_poblacion)
+    nuevas = 0
+    for m, poblacion in lista:
+        radio, paso = radio_de(poblacion)
+        n, _ya, _nombre = crear_busquedas(con, [consulta], m.nombre, m.provincia, radio, paso)
+        nuevas += n
+    return len(lista), nuevas
+
+
+def activar(con: sqlite3.Connection, lote_id: int, consulta: str = "inmobiliaria", min_poblacion: int = 20_000,
+            cada: int = 200) -> str:
+    """Enciende el modo automático con ese lote principal y prepara el barrido de Maps. Devuelve el resumen."""
+    lote = con.execute("SELECT * FROM lotes WHERE id = ?", (lote_id,)).fetchone()
+    if lote is None:
+        raise ErrorRadar("No existe ese lote")
+    if lote["nombre"].endswith(SUFIJO_BARRIDO) or lote_id == config(con)["barrido_id"]:
+        raise ErrorRadar("Ese es un lote de barrido de Maps: elige el lote principal")
+    ficha = cargar_ficha(lote["cliente"])
+    if ficha is None:
+        raise ErrorRadar(f"No existe la ficha del cliente «{lote['cliente']}» en clientes/")
+    if not contacto():
+        raise ErrorRadar("Falta RADAR_CONTACTO en .env (el email o la URL que identifica a RadarBot): sin él no se"
+                         " visita ninguna web")
+    consulta = " ".join((consulta or "").split()).lower()
+    if not consulta or len(consulta) > 60:
+        raise ErrorRadar("Escribe el tipo de negocio que se busca en Maps (como mucho 60 letras)")
+    if not 1_000 <= min_poblacion <= 1_000_000 or not 20 <= cada <= 2_000:
+        raise ErrorRadar("La población mínima va de 1.000 a 1.000.000 y la fusión, de 20 a 2.000 empresas")
+    municipios, nuevas = preparar_busquedas(con, ficha, consulta, min_poblacion)
+    barrido = con.execute("SELECT id FROM lotes WHERE nombre = ?", (nombre_barrido(lote["nombre"]),)).fetchone()
+    with con:
+        con.execute("UPDATE automatico SET activo = 1, lote_id = ?, barrido_id = ?, consulta = ?, min_poblacion = ?,"
+                    " cada = ?, cambiado_en = ? WHERE id = 1",
+                    (lote_id, barrido[0] if barrido else None, consulta, min_poblacion, cada, ahora()))
+    motor().despertar()
+    return (f"Modo automático encendido con el lote {lote['nombre']}: {municipios} municipios de"
+            f" {min_poblacion:,} habitantes o más, {nuevas} búsquedas nuevas de «{consulta}» en Maps.").replace(",", ".")
+
+
+def desactivar(con: sqlite3.Connection) -> None:
+    with con:
+        con.execute("UPDATE automatico SET activo = 0, cambiado_en = ? WHERE id = 1", (ahora(),))
+    motor().despertar()
+
+
+def orden(con: sqlite3.Connection) -> dict:
+    """Lo que preguntan las extensiones cada minuto: si deben trabajar solas y con qué lote."""
+    c = config(con)
+    activo = bool(c["activo"]) and c["lote_id"] is not None
+    return {"automatico": activo, "lote": c["lote_id"] if activo else None}
+
+
+# --- Google Maps ----------------------------------------------------------------------------------------
+
+def reintentar_maps(con: sqlite3.Connection, ahora_utc: datetime | None = None) -> int:
+    """Vuelve a poner en cola las búsquedas con error de hace más de 2 horas (hasta 3 veces)."""
+    limite = ((ahora_utc or datetime.now(timezone.utc)) - timedelta(hours=MAPS_REINTENTO_HORAS)).isoformat(
+        timespec="seconds")
+    with con:
+        return con.execute("UPDATE maps_busquedas SET estado = 'pendiente', intentos = intentos + 1, detalle = NULL"
+                           " WHERE estado = 'error' AND intentos < ? AND hecha_en <= ?",
+                           (MAPS_REINTENTOS, limite)).rowcount
+
+
+def estado_maps(con: sqlite3.Connection, consulta: str) -> dict:
+    f = con.execute("SELECT COUNT(*) AS total, COALESCE(SUM(estado = 'hecha'), 0) AS hechas,"
+                    " COALESCE(SUM(estado = 'pendiente'), 0) AS pendientes,"
+                    " COALESCE(SUM(estado = 'error' AND intentos < ?), 0) AS por_reintentar,"
+                    " COALESCE(SUM(estado = 'error' AND intentos >= ?), 0) AS fallidas"
+                    " FROM maps_busquedas WHERE consulta = ?",
+                    (MAPS_REINTENTOS, MAPS_REINTENTOS, consulta)).fetchone()
+    d = dict(f)
+    d["terminado"] = d["total"] > 0 and d["pendientes"] == 0 and d["por_reintentar"] == 0
+    return d
+
+
+# --- Motor (hilos) --------------------------------------------------------------------------------------
+
+@dataclass
+class Parte:
+    estado: str = "parado"  # parado | trabajando | esperando | al_dia | terminado | error
+    detalle: str = ""
+    hora: str = ""
+    hechas: int = 0
+
+    def poner(self, estado: str, detalle: str = "") -> None:
+        self.estado, self.detalle, self.hora = estado, detalle, time.strftime("%H:%M:%S")
+
+
+@dataclass
+class Motor:
+    meta: Parte = field(default_factory=Parte)
+    barrido: Parte = field(default_factory=Parte)
+    avisos: list[dict] = field(default_factory=list)
+    _despertar: threading.Event = field(default_factory=threading.Event)
+    _cerrar: threading.Event = field(default_factory=threading.Event)
+    _hilos: list[threading.Thread] = field(default_factory=list)
+    _candado: threading.Lock = field(default_factory=threading.Lock)
+    _enriquecer_intentos: int = 0
+    _sin_enlazar: set[str] = field(default_factory=set)  # negocios importados que no se enlazaron: no se repiten
+
+    def avisar(self, parte: str, texto: str) -> None:
+        with self._candado:
+            self.avisos.insert(0, {"parte": parte, "texto": texto, "hora": time.strftime("%d/%m %H:%M:%S")})
+            del self.avisos[MAX_AVISOS:]
+        log.info("automático · %s: %s", parte, texto)
+
+    def pausar(self, parte: Parte, nombre: str, motivo: str, segundos: float) -> None:
+        """Para una parte un rato: enseña a qué hora sigue, lo anota en «Qué ha pasado» y espera. Al seguir, lo
+        avisa también (la página «Automático» lo enseña y, si se permite, lo notifica en el escritorio)."""
+        hasta = (datetime.now() + timedelta(seconds=segundos)).strftime("%H:%M")
+        parte.poner("esperando", f"{motivo}; sigue sola a las {hasta}")
+        self.avisar(nombre, f"Parada: {motivo}. Sigue sola a las {hasta}; mientras, las demás partes siguen.")
+        self.dormir(segundos)
+        if not self._cerrar.is_set():
+            self.avisar(nombre, "Sigue: ha pasado la espera.")
+
+    def despertar(self) -> None:
+        self._despertar.set()
+
+    def dormir(self, segundos: float) -> None:
+        """Espera, pero se despierta antes si cambia la configuración o se cierra el panel."""
+        self._despertar.wait(segundos)
+        self._despertar.clear()
+
+    def arrancar(self, abrir=None) -> None:
+        if self._hilos:
+            return
+        self._abrir = abrir or (lambda: conectar(ruta_bd()))
+        for nombre, objetivo in (("automatico-supervisor", self._supervisor), ("automatico-meta", self._hilo_meta)):
+            hilo = threading.Thread(target=objetivo, name=nombre, daemon=True)
+            hilo.start()
+            self._hilos.append(hilo)
+
+    def cerrar(self) -> None:
+        self._cerrar.set()
+        self.despertar()
+
+    # --- Supervisor: barrido de Maps y fusiones ---
+
+    def _supervisor(self) -> None:
+        espera = 0
+        while not self._cerrar.is_set():
+            try:
+                con = self._abrir()
+                try:
+                    self.vuelta(con)
+                finally:
+                    con.close()
+                espera = 0
+                self.dormir(TICK)
+            except Exception as error:  # noqa: BLE001  (nunca se cae: espera y lo vuelve a intentar)
+                log.exception("Error en el supervisor del modo automático")
+                pausa = ESPERAS[min(espera, len(ESPERAS) - 1)]
+                espera += 1
+                self.pausar(self.barrido, "barrido", f"error ({error})", pausa)
+
+    def vuelta(self, con: sqlite3.Connection) -> None:
+        """Una vuelta del supervisor: reintentos de Maps, importar lo nuevo al barrido, enriquecerlo y fusionarlo."""
+        from radar.fusion import fusionar
+        from radar.maps import crear_lote, negocios_nuevos
+
+        c = config(con)
+        if not c["activo"] or c["lote_id"] is None:
+            self.barrido.poner("parado")
+            return
+        if (n := reintentar_maps(con)):
+            self.avisar("maps", f"{n} búsquedas de Maps con error vuelven a la cola.")
+        lote = con.execute("SELECT * FROM lotes WHERE id = ?", (c["lote_id"],)).fetchone()
+        barrido_id = c["barrido_id"]
+        en_barrido = con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?",
+                                 (barrido_id,)).fetchone()[0] if barrido_id else 0
+        if en_barrido:
+            trabajo = enriquecimiento.trabajo_de(barrido_id)
+            if trabajo is not None and trabajo.estado == "en_curso":
+                self.barrido.poner("trabajando", f"enriqueciendo {en_barrido} empresas nuevas de Maps")
+                return
+            if trabajo is None or (trabajo.estado == "error" and self._enriquecer_intentos < ENRIQUECER_REINTENTOS):
+                if enriquecimiento.en_curso() is not None:
+                    self.barrido.poner("esperando", "hay otro enriquecimiento en marcha; el barrido espera su turno")
+                    return
+                if trabajo is not None:
+                    self._enriquecer_intentos += 1
+                    self.avisar("barrido", f"El enriquecimiento del barrido falló ({trabajo.error or 'ver avisos'}):"
+                                           " se repite.")
+                enriquecimiento.empezar(barrido_id, con_red=True, exportar=False)
+                self.barrido.poner("trabajando", f"enriqueciendo {en_barrido} empresas nuevas de Maps")
+                self.avisar("barrido", f"Empieza el enriquecimiento de {en_barrido} empresas nuevas de Maps.")
+                return
+            nuevas, ya = fusionar(con, barrido_id, c["lote_id"])
+            self._enriquecer_intentos = 0
+            self.barrido.hechas += nuevas
+            self.avisar("barrido", f"Fusión: {nuevas} empresas nuevas pasan al lote {lote['nombre']}"
+                                   + (f" ({ya} ya estaban)" if ya else "") + ".")
+            return
+        maps = estado_maps(con, c["consulta"])
+        pendientes = {f["Google Maps URL"] for f in negocios_nuevos(con, c["consulta"])}
+        nuevos = len(pendientes - self._sin_enlazar)
+        if nuevos >= c["cada"] or (maps["terminado"] and nuevos):
+            if enriquecimiento.en_curso() is not None:
+                self.barrido.poner("esperando", f"{nuevos} negocios nuevos; espera a que acabe otro enriquecimiento")
+                return
+            resumen, _ruta = crear_lote(con, nombre_barrido(lote["nombre"]), lote["cliente"], consulta=c["consulta"])
+            # Lo que sigue sin empresa tras importarlo (no debería pasar) no se vuelve a importar en cada vuelta.
+            self._sin_enlazar |= {f["Google Maps URL"] for f in negocios_nuevos(con, c["consulta"])} & pendientes
+            barrido_id = con.execute("SELECT id FROM lotes WHERE nombre = ?",
+                                     (nombre_barrido(lote["nombre"]),)).fetchone()[0]
+            with con:
+                con.execute("UPDATE automatico SET barrido_id = ? WHERE id = 1", (barrido_id,))
+            enriquecimiento._trabajos.pop(barrido_id, None)  # el trabajo anterior era de otra tanda
+            self.avisar("barrido", f"{nuevos} negocios nuevos de Maps importados al lote de barrido:"
+                                   f" {resumen.empresas_nuevas} empresas nuevas en Radar,"
+                                   f" {resumen.empresas_reutilizadas} que ya estaban (misma web).")
+            self.despertar()
+            return
+        if maps["terminado"]:
+            self.barrido.poner("terminado", f"barrido de Maps terminado: {maps['hechas']} búsquedas hechas"
+                                            + (f", {maps['fallidas']} fallidas" if maps["fallidas"] else ""))
+        else:
+            self.barrido.poner("esperando", f"{nuevos} de {c['cada']} negocios nuevos para la siguiente fusión;"
+                                            f" {maps['pendientes']} búsquedas de Maps pendientes")
+
+    # --- Meta ---
+
+    def _hilo_meta(self) -> None:
+        from radar.anuncios_meta import PideCuenta
+
+        fallos = 0
+        while not self._cerrar.is_set():
+            try:
+                con = self._abrir()
+                try:
+                    c = config(con)
+                    if not c["activo"] or c["lote_id"] is None:
+                        self.meta.poner("parado")
+                        con.close()
+                        self.dormir(TICK)
+                        continue
+                    hechas = asyncio.run(self._meta_tanda(con, c["lote_id"]))
+                finally:
+                    con.close()
+                fallos = 0
+                if hechas == 0:
+                    self.dormir(META_EN_VACIO)
+            except PideCuenta as error:
+                fallos = 0
+                self.pausar(self.meta, "meta", f"Facebook pide iniciar sesión o verificar ({error}); no se esquiva",
+                            PIDE_CUENTA_HORAS * 3600)
+            except ImportError:
+                self.pausar(self.meta, "meta", "falta Playwright en este equipo (README, «Webs con JavaScript»)", 3600)
+            except Exception as error:  # noqa: BLE001  (se recupera solo: espera y vuelve a empezar)
+                log.exception("Error en Meta (modo automático)")
+                pausa = ESPERAS[min(fallos, len(ESPERAS) - 1)]
+                fallos += 1
+                texto = str(error).splitlines()[0][:200] if str(error) else type(error).__name__
+                self.pausar(self.meta, "meta", f"error ({texto})", pausa)
+
+    async def _meta_tanda(self, con: sqlite3.Connection, lote_id: int) -> int:
+        """Busca en la Biblioteca hasta META_POR_NAVEGADOR empresas pendientes del lote. Devuelve cuántas."""
+        from playwright.async_api import async_playwright
+
+        from radar.anuncios_meta import PideCuenta, pausa, pendientes, recoger_empresa
+        from radar.descarga.cliente import user_agent
+
+        lista = pendientes(con, lote_id)
+        if not lista:
+            self.meta.poner("al_dia", "todas las empresas del lote principal están buscadas")
+            return 0
+        identificador = user_agent(contacto())
+        hechas = seguidos = 0
+        self.meta.poner("trabajando", f"{len(lista)} empresas por buscar")
+        async with async_playwright() as p:
+            navegador = await p.chromium.launch(headless=True)
+            try:
+                contexto = await navegador.new_context(user_agent=identificador, locale="es-ES")
+                for i, (empresa_id, nombre, dominio) in enumerate(lista[:META_POR_NAVEGADOR]):
+                    if self._cerrar.is_set() or not config(con)["activo"]:
+                        break
+                    if i:
+                        await asyncio.sleep(pausa())
+                    self.meta.poner("trabajando", f"{nombre} · quedan {len(lista) - i}")
+                    try:
+                        n = await recoger_empresa(con, contexto, empresa_id, nombre, dominio, avisar=lambda _t: None)
+                        self.meta.hechas += 1
+                        hechas += 1
+                        seguidos = 0
+                        self.avisar("meta", f"{nombre}: " + (f"{n} anuncios suyos" if n else "sin anuncios suyos"))
+                    except PideCuenta:
+                        raise
+                    except Exception as error:  # una empresa que falla queda anotada y se reintenta más tarde
+                        seguidos += 1
+                        hechas += 1
+                        texto = str(error).splitlines()[0][:150] if str(error) else type(error).__name__
+                        self.avisar("meta", f"{nombre}: error ({texto}); se reintentará más tarde.")
+                        if seguidos >= META_ERRORES_SEGUIDOS:
+                            raise RuntimeError(f"{seguidos} errores seguidos en Meta (¿sin internet?)") from error
+            finally:
+                await navegador.close()
+        return hechas
+
+
+_motor: Motor | None = None
+_candado_motor = threading.Lock()
+
+
+def motor() -> Motor:
+    global _motor
+    with _candado_motor:
+        if _motor is None:
+            _motor = Motor()
+        return _motor

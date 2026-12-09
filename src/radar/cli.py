@@ -1156,7 +1156,7 @@ def anuncios_meta(
     """Lee la Biblioteca de anuncios de Meta de las empresas del lote (activos e inactivos; docs/05)."""
     import asyncio
 
-    from radar.anuncios_meta import recoger_lote
+    from radar.anuncios_meta import PideCuenta, pendientes, recoger_lote
     from radar.descarga.cliente import user_agent
     from radar.importar import id_de_lote
 
@@ -1166,10 +1166,10 @@ def anuncios_meta(
     except ErrorRadar as error:
         _fallar(error)
     identificador = user_agent(contacto())
-    n = con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (lote_id,)).fetchone()[0]
+    n = len(pendientes(con, lote_id))
     previsto = min(n, limite) if limite else n
-    tiempo = previsto * 12.5 / 60
-    typer.echo(f"Lote {lote}: {previsto} empresas, una cada 10–15 s (unos {tiempo:.0f} min sin contar los"
+    tiempo = previsto * 10 / 60
+    typer.echo(f"Lote {lote}: {previsto} empresas sin buscar todavía, una cada 10 s (unos {tiempo:.0f} min sin contar los"
                f" anuncios con Transparencia de la UE). Identificador: {identificador}")
     if not si:
         typer.echo("No se ha visitado nada. Repite el comando con --si para ejecutarlo.")
@@ -1178,9 +1178,13 @@ def anuncios_meta(
     def avisar(mensaje: str) -> None:
         typer.echo(f"  {mensaje}")
 
-    cuenta = asyncio.run(recoger_lote(con, lote_id, identificador, limite=limite, avisar=avisar))
-    typer.echo(f"Listo: {cuenta['empresas']} empresas, {cuenta['anuncios']} anuncios"
-               f" ({cuenta['nuevos']} nuevos, {cuenta['ya']} ya estaban), {cuenta['con_cifras']} con cifras de la UE.")
+    try:
+        cuenta = asyncio.run(recoger_lote(con, lote_id, identificador, limite=limite, avisar=avisar))
+    except PideCuenta as error:
+        _fallar(ErrorRadar(f"Facebook pide iniciar sesión o verificar la cuenta ({error}): parado. Lo buscado queda"
+                           " guardado; vuelve a probar dentro de unas horas."))
+    typer.echo(f"Listo: {cuenta['empresas']} empresas buscadas, {cuenta['anuncios']} anuncios,"
+               f" {cuenta['sin_anuncios']} sin anuncios, {cuenta['errores']} con error (se reintentan más tarde).")
 
 
 @app.command()
@@ -1219,7 +1223,7 @@ def panel(
     if abrir:
         temporizador.start()
     try:
-        uvicorn.run(crear_app(token), host="127.0.0.1", port=puerto, log_level="warning")
+        uvicorn.run(crear_app(token, automatico=True), host="127.0.0.1", port=puerto, log_level="warning")
     finally:
         temporizador.cancel()  # si el servidor no llega a arrancar, no se abre el navegador
         if abierto.exists() and abierto.read_text(encoding="utf-8").strip() == url:

@@ -4,7 +4,7 @@ Estado: captura en marcha y probada con la primera empresa del lote de inmobilia
 aplicación es una propuesta: se confirma antes de implementar la aplicación.
 
 Permiso: el abogado lo confirmó por escrito (2026-12-09; documento fuera del repo). Excepción a robots.txt (docs/05):
-solo esta ruta. Sin sesión; una empresa cada 10–15 s; se para ante cualquier pantalla de inicio de sesión o
+solo esta ruta. Sin sesión; una empresa cada 10 s; se para ante cualquier pantalla de inicio de sesión o
 verificación.
 
 ## Cómo se busca
@@ -84,8 +84,14 @@ Un JSON por empresa, generado desde esas dos tablas:
 Reglas: `alcance_ue` es número, o nulo si Meta muestra un rango; los segmentos vienen en el orden de la página;
 no se envían nombres de personas ni datos de quien ve el anuncio, solo los agregados que muestra Meta.
 
+## Búsquedas anotadas y análisis (2026-12-09)
+
+Cada empresa buscada queda en `anuncios_meta_busquedas` (con anuncios, sin anuncios o error, y cuántos errores seguidos lleva): así `radar anuncios-meta` y el modo automático (docs/04, pantalla 13) siguen solo por las que faltan. Las que dieron error se vuelven a probar pasadas 6 horas, hasta 3 veces.
+
+El análisis, como el de Instagram, está en `src/radar/meta_metricas.py` (cifras de cada empresa: activos e inactivos, días sin anunciar, anuncios en 90 días, duración media, alcance por anuncio, edad y sexo a los que más llega, textos distintos, anuncios por mes) y en las señales `META_*` (docs/02), que no se guardan: se calculan al puntuar con las medianas del lote. Se ven en la ficha de cada empresa («Anuncios en Meta»).
+
 ## Pendiente
 
-- Confirmar el contrato y el formato antes de implementar la aplicación.
+- Confirmar el formato JSON de arriba si alguna vez se exporta para otra aplicación.
 - Las impresiones no aparecen en la sección de la UE de estos anuncios: el campo queda vacío.
 - Probar la búsqueda por el nombre de la web en una empresa cuyo nombre no dé resultados propios.

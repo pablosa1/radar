@@ -368,9 +368,9 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
                             "SELECT MAX(revisada_en) FROM redes_revisadas WHERE empresa_id = ? AND red = 'instagram'",
                             (empresa_id,)).fetchone()[0])})
     hoy = fecha(ahora())
-    for s in (e.senales.values() if e is not None else []):  # las de Instagram no se guardan: salen al puntuar
+    for s in (e.senales.values() if e is not None else []):  # las de Instagram y Meta no se guardan: salen al puntuar
         d = definiciones.get(s.id)
-        if d is not None and d.fase == "instagram":
+        if d is not None and d.fase in ("instagram", "meta"):
             senales.append({"id": s.id, "nombre": d.nombre, "familia": d.familia, "valor": formatear_valor(s.valor),
                             "positiva": presente(s.valor), "evidencia": s.evidencia or "", "url": enlace_seguro(s.url),
                             "url_texto": s.url or "", "confianza": s.confianza or "", "fecha": hoy})
@@ -407,7 +407,30 @@ def ficha_empresa(con: sqlite3.Connection, empresa_id: int, lote_id: int | None 
         "historial": historial, "revisiones": revisiones, "campos": campos_revision(ficha),
         "direccion": direccion, "ubicacion": sitio,
         "valores": VALORES_REVISION, "instagram": instagram_de(con, empresa_id, lote["id"] if lote else None),
+        "meta": meta_de(con, empresa_id, lote["id"] if lote else None),
     }
+
+
+def meta_de(con: sqlite3.Connection, empresa_id: int, lote_id: int | None) -> dict | None:
+    """Lo que se sabe de la empresa en la Biblioteca de anuncios de Meta (None si aún no se ha buscado)."""
+    from radar.meta_metricas import lecturas, medianas, metricas_empresa, metricas_lote
+
+    b = con.execute("SELECT * FROM anuncios_meta_busquedas WHERE empresa_id = ?", (empresa_id,)).fetchone()
+    if b is None:
+        return None
+    m = metricas_empresa(con, empresa_id)
+    lote = medianas(list(metricas_lote(con, lote_id).values())) if lote_id is not None and m is not None else None
+    if lote is not None and lote.anunciantes < 3:  # con una o dos empresas, la mediana no dice nada
+        lote = None
+    if m is not None:
+        m.lecturas = lecturas(m, lote)
+    anuncios = [dict(f) | {"url": enlace_seguro(f"https://www.facebook.com/ads/library/?id={f['biblioteca_id']}")}
+                for f in con.execute("SELECT * FROM anuncios_meta WHERE empresa_id = ?"
+                                     " ORDER BY estado = 'activo' DESC, inicio DESC LIMIT 30", (empresa_id,))]
+    return {"resultado": b["resultado"], "detalle": b["detalle"] or "", "fecha": fecha(b["buscada_en"]),
+            "intentos": b["intentos"], "m": m, "anuncios": anuncios,
+            "lote": lote,
+            "max_mes": max((n for _, n in m.meses), default=0) if m else 0}
 
 
 def instagram_de(con: sqlite3.Connection, empresa_id: int, lote_id: int | None) -> dict | None:

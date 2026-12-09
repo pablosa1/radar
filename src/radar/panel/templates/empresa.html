@@ -154,6 +154,58 @@ cifras no cuentan todavía.{% if f.lote %} Confírmala o descártala en <a href=
 
 {% if f.lote %}<p><a href="/lotes/{{ f.lote.id }}/redes/{{ e.id }}">Estudio de redes de esta empresa →</a></p>{% endif %}
 
+<h2>Anuncios en Meta</h2>
+{% set mt = f.meta %}
+{% if not mt %}
+<p class="apagado">Aún no se ha buscado en la Biblioteca de anuncios de Meta. El modo automático lo hace solo (<a href="/automatico">Automático</a>).</p>
+{% elif mt.resultado == 'error' %}
+<p class="aviso">La última búsqueda en la Biblioteca dio error ({{ mt.fecha }}, {{ mt.intentos }} intento{% if mt.intentos > 1 %}s{% endif %}): {{ mt.detalle }}</p>
+{% else %}{% set m = mt.m %}
+<p class="sub">Biblioteca de anuncios de Meta, buscada el {{ mt.fecha }}. Solo cuentan los anuncios cuyo anunciante es la empresa.</p>
+{% if m.total %}
+<div class="metricas">
+  <div class="metrica"><div class="cifra">{{ m.activos }}</div><div class="rotulo">anuncios activos</div></div>
+  <div class="metrica"><div class="cifra">{{ m.inactivos }}</div><div class="rotulo">anuncios terminados</div></div>
+  <div class="metrica"><div class="cifra">{% if m.dias_sin_anunciar is none %}—{% else %}{{ m.dias_sin_anunciar }} d{% endif %}</div><div class="rotulo">sin anunciar</div>
+    {% if m.ultimo %}<div class="pequeno">último: {{ m.ultimo }}</div>{% endif %}</div>
+  <div class="metrica"><div class="cifra">{{ m.anuncios_90d }}</div><div class="rotulo">anuncios nuevos en 90 días</div>
+    {% if m.primero %}<div class="pequeno">anuncia desde {{ m.primero }}</div>{% endif %}</div>
+  <div class="metrica"><div class="cifra">{% if m.duracion_media is none %}—{% else %}{{ m.duracion_media|num }} d{% endif %}</div><div class="rotulo">duración media</div>
+    <div class="pequeno">{{ m.cortos }} de {{ m.terminados }} duraron menos de 14 días</div></div>
+  <div class="metrica"><div class="cifra">{{ m.alcance_medio|num }}</div><div class="rotulo">alcance por anuncio (UE)</div>
+    <div class="pequeno">{{ m.con_cifras }} con cifras{% if mt.lote and mt.lote.alcance_medio is not none %} · mediana del lote: {{ mt.lote.alcance_medio|num }}{% endif %}</div></div>
+  <div class="metrica"><div class="cifra">{{ m.edad_principal or '—' }}</div><div class="rotulo">edad a la que más llega</div>
+    {% if m.pct_mujeres is not none %}<div class="pequeno">{{ m.pct_mujeres }} % mujeres</div>{% endif %}</div>
+  <div class="metrica"><div class="cifra">{{ m.creatividades }}</div><div class="rotulo">textos distintos</div>
+    {% if m.inhabilitados %}<div class="pequeno">{{ m.inhabilitados }} de una cuenta que Meta inhabilitó</div>{% endif %}</div>
+</div>
+{% endif %}
+{% if m.lecturas %}<ul class="lecturas">{% for l in m.lecturas %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
+{% if m.total %}
+<div class="dos-columnas">
+<div>
+<h3>Anuncios nuevos por mes</h3>
+<div class="meses">{% for etiqueta, n in m.meses %}
+  <div class="mes" title="{{ n }} anuncios empezados en {{ etiqueta }}"><span class="n">{{ n }}</span>
+    <span class="barra" style="height: {{ (n / mt.max_mes * 60)|round|int if mt.max_mes else 0 }}px"></span>
+    <span class="pequeno">{{ etiqueta }}</span></div>{% endfor %}
+</div>
+</div>
+<div>
+<h3>Sus anuncios</h3>
+<table>
+<thead><tr><th>Estado</th><th>Fechas</th><th class="num">Alcance UE</th><th>Texto</th></tr></thead>
+<tbody>{% for a in mt.anuncios %}<tr>
+  <td>{% if a.url %}<a href="{{ a.url }}" target="_blank" rel="noopener noreferrer">{{ a.estado }}</a>{% else %}{{ a.estado }}{% endif %}</td>
+  <td class="pequeno">{{ a.inicio or '?' }}{% if a.fin %} – {{ a.fin }}{% endif %}</td>
+  <td class="num">{{ a.alcance_ue or '' }}</td>
+  <td class="evidencia">{{ (a.texto or '')[:140] }}</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+</div>
+{% endif %}
+{% endif %}
+
 <h2>Revisión manual</h2>
 <p class="pequeno">¿Anuncia ahora en Facebook e Instagram? <a href="https://www.facebook.com/ads/library/?active_status=active&amp;ad_type=all&amp;country=ES&amp;search_type=keyword_unordered&amp;media_type=all&amp;q={{ (e.nombre or e.dominio or '')|urlencode }}" target="_blank" rel="noopener noreferrer">Buscarla en la Biblioteca de anuncios de Meta →</a> Anota «anuncios activos» y, si anuncia, «anuncios con vídeo» (no si solo usa imágenes).</p>
 <form method="post" action="/empresas/{{ e.id }}/revision" class="fila-formulario">

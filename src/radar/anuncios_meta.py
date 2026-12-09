@@ -3,7 +3,7 @@
 Para cada empresa del lote busca en facebook.com/ads/library (España, todos los anuncios, activos e inactivos) por
 su nombre y, si ninguno de los resultados es suyo, por el nombre de su web. Solo guarda los anuncios cuyo anunciante
 es la empresa, con su estado, fechas, texto y, si tienen la sección «Transparencia de la UE», el alcance y el
-desglose por ubicación, edad y sexo. Va a una empresa cada 10–15 segundos, sin sesión, y se para si Facebook pide
+desglose por ubicación, edad y sexo. Va a una empresa cada 10 segundos, sin sesión, y se para si Facebook pide
 iniciar sesión o verificar la cuenta.
 
 El robots.txt de facebook.com prohíbe esa ruta a todos los robots; el permiso del abogado (docs/05, 2026-12-09)
@@ -16,11 +16,11 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote, urlencode, urlsplit
 
 BIBLIOTECA = "https://www.facebook.com/ads/library/"
-PAUSA_MIN, PAUSA_MAX = 10.0, 15.0  # segundos entre una empresa y la siguiente
+PAUSA_MIN, PAUSA_MAX = 10.0, 10.0  # segundos entre una empresa y la siguiente (10 justos desde el 2026-12-09)
 MESES = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
          "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}
 RE_ID = re.compile(r"Identificador de la biblioteca:\s*(\d+)")
@@ -304,7 +304,7 @@ async def leer_cifras(pagina, propios: list[Tarjeta]) -> dict[str, Detalle]:
             continue
         id_abierto = RE_ID.search(await dialogo.inner_text())
         if id_abierto and id_abierto.group(1) in pendientes:
-            await asyncio.sleep(pausa())  # una cuenta con cifras cada 10–15 s, como el resto
+            await asyncio.sleep(pausa())  # una cuenta con cifras cada 10 s, como el resto
             seccion = dialogo.get_by_text("Transparencia por ubicación", exact=True)
             if await seccion.count():
                 await seccion.first.click()
@@ -319,58 +319,99 @@ async def leer_cifras(pagina, propios: list[Tarjeta]) -> dict[str, Detalle]:
     return cifras
 
 
-async def recoger_lote(con: sqlite3.Connection, lote_id: int, identificador: str, *,
-                       limite: int | None = None, avisar=print) -> dict[str, int]:
-    """Recorre las empresas del lote (una a una, con pausa) y guarda sus anuncios. Se para si pide cuenta."""
-    from playwright.async_api import async_playwright
+MAX_INTENTOS = 3  # errores seguidos de una empresa: después ya no se reintenta sola
+REINTENTO_HORAS = 6  # una empresa que dio error se vuelve a probar pasadas estas horas
 
+
+def anotar(con: sqlite3.Connection, empresa_id: int, resultado: str, anuncios: int = 0,
+           detalle: str | None = None) -> None:
+    """Anota que la empresa ya se buscó (con anuncios, sin ellos o con error). Los errores suman intentos."""
+    momento = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with con:
+        con.execute(
+            "INSERT INTO anuncios_meta_busquedas (empresa_id, resultado, anuncios, detalle, intentos, buscada_en)"
+            " VALUES (?, ?, ?, ?, 1, ?) ON CONFLICT(empresa_id) DO UPDATE SET resultado = excluded.resultado,"
+            " anuncios = excluded.anuncios, detalle = excluded.detalle, buscada_en = excluded.buscada_en,"
+            " intentos = CASE WHEN excluded.resultado = 'error' AND anuncios_meta_busquedas.resultado = 'error'"
+            " THEN anuncios_meta_busquedas.intentos + 1 ELSE 1 END",
+            (empresa_id, resultado, anuncios, (detalle or "")[:300] or None, momento))
+
+
+def pendientes(con: sqlite3.Connection, lote_id: int, ahora_utc: datetime | None = None) -> list[tuple[int, str, str | None]]:
+    """Empresas del lote por buscar en la Biblioteca: las que nunca se buscaron y las que dieron error hace más de
+    REINTENTO_HORAS (hasta MAX_INTENTOS). Sin las excluidas. (id, nombre, dominio), en orden."""
     from radar.exclusion import empresas_excluidas
 
+    limite = ((ahora_utc or datetime.now(timezone.utc)) - timedelta(hours=REINTENTO_HORAS)).isoformat(timespec="seconds")
     excluidas = set(empresas_excluidas(con, lote_id))
-    empresas = [(f["id"], f["nombre"], f["dominio"]) for f in con.execute(
+    return [(f["id"], f["nombre"], f["dominio"]) for f in con.execute(
         "SELECT e.id, e.nombre, e.dominio FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
-        " WHERE le.lote_id = ? ORDER BY e.id", (lote_id,)) if f["id"] not in excluidas]
+        " LEFT JOIN anuncios_meta_busquedas b ON b.empresa_id = e.id WHERE le.lote_id = ? AND e.nombre IS NOT NULL"
+        " AND (b.empresa_id IS NULL OR (b.resultado = 'error' AND b.intentos < ? AND b.buscada_en <= ?))"
+        " ORDER BY e.id", (lote_id, MAX_INTENTOS, limite)) if f["id"] not in excluidas]
+
+
+async def recoger_empresa(con: sqlite3.Connection, contexto, empresa_id: int, nombre: str, dominio: str | None,
+                          avisar=print) -> int:
+    """Busca una empresa, guarda sus anuncios y anota la búsqueda. Devuelve cuántos anuncios suyos tiene.
+    PideCuenta si Facebook pide iniciar sesión; cualquier otro error queda anotado y se vuelve a lanzar."""
+    pagina = await contexto.new_page()
+    try:
+        propios, todos = await buscar_propios(pagina, nombre, palabras_de_busqueda(nombre, dominio), avisar)
+        if not propios:
+            anotar(con, empresa_id, "sin_anuncios")
+            avisar(f"{nombre}: ningún anuncio suyo con las palabras probadas")
+            return 0
+        cifras = await leer_cifras(pagina, propios)
+        ids_propios = {a.biblioteca_id for a in propios}
+        ajenos = [a.biblioteca_id for a in todos if a.biblioteca_id not in ids_propios]
+        with con:  # lo que no es de la empresa no se guarda; si ya estaba de antes, se borra
+            for ajeno in ajenos:
+                con.execute("DELETE FROM anuncios_meta WHERE empresa_id = ? AND biblioteca_id = ?",
+                            (empresa_id, ajeno))
+        nuevos, _ya = guardar(con, empresa_id, propios, cifras,
+                              datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        anotar(con, empresa_id, "con_anuncios", len(propios))
+        avisar(f"{nombre}: {len(propios)} anuncios ({nuevos} nuevos, {len(ajenos)} de otros anunciantes descartados)")
+        return len(propios)
+    except PideCuenta:
+        raise
+    except Exception as error:
+        anotar(con, empresa_id, "error", detalle=str(error).splitlines()[0][:200] if str(error) else type(error).__name__)
+        raise
+    finally:
+        await pagina.close()
+
+
+async def recoger_lote(con: sqlite3.Connection, lote_id: int, identificador: str, *,
+                       limite: int | None = None, avisar=print, parar=lambda: False) -> dict[str, int]:
+    """Recorre las empresas del lote que faltan por buscar (una a una, con pausa) y guarda sus anuncios. Se para si
+    Facebook pide cuenta (PideCuenta sale hacia fuera) o si `parar()` lo pide."""
+    from playwright.async_api import async_playwright
+
+    empresas = pendientes(con, lote_id)
     if limite:
         empresas = empresas[:limite]
-    cuenta = {"empresas": 0, "anuncios": 0, "nuevos": 0, "ya": 0, "con_cifras": 0, "sin_anuncios": 0}
+    cuenta = {"empresas": 0, "anuncios": 0, "sin_anuncios": 0, "errores": 0}
     async with async_playwright() as p:
         navegador = await p.chromium.launch(headless=True)
         contexto = await navegador.new_context(user_agent=identificador, locale="es-ES")
         try:
             for i, (empresa_id, nombre, dominio) in enumerate(empresas):
+                if parar():
+                    break
                 if i:
                     await asyncio.sleep(pausa())
-                pagina = await contexto.new_page()
                 try:
-                    propios, todos = await buscar_propios(pagina, nombre, palabras_de_busqueda(nombre, dominio),
-                                                          avisar)
-                    if not propios:
-                        cuenta["sin_anuncios"] += 1
-                        avisar(f"{nombre}: ningún anuncio suyo con las palabras probadas")
-                        continue
-                    cifras = await leer_cifras(pagina, propios)
-                    ids_propios = {a.biblioteca_id for a in propios}
-                    ajenos = [a.biblioteca_id for a in todos if a.biblioteca_id not in ids_propios]
-                    with con:  # lo que no es de la empresa no se guarda; si ya estaba de antes, se borra
-                        for ajeno in ajenos:
-                            con.execute("DELETE FROM anuncios_meta WHERE empresa_id = ? AND biblioteca_id = ?",
-                                        (empresa_id, ajeno))
-                    nuevos, ya = guardar(con, empresa_id, propios, cifras,
-                                         datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                    n = await recoger_empresa(con, contexto, empresa_id, nombre, dominio, avisar)
                     cuenta["empresas"] += 1
-                    cuenta["anuncios"] += len(propios)
-                    cuenta["nuevos"] += nuevos
-                    cuenta["ya"] += ya
-                    cuenta["con_cifras"] += sum(1 for c in cifras.values() if c.alcance_ue)
-                    avisar(f"{nombre}: {len(propios)} anuncios ({nuevos} nuevos, {len(ajenos)} de otros"
-                           " anunciantes descartados)")
-                except PideCuenta as error:
-                    avisar(f"Facebook pide iniciar sesión o verificar la cuenta ({error}): paro aquí.")
-                    break
+                    cuenta["anuncios"] += n
+                    cuenta["sin_anuncios"] += n == 0
+                except PideCuenta:
+                    raise
                 except Exception as error:  # una empresa que falla no para el lote
-                    avisar(f"{nombre}: error, se sigue con la siguiente ({str(error).splitlines()[0][:120]})")
-                finally:
-                    await pagina.close()
+                    cuenta["errores"] += 1
+                    avisar(f"{nombre}: error, se sigue con la siguiente ({str(error).splitlines()[0][:120] if str(error) else type(error).__name__})")
         finally:
             await navegador.close()
     return cuenta

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block titulo %}Automático{% endblock %}
+{% block contenido %}
+{% set c = a.config %}
+<h1>Modo automático</h1>
+<p class="sub">Radar trabaja solo mientras el panel y el navegador están abiertos. Busca en Meta y en Instagram las
+empresas del lote principal que faltan, barre Google Maps por los municipios grandes de la zona del cliente y, cada
+{{ c.cada }} negocios nuevos, los enriquece y los fusiona con el lote principal. Si algo falla, espera y vuelve a
+empezar solo.</p>
+
+{% if c.activo and a.principal %}
+<p><strong>Encendido</strong> con el lote <a href="/lotes/{{ a.principal.id }}">{{ a.principal.nombre }}</a>
+(cliente {{ a.principal.cliente }}) · busca «{{ c.consulta }}» en Maps en municipios de {{ c.min_poblacion|num }}
+habitantes o más · fusiona cada {{ c.cada }} empresas.</p>
+{% if not a.arrancado %}<p class="aviso">Este panel se abrió sin el modo automático (por ejemplo, en pruebas): ciérralo y
+ábrelo con «Abrir Radar.bat».</p>{% endif %}
+<form method="post" action="/automatico/parar"><button type="submit" class="secundario">Apagar el modo automático</button></form>
+{% else %}
+<form method="post" action="/automatico/activar" class="fila-formulario">
+  <div><label for="lote">Lote principal</label><select id="lote" name="lote" required>{% for l in lotes %}<option value="{{ l.id }}" {{ 'selected' if l.id == elegido }}>{{ l.nombre }} ({{ l.cliente }}, {{ l.empresas|num }} empresas)</option>{% endfor %}</select></div>
+  <div><label for="consulta">Tipo de negocio en Maps</label><input type="text" id="consulta" name="consulta" value="{{ c.consulta }}" maxlength="60" required></div>
+  <div><label for="min_poblacion">Municipios desde (habitantes)</label><input type="number" id="min_poblacion" name="min_poblacion" value="{{ c.min_poblacion }}" min="1000" max="1000000" step="1000"></div>
+  <div><label for="cada">Fusionar cada (empresas)</label><input type="number" id="cada" name="cada" value="{{ c.cada }}" min="20" max="2000"></div>
+  <div><button type="submit">Encender el modo automático</button></div>
+</form>
+<p class="pequeno">La zona son las provincias de los servicios de la ficha del cliente (Mafix: Murcia, Alicante, Almería,
+Valencia y Albacete). Hace falta RADAR_CONTACTO en .env y Playwright para Meta. Las extensiones de Instagram y Maps
+tienen que estar instaladas en el navegador con su token; ellas solas preguntan cada minuto si hay trabajo.</p>
+{% endif %}
+
+<div class="dos-columnas" id="partes">
+<div>
+<h2>Meta (Biblioteca de anuncios)</h2>
+<dl class="datos">
+  <dt>Estado</dt><dd id="meta-estado">{{ a.partes.meta.estado.replace('_', ' ') }}{% if a.partes.meta.detalle %}: {{ a.partes.meta.detalle }}{% endif %}</dd>
+  {% if a.meta %}<dt>Lote principal</dt><dd id="meta-cifras">{{ a.meta.buscadas|num }} de {{ a.meta.total|num }} buscadas · {{ a.meta.con_anuncios|num }} con anuncios · {{ a.meta.pendientes|num }} pendientes{% if a.meta.errores %} · {{ a.meta.errores }} con error{% endif %}</dd>{% endif %}
+</dl>
+<h2>Instagram (extensión)</h2>
+<dl class="datos">
+  <dt>Estado</dt><dd>{% set ext = a.ext_instagram %}{% if not ext %}sin noticias de la extensión desde que se abrió el panel{% elif ext.aviso %}<strong>Parada:</strong> {{ ext.aviso }}{% if ext.reanuda %} · <strong>sigue sola {{ ext.reanuda }}</strong>{% endif %}{% elif ext.callada %}sin noticias desde hace {{ ext.minutos }} min: ¿está abierto el navegador?{% elif ext.corriendo %}trabajando · {{ ext.indice }} de {{ ext.total }}{% else %}esperando trabajo{% endif %}</dd>
+  {% if instagram_pendientes is not none %}<dt>Lote principal</dt><dd>{{ instagram_pendientes|num }} perfiles o búsquedas por hacer</dd>{% endif %}
+</dl>
+</div>
+<div>
+<h2>Google Maps (extensión)</h2>
+<dl class="datos">
+  <dt>Estado</dt><dd>{% set ext = a.ext_maps %}{% if not ext %}sin noticias de la extensión desde que se abrió el panel{% elif ext.aviso %}<strong>Parada:</strong> {{ ext.aviso }}{% if ext.reanuda %} · <strong>sigue sola {{ ext.reanuda }}</strong>{% endif %}{% elif ext.callada %}sin noticias desde hace {{ ext.minutos }} min: ¿está abierto el navegador?{% elif ext.corriendo %}trabajando · {{ ext.indice }} de {{ ext.total }}{% else %}esperando trabajo{% endif %}</dd>
+  <dt>Búsquedas de «{{ c.consulta }}»</dt><dd id="maps-cifras">{{ a.maps.hechas|num }} de {{ a.maps.total|num }} hechas · {{ a.maps.pendientes|num }} pendientes{% if a.maps.por_reintentar %} · {{ a.maps.por_reintentar }} se repetirán{% endif %}{% if a.maps.fallidas %} · {{ a.maps.fallidas }} fallidas{% endif %}{% if a.maps.terminado %} · <strong>terminado</strong>{% endif %}</dd>
+</dl>
+<h2>Barrido y fusiones</h2>
+<dl class="datos">
+  <dt>Estado</dt><dd id="barrido-estado">{{ a.partes.barrido.estado.replace('_', ' ') }}{% if a.partes.barrido.detalle %}: {{ a.partes.barrido.detalle }}{% endif %}</dd>
+  {% if a.barrido %}<dt>Lote de barrido</dt><dd><a href="/lotes/{{ a.barrido.id }}">{{ a.barrido.nombre }}</a> · {{ a.barrido.empresas|num }} empresas esperando la fusión</dd>{% endif %}
+</dl>
+</div>
+</div>
+
+<h2>Qué ha pasado</h2>
+<p class="pequeno" id="escritorio">Si un scraper se para, avisa en el escritorio a qué hora sigue solo y, cuando sigue,
+otra vez: las extensiones, siempre; Meta y el barrido, mientras esta página esté abierta.
+<button type="button" class="secundario" id="permitir-avisos" hidden>Permitir avisos en el escritorio</button></p>
+<ol id="avisos-auto" class="feed">{% for x in a.avisos %}<li>{{ x.hora }} · {{ x.parte }} · {{ x.texto }}</li>{% else %}<li class="apagado">Nada todavía.</li>{% endfor %}</ol>
+
+{% if c.activo %}
+<script>
+  // Con el modo automático encendido, los estados y avisos se ponen al día solos cada 10 s.
+  (function () {
+    const poner = (id, texto) => { const e = document.getElementById(id); if (e) e.textContent = texto; };
+    const parte = (p) => p.estado.replace("_", " ") + (p.detalle ? ": " + p.detalle : "");
+    // Avisos del escritorio para Meta y el barrido (las extensiones avisan por su cuenta).
+    const boton = document.getElementById("permitir-avisos");
+    if ("Notification" in window && Notification.permission === "default") {
+      boton.hidden = false;
+      boton.addEventListener("click", () => Notification.requestPermission().then(() => { boton.hidden = true; }));
+    }
+    const clave = (x) => `${x.hora} ${x.parte} ${x.texto}`;
+    const vistos = new Set({{ a.avisos|tojson }}.map(clave));  // los de antes de abrir la página no se notifican
+    const notificar = (avisos) => {
+      for (const x of avisos.slice().reverse()) {
+        if (vistos.has(clave(x))) continue;
+        vistos.add(clave(x));
+        const nombre = x.parte === "meta" ? "Meta" : "Barrido de Maps";
+        if ("Notification" in window && Notification.permission === "granted"
+            && (x.texto.startsWith("Parada:") || x.texto.startsWith("Sigue:"))) {
+          new Notification(`Radar · ${nombre}` + (x.texto.startsWith("Sigue:") ? " sigue" : " se ha parado"),
+                           { body: x.texto.replace(/^(Parada|Sigue): /, "") });
+        }
+      }
+    };
+    setInterval(async () => {
+      const r = await fetch("/automatico/estado").then((x) => x.json()).catch(() => null);
+      if (!r) return;
+      poner("meta-estado", parte(r.partes.meta));
+      poner("barrido-estado", parte(r.partes.barrido));
+      if (r.meta) poner("meta-cifras", `${r.meta.buscadas} de ${r.meta.total} buscadas · ${r.meta.con_anuncios} con anuncios · ${r.meta.pendientes} pendientes` + (r.meta.errores ? ` · ${r.meta.errores} con error` : ""));
+      poner("maps-cifras", `${r.maps.hechas} de ${r.maps.total} hechas · ${r.maps.pendientes} pendientes` + (r.maps.terminado ? " · terminado" : ""));
+      const lista = document.getElementById("avisos-auto");
+      notificar(r.avisos);
+      if (r.avisos.length) lista.replaceChildren(...r.avisos.map((x) => Object.assign(document.createElement("li"), { textContent: `${x.hora} · ${x.parte} · ${x.texto}` })));
+    }, 10000);
+  })();
+</script>
+{% endif %}
+{% endblock %}

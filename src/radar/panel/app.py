@@ -104,8 +104,14 @@ def numero_es(valor, decimales: int = 0) -> str:
     return _num(float(valor), decimales)
 
 
-def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -> FastAPI:
+def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), automatico: bool = False) -> FastAPI:
+    """El panel. Con `automatico`, arranca también el modo automático (src/radar/automatico.py): solo `radar panel`;
+    las pruebas no lo arrancan."""
     app = FastAPI(title="Radar", docs_url=None, redoc_url=None, openapi_url=None)
+    if automatico:
+        from radar.automatico import motor
+
+        motor().arrancar()
     plantillas = Jinja2Templates(directory=str(CARPETA / "templates"))
     plantillas.env.filters["num"] = numero_es
     plantillas.env.filters["enlace"] = lambda url: datos.enlace_seguro(url) or "#"
@@ -310,6 +316,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         estado_extensiones[nombre] = {
             "corriendo": leido.get("corriendo") is True, "indice": entero("indice"), "total": entero("total"),
             "hechos": entero("hechos"), "errores": entero("errores"), "aviso": texto(leido.get("aviso")),
+            "reanuda": texto(leido.get("reanuda"), 40),
             "registro": [texto(r) for r in registro[:8] if isinstance(r, str)],
             "visto": datetime.now().strftime("%H:%M:%S"), "visto_ts": time.time()}
         return {"ok": True}
@@ -321,6 +328,14 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         minutos = int((time.time() - e["visto_ts"]) // 60)
         # Si lleva más de 5 minutos sin contar nada mientras «corría», Chrome se cerró o la extensión se paró.
         return {**e, "minutos": minutos, "callada": e["corriendo"] and minutos >= 5}
+
+    @app.get(API_EXTENSION + "orden")
+    def extension_orden():
+        """Lo que preguntan las extensiones cada minuto: si hay modo automático y con qué lote."""
+        from radar.automatico import orden
+
+        with _bd() as con:
+            return orden(con)
 
     @app.get(API_EXTENSION + "lotes")
     def extension_lotes():
@@ -568,6 +583,117 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
             t.parar.set()
         return avisar("/herramientas", "Parando el índice del BORME: termina el día que está leyendo y se para."
                       " Lo indexado queda guardado.")
+
+    @app.post("/herramientas/fusionar")
+    async def fusionar_panel(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_fusionar_panel, campos)
+
+    def _fusionar_panel(campos: dict[str, str]):
+        from radar.fusion import fusionar
+
+        origen, destino = campos.get("origen", ""), campos.get("destino", "")
+        if not (origen.isdigit() and destino.isdigit()):
+            return avisar("/herramientas", "Elige los dos lotes.", "error")
+        if campos.get("confirmo") != "si":
+            return avisar("/herramientas", "Marca la casilla de confirmación: el lote de origen se queda vacío.",
+                          "error")
+        try:
+            with _bd() as con:
+                nuevas, ya = fusionar(con, int(origen), int(destino))
+        except ErrorRadar as error:
+            return avisar("/herramientas", str(error), "error")
+        return avisar(f"/lotes/{int(destino)}", f"Fusionados: {nuevas} empresas nuevas en este lote"
+                      + (f" ({ya} ya estaban)" if ya else "") + ". El lote de origen queda vacío.")
+
+    # Modo automático --------------------------------------------------------------------------------
+    def _datos_automatico(con) -> dict:
+        from radar import automatico
+        from radar.anuncios_meta import pendientes as meta_pendientes
+
+        c = automatico.config(con)
+        m = automatico.motor()
+        principal = con.execute("SELECT * FROM lotes WHERE id = ?", (c["lote_id"],)).fetchone() if c["lote_id"] else None
+        barrido = con.execute("SELECT * FROM lotes WHERE id = ?", (c["barrido_id"],)).fetchone() if c["barrido_id"] else None
+        meta = None
+        if principal is not None:
+            total = con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (principal["id"],)).fetchone()[0]
+            b = con.execute("SELECT COUNT(*) AS buscadas, COALESCE(SUM(b.resultado = 'con_anuncios'), 0) AS con,"
+                            " COALESCE(SUM(b.resultado = 'error'), 0) AS errores FROM anuncios_meta_busquedas b"
+                            " JOIN lote_empresas le ON le.empresa_id = b.empresa_id WHERE le.lote_id = ?",
+                            (principal["id"],)).fetchone()
+            meta = {"total": total, "buscadas": b["buscadas"] - b["errores"], "con_anuncios": b["con"],
+                    "errores": b["errores"], "pendientes": len(meta_pendientes(con, principal["id"]))}
+        return {
+            "config": c, "principal": dict(principal) if principal else None,
+            "barrido": dict(barrido) | {"empresas": con.execute(
+                "SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (barrido["id"],)).fetchone()[0]}
+            if barrido else None,
+            "maps": automatico.estado_maps(con, c["consulta"]), "meta": meta,
+            "partes": {"meta": vars(m.meta) | {}, "barrido": vars(m.barrido) | {}},
+            "avisos": m.avisos[:60], "ext_instagram": _estado_extension("instagram"),
+            "ext_maps": _estado_extension("maps"), "arrancado": bool(m._hilos),
+        }
+
+    @app.get("/automatico", response_class=HTMLResponse)
+    def ver_automatico(request: Request):
+        from radar import automatico
+        from radar.instagram_extension import tareas as tareas_instagram
+
+        with _bd() as con:
+            d = _datos_automatico(con)
+            instagram = len(tareas_instagram(con, d["principal"]["id"])) if d["principal"] else None
+            lotes_principales = [dict(f) for f in con.execute(
+                                     "SELECT id, nombre, cliente, (SELECT COUNT(*) FROM lote_empresas le"
+                                     " WHERE le.lote_id = lotes.id) AS empresas FROM lotes"
+                                     " ORDER BY creado_en DESC, id DESC")
+                                 if f["id"] != d["config"]["barrido_id"]
+                                 and not f["nombre"].endswith(automatico.SUFIJO_BARRIDO)]
+            # Sin lote elegido todavía, se propone el más grande (el principal suele serlo).
+            elegido = d["config"]["lote_id"] or max(lotes_principales, key=lambda l: l["empresas"],
+                                                    default={"id": None})["id"]
+            return pagina(request, "automatico.html", a=d, instagram_pendientes=instagram,
+                          lotes=lotes_principales, elegido=elegido, seccion="automatico")
+
+    @app.get("/automatico/estado")
+    def estado_automatico():
+        with _bd() as con:
+            d = _datos_automatico(con)
+        return {"partes": d["partes"], "avisos": d["avisos"][:30], "maps": d["maps"], "meta": d["meta"],
+                "ext_instagram": d["ext_instagram"], "ext_maps": d["ext_maps"]}
+
+    @app.post("/automatico/activar")
+    async def activar_automatico(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_activar_automatico, campos)
+
+    def _activar_automatico(campos: dict[str, str]):
+        from radar import automatico
+
+        lote = campos.get("lote", "")
+        try:
+            if not lote.isdigit():
+                raise ErrorRadar("Elige el lote principal")
+            try:
+                min_poblacion = int(campos.get("min_poblacion") or 20000)
+                cada = int(campos.get("cada") or 200)
+            except ValueError:
+                raise ErrorRadar("La población mínima y la fusión van en números enteros") from None
+            with _bd() as con:
+                texto = automatico.activar(con, int(lote), campos.get("consulta") or "inmobiliaria", min_poblacion,
+                                           cada)
+        except ErrorRadar as error:
+            return avisar("/automatico", str(error), "error")
+        return avisar("/automatico", texto + " Deja el panel y el navegador abiertos.")
+
+    @app.post("/automatico/parar")
+    async def parar_automatico():
+        from radar import automatico
+
+        with _bd() as con:
+            automatico.desactivar(con)
+        return avisar("/automatico", "Modo automático apagado. Meta termina la empresa que está leyendo; las"
+                      " extensiones terminan su cola y ya no vuelven a empezar solas.")
 
     @app.post("/herramientas/olvidar")
     async def olvidar_panel(request: Request):

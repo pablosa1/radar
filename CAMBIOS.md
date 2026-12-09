@@ -12,6 +12,16 @@ Estado del proyecto y decisiones tomadas. El detalle de cada cambio está en el 
 
 ## Decisiones tomadas
 
+- **Modo automático y análisis de Meta** (2026-12-09, pedido y decidido por el usuario). Rama `pablo/modo-automatico`, que sale de `pablo/anuncios-meta`.
+  - **Servidor:** este ordenador. GitHub y Vercel no sirven: Instagram necesita la sesión del navegador, Maps y Facebook bloquean las IP de servidores, y la base tiene datos personales que no salen del equipo sin el abogado. `Abrir Radar.bat` vuelve a abrir el panel si se cae; `scripts/arranque_windows.ps1` lo abre al iniciar sesión.
+  - **Qué hace:** con el panel abierto, Meta e Instagram recorren el lote principal mientras queden empresas sin analizar. Maps barre los municipios de 20.000 habitantes o más de la zona del cliente (decisión del usuario, en vez de todos los pueblos), con población del padrón vía Wikidata, porque el INE no respondía ese día. Lo nuevo va a un lote de barrido que se enriquece y se fusiona con el principal cada 200 empresas (decisión del usuario).
+  - **Cuando algo falla:** se recupera solo, esperando entre minutos y horas según el motivo (docs/04 y docs/05); nada se esquiva.
+  - **Ritmo de Maps:** 600 páginas al día (eran 300).
+  - **Pausa entre páginas:** 10 segundos justos en Maps, Instagram y Meta (eran entre 10 y 15 al azar). Para Meta sigue dentro de lo que cubre el permiso del abogado (10–15 s). Se pidió bajarla a 8 y se descartó por arriesgado.
+  - **Meta:** se analiza como Instagram: métricas en la ficha y señales `META_*` (docs/02), que cuentan en la ficha de Mafix como propuesta a revisar con datos reales.
+  - **Fusionar lotes** (docs/06, ampliación 21), también a mano, en Herramientas.
+  - Las extensiones ya no dependen solo de su botón: preguntan al panel cada minuto (Instagram 0.4.1, Maps 0.2.1).
+  - **Cuando un scraper para** (pedido por el usuario): un fallo de una sola empresa, perfil o búsqueda no para nada, vuelve a la cola. Un bloqueo (captcha, inicio de sesión, errores seguidos) para solo ese scraper; los demás siguen. El panel enseña a qué hora sigue solo y hay aviso en el escritorio al parar y al seguir: las extensiones lo hacen siempre, y Meta y el barrido mientras esté abierta la página «Automático» (con «Permitir avisos en el escritorio»).
 - **Todo desde el panel, sin comandos** (2026-12-09, pedido por el usuario: «que no dependa de hablar contigo para hacer ningún proceso»). Doble clic en `Abrir Radar.bat` para abrir Radar. Importar un CSV en «Lotes». El índice del BORME y borrar a una persona, en «Herramientas». Las webs con JavaScript y la búsqueda de Instagram con SerpApi entran en el enriquecimiento. Las extensiones se siguen arrancando con su botón en Chrome (decisión del usuario), y el panel enseña cómo va cada una. Rama `pablo/panel-sin-comandos`, que sale de la de extensiones y se fusiona después de ella.
 
 No están en los documentos de `docs/`. No cambiarlas sin hablarlo.

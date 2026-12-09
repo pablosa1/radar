@@ -187,6 +187,7 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
             e.senales["SIN_INSTAGRAM"] = Senal("SIN_INSTAGRAM", nombres.get("SIN_INSTAGRAM", "SIN_INSTAGRAM"),
                                                obs.valor, obs.evidencia, obs.url_origen, obs.confianza)
     _senales_instagram(con, lote_id, empresas)
+    _senales_meta(con, lote_id, empresas)
     return list(empresas.values())
 
 
@@ -205,6 +206,28 @@ def _senales_instagram(con: sqlite3.Connection, lote_id: int, empresas: dict[int
         if empresa_id not in empresas:
             continue
         datos = DatosInstagram(m, lote)
+        for d in definiciones:
+            obs = d.funcion(datos)
+            empresas[empresa_id].senales[d.id] = Senal(d.id, d.nombre, obs.valor, obs.evidencia, obs.url_origen,
+                                                       obs.confianza)
+
+
+def _senales_meta(con: sqlite3.Connection, lote_id: int, empresas: dict[int, Empresa]) -> None:
+    """Las señales de la Biblioteca de anuncios de Meta, de las empresas ya buscadas (no se guardan: dependen de las
+    medianas del lote de ahora)."""
+    from radar.meta_metricas import medianas, metricas_lote
+    from radar.senales.catalogo import catalogo
+    from radar.senales.meta import FASE, DatosMeta
+
+    metricas = metricas_lote(con, lote_id)  # todo el lote: las medianas no dependen de qué empresas se puntúan
+    if not metricas:
+        return
+    lote = medianas(list(metricas.values()))
+    definiciones = [d for d in catalogo().values() if d.fase == FASE]
+    for empresa_id, m in metricas.items():
+        if empresa_id not in empresas:
+            continue
+        datos = DatosMeta(m, lote)
         for d in definiciones:
             obs = d.funcion(datos)
             empresas[empresa_id].senales[d.id] = Senal(d.id, d.nombre, obs.valor, obs.evidencia, obs.url_origen,

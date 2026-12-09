@@ -257,10 +257,11 @@ def _comprobar_servicios(topes: dict[str, float], verificador: str) -> None:
 
 
 def empezar(lote_id: int, *, con_red: bool = True, limite: int | None = None, topes: dict[str, float] | None = None,
-            verificador: str = "reoon", borme: bool = False, renderizar: bool = False,
+            verificador: str = "reoon", borme: bool = False, renderizar: bool = False, exportar: bool = True,
             ejecutar_en_hilo: bool = True) -> Trabajo:
     """Crea el trabajo y lo lanza en un hilo. ErrorRadar si ya hay otro en marcha, falta RADAR_CONTACTO o falta la
-    clave de un servicio de pago con tope."""
+    clave de un servicio de pago con tope. Sin `exportar`, se salta el último paso (el lote de barrido del modo
+    automático no se exporta: sus empresas pasan al lote principal)."""
     topes = {s: float(n) for s, n in (topes or {}).items() if s in SERVICIOS_DE_PAGO and n and n > 0}
     if con_red and not contacto():
         raise ErrorRadar("Falta RADAR_CONTACTO en .env (el email o la URL que identifica a RadarBot): sin él no se"
@@ -275,7 +276,8 @@ def empezar(lote_id: int, *, con_red: bool = True, limite: int | None = None, to
                              + (" en este lote." if otro.lote_id == lote_id else f" (lote {otro.lote_id}).")
                              + " Espera a que termine o páralo.")
         trabajo = Trabajo(lote_id, [EstadoPaso(p.id, p.nombre, p.descripcion, p.red)
-                                    for p in pasos_posibles(con_red, topes, borme, renderizar)], limite=limite,
+                                    for p in pasos_posibles(con_red, topes, borme, renderizar)
+                                    if exportar or p.id != "exportar"], limite=limite,
                           topes=topes,
                           verificador=verificador)
         _trabajos[lote_id] = trabajo

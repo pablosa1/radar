@@ -96,6 +96,17 @@ Salen de la última lectura de la extensión de Instagram (abajo, "Estudio de re
 | `IG_A_RACHAS` | Publica a rachas | 21 días seguidos o más sin publicar dentro de los últimos 90 | sí/no + días |
 | `IG_AUDIENCIA` | Tiene audiencia | Más seguidores que la mediana del lote | sí/no + cifras |
 
+### Biblioteca de anuncios de Meta *(propia; 2026-12-09)*
+
+Salen de los anuncios que guardó `radar anuncios-meta` o el modo automático (docs/08) y de las medianas del lote. Como las de Instagram, no se guardan: se calculan al puntuar (`src/radar/senales/meta.py`, `src/radar/meta_metricas.py`). Una empresa que aún no se ha buscado no tiene ninguna; una buscada sin anuncios suyos da «no» en las dos primeras. Solo cuentan los anuncios cuyo anunciante es la empresa. `RUNNING_META_ADS` (el píxel en su web) sigue aparte: dice que la web está preparada, estas dicen lo que se ve en la Biblioteca.
+
+| id | Qué indica | Regla | Valor |
+| --- | --- | --- | --- |
+| `META_ANUNCIA_AHORA` | Anuncia ahora en Meta | Al menos un anuncio suyo activo | sí/no + cifras |
+| `META_LO_DEJO` | Anunció y lo dejó | Tuvo anuncios, ninguno activo y el último terminó hace 30 días o más | sí/no + días |
+| `META_CAMPANAS_CORTAS` | Prueba y lo quita | Más de la mitad de sus anuncios terminados duraron menos de 14 días (con 3 o más terminados) | sí/no + cifras |
+| `META_ALCANCE_BAJO` | Sus anuncios llegan a poca gente | Alcance medio en la UE por anuncio por debajo de la mitad de la mediana del lote (con 10 empresas o más con anuncios) | sí/no + cifras |
+
 ## Señales de Sellbird que no se incluyen
 
 | Señal | Motivo |
@@ -113,7 +124,7 @@ Para Mafix, el estado de las redes de un negocio es la señal que más dice: si 
 
 **Extensión de Instagram** *(decidido por el usuario y hecho el 2026-12-07; pendiente del abogado, docs/05)*. Una extensión de Chrome o Edge (`extension-instagram/`) lee sola las cuentas de Instagram del lote, en el navegador y con la sesión de Instagram de quien la usa:
 - Recorre la cola del lote: empresas con su Instagram conocido (lo enlaza su web o se anotó), sin lectura de la extensión en 60 días ni revisión a mano reciente. Primero las nunca leídas; después, las lecturas caducadas. Sin cuenta conocida no hay nada que abrir.
-- Abre cada perfil en una pestaña aparte, **uno cada 10–15 segundos**, lee las cifras que carga la propia página (no hace clic ni se desplaza) y se las manda al panel. Se guardan como revisión de Instagram con autor `extension-instagram` y se recalculan las señales del estudio; la evidencia dice "leído por la extensión de Instagram el …" en lugar de "revisado a mano". La calidad del contenido no la lee: se conserva la que anotó una persona. La empresa cuenta como revisada en la cola.
+- Abre cada perfil en una pestaña aparte, **uno cada 10 segundos**, lee las cifras que carga la propia página (no hace clic ni se desplaza) y se las manda al panel. Se guardan como revisión de Instagram con autor `extension-instagram` y se recalculan las señales del estudio; la evidencia dice "leído por la extensión de Instagram el …" en lugar de "revisado a mano". La calidad del contenido no la lee: se conserva la que anotó una persona. La empresa cuenta como revisada en la cola.
 - Lee las primeras publicaciones que carga el perfil (unas 12): si todas son de los últimos 90 días, la ficha dice "o más". Cuenta privada: solo seguidores y número de publicaciones. Cuenta que no existe (la web enlaza una antigua): queda anotada y la empresa sale la primera en la cola del estudio de redes para buscarla a mano.
 - Se para sola si Instagram pide iniciar sesión o verificar la cuenta (no intenta esquivarlo), si el panel no responde o rechaza el token, o tras 5 errores seguidos (señal de que Instagram ha cambiado su página).
 - **Métricas en la ficha de la empresa** (panel): seguidores, publicaciones en total, días desde la última, publicaciones en 90 días y por semana, reels en 90 días (y qué parte son), interacción ("me gusta" + comentarios por publicación, en las 12 últimas, y sobre los seguidores), comentarios por publicación, vistas por reel, publicaciones por mes (6 meses), interacción por formato (reels, vídeos, carruseles, imágenes), las 3 publicaciones con más interacción (con su enlace), la bio y la web del perfil. Debajo, unas frases con lo que dicen las cifras: cuenta parada, publica a rachas, publica menos (o más) que antes, sin reels, qué formato funciona mejor y, si hay al menos 3 cuentas en el lote, cómo está frente a la mediana del lote. No se compara con cifras del sector: Radar no se las inventa. Si el dueño oculta los "me gusta", la interacción no se puede medir y se dice.

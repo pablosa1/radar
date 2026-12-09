@@ -75,8 +75,8 @@ def test_catalogo_tiene_todas_las_senales_de_la_fase_3():
 def test_sin_web_analizable_todo_es_desconocido_salvo_no_website(estado):
     ctx = contexto(COMPLETA, estado=estado)
     for id_senal, definicion in catalogo().items():
-        if definicion.fase in ("estudio", "instagram"):
-            continue  # las del estudio de redes y de la extensión no leen la web (test_estudio_redes, test_tipo_negocio)
+        if definicion.fase in ("estudio", "instagram", "meta"):
+            continue  # las del estudio de redes, la extensión y Meta no leen la web (test_estudio_redes, test_meta_analisis)
         if id_senal == "TIPO_NEGOCIO":
             continue  # sale también del nombre y del dominio (tests/test_tipo_negocio.py)
         if id_senal == "SIN_WEB_MAPS":

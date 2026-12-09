@@ -53,12 +53,13 @@ Las claves van en `.env` (copia `.env.example`): `RADAR_CONTACTO` (identificador
 
 ## Uso
 
-**Sin comandos:** doble clic en `Abrir Radar.bat` (en la carpeta de Radar; para tenerlo a mano, clic derecho → Enviar a → Escritorio). Abre una ventana negra, que es el panel, y el navegador. Para cerrar Radar, cierra esa ventana; tras actualizar Radar, ciérrala y vuelve a abrirlo. Si Radar ya estaba abierto, el doble clic abre el mismo panel. Todo se hace desde el panel:
+**Sin comandos:** doble clic en `Abrir Radar.bat` (en la carpeta de Radar; para tenerlo a mano, clic derecho → Enviar a → Escritorio). Abre una ventana negra, que es el panel, y el navegador. Para cerrar Radar, cierra esa ventana; tras actualizar Radar, ciérrala y vuelve a abrirlo. Si Radar ya estaba abierto, el doble clic abre el mismo panel; si el panel se cae por un error, se vuelve a abrir solo a los 30 segundos. Para que Radar arranque solo al encender el ordenador (este ordenador hace de servidor), ejecuta una vez `powershell -ExecutionPolicy Bypass -File scriptsrranque_windows.ps1` y pon «Suspender» en «Nunca» con el cargador conectado (Configuración → Sistema → Inicio/apagado). Todo se hace desde el panel:
 
 - **Lotes**: importar un CSV (el de Google Maps vale tal cual) y, en cada lote, «enriquecer», que pasa el pipeline entero con un botón. Opcionales: el BORME con el índice propio, las webs con JavaScript (Chromium) y, solo con tope de créditos, SerpApi (webs e Instagram), LibreBOR, Hunter y verificar.
 - **Google Maps**: preparar búsquedas por zonas, ver la base de negocios y crear un lote con los nuevos.
-- **Herramientas**: llenar el índice propio del BORME (se puede parar y seguir otro día) y borrar a una persona que lo pide.
-- **Extensión** y **Google Maps**: cómo va cada extensión. Se arrancan y se paran con el botón Empezar de su ventana, en Chrome.
+- **Automático**: elegir el lote principal y encender el modo automático. Radar busca solo en Meta y en Instagram las empresas que faltan, barre Google Maps por los municipios grandes de la zona del cliente y, cada 200 negocios nuevos, los enriquece y los mete en el lote principal. Si algo falla, espera y sigue solo. Hace falta dejar abiertos el panel y Chrome (con las dos extensiones).
+- **Herramientas**: llenar el índice propio del BORME (se puede parar y seguir otro día), fusionar lotes y borrar a una persona que lo pide.
+- **Extensión** y **Google Maps**: cómo va cada extensión. Se arrancan con el botón Empezar de su ventana, en Chrome, o solas con el modo automático.
 - Exclusiones, estudio de redes, créditos y exportar, como antes.
 
 Con comandos, lo mismo:
@@ -73,9 +74,9 @@ Con comandos, lo mismo:
 
 **Panel** (`Abrir Radar.bat` o `radar panel`): abre el navegador en 127.0.0.1 con un token nuevo. Tiene la lista de lotes, la tabla de cada lote con mapa y filtros de varios valores, la ficha de cada empresa, el estudio de redes, buscar webs, exclusiones, créditos, exportar y **Enriquecimiento de datos**, que pasa todo el pipeline desde un botón (lo de pago, solo con tope y casilla de confirmación). La tabla se recalcula sola con cada dato nuevo.
 
-**Extensión de Instagram** (pendiente del abogado, docs/05): en Chrome o Edge, `chrome://extensions` (o `edge://extensions`) → Modo de desarrollador → Cargar descomprimida → carpeta `extension-instagram`. En su ventana pega la dirección del panel y el token de la página «Extensión» del panel, inicia sesión en instagram.com, elige el lote y pulsa Empezar (con `radar panel` abierto). Va a un perfil cada 10–15 segundos y se para si Instagram pide iniciar sesión o verificar la cuenta. Tras actualizarla, recárgala y vuelve a pulsar Empezar.
+**Extensión de Instagram** (pendiente del abogado, docs/05): en Chrome o Edge, `chrome://extensions` (o `edge://extensions`) → Modo de desarrollador → Cargar descomprimida → carpeta `extension-instagram`. En su ventana pega la dirección del panel y el token de la página «Extensión» del panel, inicia sesión en instagram.com, elige el lote y pulsa Empezar (con `radar panel` abierto). Va a un perfil cada 10 segundos y se para si Instagram pide iniciar sesión o verificar la cuenta. Tras actualizarla, recárgala y vuelve a pulsar Empezar.
 
-**Extensión de Google Maps** (visto bueno del abogado, docs/05): igual, con la carpeta `extension-maps` y el mismo token (página «Google Maps» del panel). Abre google.com/maps una vez en ese Chrome y responde al aviso de cookies. En el panel, «Google Maps» prepara las búsquedas de un tipo de negocio en una ciudad; en la extensión eliges un lote para completarlo (o ninguno) y pulsas Empezar. Va a una página cada 10–15 segundos, como mucho 300 al día, y se para si Google pide un captcha. Con lo encontrado, «Crear lote» importa los negocios abiertos que aún no están en Radar.
+**Extensión de Google Maps** (visto bueno del abogado, docs/05): igual, con la carpeta `extension-maps` y el mismo token (página «Google Maps» del panel). Abre google.com/maps una vez en ese Chrome y responde al aviso de cookies. En el panel, «Google Maps» prepara las búsquedas de un tipo de negocio en una ciudad; en la extensión eliges un lote para completarlo (o ninguno) y pulsas Empezar. Va a una página cada 10 segundos, como mucho 600 al día, y se para si Google pide un captcha (en el modo automático lo vuelve a probar a las 3 horas). Con lo encontrado, «Crear lote» importa los negocios abiertos que aún no están en Radar.
 
 ## Pendiente
 
@@ -92,6 +93,7 @@ Con comandos, lo mismo:
 - [ ] Revisar los patrones de señales y de tipos de negocio con más webs reales (`src/radar/datos/`).
 - [ ] Mafix: importar sus clientes actuales a la lista de exclusión y, cuando tenga clientes con exclusividad, sus competidores directos.
 - [ ] Ampliaciones de [docs/06](docs/06_ampliaciones.md): hechas casi todas el 2026-12-08; esperan decisión 3 (resultados de Smartlead) y 6 (purgar, con el plazo del abogado).
-- [ ] Análisis de anuncios en Meta (decisión del usuario, pendiente de decidir cómo): anuncios activos e inactivos de cada empresa con sus métricas, desde la Meta Ads Library. Antes hay que decidir la fuente: la API oficial de la Ads Library (requiere cuenta de desarrollador y verificación de identidad) o un scraper de Facebook, que va contra las condiciones de Meta y necesita el visto bueno del abogado (docs/05).
+- [ ] Primera vuelta real del modo automático con el lote de inmobiliarias: comprobar en la página «Automático» que Meta, Instagram y Maps avanzan solos, la primera fusión de 200 y que las señales de Meta (umbrales: 30 días sin anunciar, campañas de menos de 14 días, alcance por debajo de la mitad de la mediana) separan bien.
+- [ ] Pesos de las señales de Meta en la ficha de Mafix (`META_ANUNCIA_AHORA` como señal clave, `META_LO_DEJO` 2, `META_CAMPANAS_CORTAS` 1, `META_ALCANCE_BAJO` 1): propuesta, a revisar con Mafix y con los primeros datos.
 - [ ] Scraper de LinkedIn (decisión del usuario, ya hablada con el abogado; falta dejar por escrito la decisión en docs/05 y CLAUDE.md, que hoy dice «Nada de LinkedIn»).
 - [ ] Probar con datos reales `radar renderizar` y `radar buscar-instagram` (este, de pago) en el lote de inmobiliarias.
