@@ -1,0 +1,376 @@
+"""Biblioteca de anuncios de Meta (`radar anuncios-meta`; docs/05 y docs/08).
+
+Para cada empresa del lote busca en facebook.com/ads/library (España, todos los anuncios, activos e inactivos) por
+su nombre y, si ninguno de los resultados es suyo, por el nombre de su web. Solo guarda los anuncios cuyo anunciante
+es la empresa, con su estado, fechas, texto y, si tienen la sección «Transparencia de la UE», el alcance y el
+desglose por ubicación, edad y sexo. Va a una empresa cada 10–15 segundos, sin sesión, y se para si Facebook pide
+iniciar sesión o verificar la cuenta.
+
+El robots.txt de facebook.com prohíbe esa ruta a todos los robots; el permiso del abogado (docs/05, 2026-12-09)
+cubre solo esta ruta. Las funciones de texto de este módulo no tocan la red: se prueban con fixtures.
+"""
+
+import asyncio
+import random
+import re
+import sqlite3
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from urllib.parse import quote, urlencode, urlsplit
+
+BIBLIOTECA = "https://www.facebook.com/ads/library/"
+PAUSA_MIN, PAUSA_MAX = 10.0, 15.0  # segundos entre una empresa y la siguiente
+MESES = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
+         "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}
+RE_ID = re.compile(r"Identificador de la biblioteca:\s*(\d+)")
+RE_FECHA = re.compile(r"(\d{1,2}) (ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\.? (\d{4})")
+RE_EDAD = re.compile(r"^(\d{2}-\d{2}|\d{2}\+)$")
+ESTADOS = {"Activo": "activo", "Inactivo": "inactivo"}
+SEXOS = {"Hombre", "Mujer", "Desconocido"}
+# Líneas que cierran el texto de un anuncio dentro de su tarjeta.
+CIERRA_TEXTO = ("Ver detalles", "Transparencia de la UE", "Plataformas", "Categorías", "Abrir menú desplegable",
+                "usan este contenido", "Este anuncio tiene varias versiones", "En circulación desde")
+PANTALLAS_DE_CUENTA = ("login", "checkpoint", "recover", "two_step")
+
+
+def url_busqueda(nombre: str, activos_solo: bool = False) -> str:
+    """Búsqueda por palabra clave en España, con los mismos filtros que usa una persona."""
+    parametros = {
+        "active_status": "active" if activos_solo else "all",
+        "ad_type": "all", "country": "ES", "is_targeted_country": "false", "media_type": "all",
+        "q": nombre, "search_type": "keyword_unordered",
+        "sort_data[direction]": "desc", "sort_data[mode]": "total_impressions",
+    }
+    return BIBLIOTECA + "?" + urlencode(parametros, quote_via=quote)
+
+
+def url_anuncio(biblioteca_id: str) -> str:
+    return BIBLIOTECA + "?" + urlencode({"id": biblioteca_id})
+
+
+def es_de_biblioteca(url: str) -> bool:
+    """Lo único que se visita en facebook.com: la Biblioteca de anuncios."""
+    ruta = urlsplit(url)
+    return ruta.hostname in ("www.facebook.com", "facebook.com") and ruta.path.startswith("/ads/library")
+
+
+def fechas(texto: str) -> list[date]:
+    """Todas las fechas de una línea («31 mar 2026 - 25 abr 2026» → dos; «6 may. 2026» con punto también)."""
+    return [date(int(a), MESES[m], int(d)) for d, m, a in RE_FECHA.findall(texto)]
+
+
+def _lineas(texto: str) -> list[str]:
+    """Líneas sin espacios ni el carácter invisible que Meta pone entre bloques."""
+    limpias = (l.replace("​", "").strip() for l in texto.splitlines())
+    return [l for l in limpias if l]
+
+
+@dataclass
+class Tarjeta:
+    biblioteca_id: str
+    estado: str                       # 'activo' | 'inactivo'
+    inicio: date | None = None
+    fin: date | None = None
+    transparencia_ue: bool = False
+    anunciante: str | None = None     # la página que paga el anuncio, justo antes de «Publicidad»
+    texto: str = ""                   # el texto del anuncio tal como sale en su tarjeta
+
+
+def tarjetas(texto: str) -> list[Tarjeta]:
+    """Anuncios de una página de resultados, a partir del texto que pinta (una tarjeta empieza en «Activo» o
+    «Inactivo», seguido de su «Identificador de la biblioteca», las fechas, el anunciante y el texto)."""
+    salida: list[Tarjeta] = []
+    actual: dict | None = None
+    anterior = ""
+    en_texto = False
+
+    def cerrar() -> None:
+        if actual and actual["id"]:
+            salida.append(Tarjeta(actual["id"], ESTADOS[actual["estado"]],
+                                  actual["fechas"][0] if actual["fechas"] else None,
+                                  actual["fechas"][1] if len(actual["fechas"]) > 1 else None,
+                                  actual["ue"], actual["anunciante"], "\n".join(actual["texto"])))
+
+    for linea in _lineas(texto):
+        if linea in ESTADOS:
+            cerrar()
+            actual = {"estado": linea, "id": None, "fechas": [], "ue": False, "anunciante": None, "texto": []}
+            en_texto = False
+        elif actual is None:
+            pass
+        elif (m := RE_ID.search(linea)) and actual["id"] is None:
+            actual["id"] = m.group(1)
+            en_texto = False
+        elif linea == "Publicidad":
+            if actual["anunciante"] is None:
+                actual["anunciante"] = anterior
+            en_texto = True
+        elif en_texto and not linea.startswith(CIERRA_TEXTO):
+            actual["texto"].append(linea)
+        else:
+            en_texto = False
+            if linea == "Transparencia de la UE":
+                actual["ue"] = True
+            elif RE_FECHA.search(linea) and len(actual["fechas"]) < 2:
+                actual["fechas"] = (actual["fechas"] + fechas(linea))[:2]
+        anterior = linea
+    cerrar()
+    return salida
+
+
+# Palabras que describen el tipo de negocio y no distinguen a una empresa de otra.
+GENERICAS = {"de", "del", "la", "las", "el", "los", "y", "e", "sl", "slu", "sa", "s", "l", "inmobiliaria",
+             "inmobiliarias", "inmuebles", "servicios", "grupo", "agencia", "agencias"}
+
+
+def _tokens(texto: str) -> list[str]:
+    sin_acentos = unicodedata.normalize("NFKD", texto.lower()).encode("ascii", "ignore").decode("ascii")
+    return re.findall(r"[a-z0-9]+", sin_acentos)
+
+
+def es_de_empresa(anunciante: str | None, empresa: str) -> bool:
+    """El anunciante es la empresa si contiene todas sus palabras distintivas («Habitalia Alicante» sale en
+    «Habitalia Alicante. Servicios inmobiliarios»; «Habitalia Valencia» no). Sin palabras distintivas, compara
+    el nombre completo."""
+    if not anunciante:
+        return False
+    distintivas = [t for t in _tokens(empresa) if t not in GENERICAS] or _tokens(empresa)
+    tokens_anunciante = set(_tokens(anunciante))
+    return all(t in tokens_anunciante for t in distintivas)
+
+
+def palabras_de_busqueda(nombre: str, dominio: str | None) -> list[str]:
+    """Primero el nombre de la empresa; si no aparece, el nombre de su web sin «www» ni extensión."""
+    claves = [nombre]
+    if dominio:
+        base = dominio.lower().removeprefix("www.").split(".")[0].strip()
+        if base and base != nombre.lower():
+            claves.append(base)
+    return claves
+
+
+@dataclass
+class Segmento:
+    ubicacion: str
+    rango_edad: str
+    sexo: str
+    alcance: int | None
+    alcance_texto: str
+
+
+@dataclass
+class Detalle:
+    alcance_ue: str | None = None
+    impresiones_ue: str | None = None
+    segmentos: list[Segmento] = field(default_factory=list)
+
+
+def segmentos(texto: str) -> list[Segmento]:
+    """Filas de «Alcance por ubicación, edad y sexo»: Ubicación, Rango de edad, Sexo y Alcance, en bloques de 4."""
+    lineas = _lineas(texto)
+    if "Alcance por ubicación, edad y sexo" not in lineas:
+        return []
+    i = lineas.index("Alcance por ubicación, edad y sexo") + 1
+    while i < len(lineas) and lineas[i] != "Ubicación":
+        i += 1
+    i += 4  # cabecera: Ubicación, Rango de edad, Sexo, Alcance
+    salida: list[Segmento] = []
+    while i + 3 < len(lineas) and lineas[i + 2] in SEXOS and RE_EDAD.match(lineas[i + 1]):
+        salida.append(Segmento(lineas[i], lineas[i + 1], lineas[i + 2],
+                               valor_entero(lineas[i + 3]), lineas[i + 3]))
+        i += 4
+    return salida
+
+
+def detalle(texto: str) -> Detalle:
+    """Cifras de la sección «Transparencia de la UE» de un anuncio: el valor va en la línea de después de su
+    título («Alcance», «Impresiones»)."""
+    lineas = _lineas(texto)
+    salida = Detalle(segmentos=segmentos(texto))
+
+    def valor(titulo: str) -> str | None:
+        for i, linea in enumerate(lineas[:-1]):
+            if linea == titulo:
+                return lineas[i + 1]
+        return None
+
+    salida.alcance_ue = valor("Alcance")
+    salida.impresiones_ue = valor("Impresiones")
+    return salida
+
+
+def valor_entero(texto: str | None) -> int | None:
+    """«23.550», «23 550» (con espacio o espacio fino) → 23550. Los rangos («1 mil - 5 mil») devuelven None."""
+    if not texto:
+        return None
+    limpio = re.sub(r"[.\s  ]", "", texto)
+    return int(limpio) if limpio.isdigit() else None
+
+
+def guardar(con: sqlite3.Connection, empresa_id: int, anuncios: list[Tarjeta],
+            cifras: dict[str, Detalle], visto_en: str) -> tuple[int, int]:
+    """Guarda o actualiza los anuncios de una empresa. Devuelve (nuevos, ya estaban)."""
+    nuevos = ya = 0
+    with con:
+        for a in anuncios:
+            c = cifras.get(a.biblioteca_id)
+            if con.execute("SELECT 1 FROM anuncios_meta WHERE biblioteca_id = ?", (a.biblioteca_id,)).fetchone():
+                ya += 1
+            else:
+                nuevos += 1
+            con.execute(
+                "INSERT INTO anuncios_meta (empresa_id, biblioteca_id, estado, inicio, fin, transparencia_ue,"
+                " alcance_ue, impresiones_ue, anunciante, texto, visto_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(biblioteca_id) DO UPDATE SET estado = excluded.estado, inicio = excluded.inicio,"
+                " fin = excluded.fin, transparencia_ue = excluded.transparencia_ue, anunciante = excluded.anunciante,"
+                " texto = excluded.texto, alcance_ue = COALESCE(excluded.alcance_ue, anuncios_meta.alcance_ue),"
+                " impresiones_ue = COALESCE(excluded.impresiones_ue, anuncios_meta.impresiones_ue),"
+                " visto_en = excluded.visto_en",
+                (empresa_id, a.biblioteca_id, a.estado, a.inicio.isoformat() if a.inicio else None,
+                 a.fin.isoformat() if a.fin else None, int(a.transparencia_ue),
+                 c.alcance_ue if c else None, c.impresiones_ue if c else None, a.anunciante, a.texto, visto_en))
+            if c is not None and c.segmentos:
+                anuncio_id = con.execute("SELECT id FROM anuncios_meta WHERE biblioteca_id = ?",
+                                         (a.biblioteca_id,)).fetchone()[0]
+                con.execute("DELETE FROM anuncios_meta_segmentos WHERE anuncio_id = ?", (anuncio_id,))
+                con.executemany(
+                    "INSERT INTO anuncios_meta_segmentos (anuncio_id, ubicacion, rango_edad, sexo, alcance,"
+                    " alcance_texto) VALUES (?, ?, ?, ?, ?, ?)",
+                    [(anuncio_id, s.ubicacion, s.rango_edad, s.sexo, s.alcance, s.alcance_texto)
+                     for s in c.segmentos])
+    return nuevos, ya
+
+
+def pausa() -> float:
+    return random.uniform(PAUSA_MIN, PAUSA_MAX)
+
+
+def _pide_cuenta(url: str) -> bool:
+    """Facebook nos manda a iniciar sesión o a verificar la cuenta: se para aquí, sin esquivarlo."""
+    return any(p in url for p in PANTALLAS_DE_CUENTA)
+
+
+class PideCuenta(Exception):
+    pass
+
+
+async def _cargar_resultados(pagina) -> None:
+    """Baja por la lista hasta que no salen más resultados (la página los carga al bajar)."""
+    anterior = -1
+    for _ in range(8):
+        n = await pagina.get_by_text("Identificador de la biblioteca").count()
+        if n == anterior:
+            break
+        anterior = n
+        await pagina.mouse.wheel(0, 4000)
+        await pagina.wait_for_timeout(2_000)
+
+
+async def buscar_propios(pagina, nombre: str, claves: list[str], avisar) -> tuple[list[Tarjeta], list[Tarjeta]]:
+    """Busca cada palabra clave hasta encontrar anuncios de la empresa. Devuelve (los suyos, todos los vistos)."""
+    todos: list[Tarjeta] = []
+    for clave in claves:
+        await pagina.goto(url_busqueda(clave), wait_until="domcontentloaded", timeout=30_000)
+        await pagina.wait_for_timeout(4_000)
+        if _pide_cuenta(pagina.url):
+            raise PideCuenta(pagina.url)
+        await _cargar_resultados(pagina)
+        todos = tarjetas(await pagina.inner_text("body"))
+        propios = [a for a in todos if es_de_empresa(a.anunciante, nombre)]
+        if propios:
+            avisar(f"«{clave}»: {len(propios)} de {len(todos)} resultados son de {nombre}")
+            return propios, todos
+        avisar(f"«{clave}»: ninguno de los {len(todos)} resultados es de {nombre}; pruebo otra palabra")
+    return [], todos
+
+
+async def leer_cifras(pagina, propios: list[Tarjeta]) -> dict[str, Detalle]:
+    """Abre «Ver detalles del anuncio» de cada anuncio de la empresa con Transparencia de la UE y lee su alcance y
+    su desglose. Cada detalle se comprueba por su identificador antes de leer nada."""
+    cifras: dict[str, Detalle] = {}
+    pendientes = {a.biblioteca_id for a in propios if a.transparencia_ue}
+    botones = pagina.get_by_role("button", name="Ver detalles del anuncio", exact=True)
+    for k in range(await botones.count()):
+        if not pendientes:
+            break
+        await botones.nth(k).click()
+        await pagina.wait_for_timeout(2_000)
+        if _pide_cuenta(pagina.url):
+            raise PideCuenta(pagina.url)
+        dialogo = pagina.get_by_role("dialog").filter(has_text="Detalles del anuncio").first
+        if not await dialogo.count():
+            await pagina.keyboard.press("Escape")
+            continue
+        id_abierto = RE_ID.search(await dialogo.inner_text())
+        if id_abierto and id_abierto.group(1) in pendientes:
+            await asyncio.sleep(pausa())  # una cuenta con cifras cada 10–15 s, como el resto
+            seccion = dialogo.get_by_text("Transparencia por ubicación", exact=True)
+            if await seccion.count():
+                await seccion.first.click()
+                await pagina.wait_for_timeout(2_000)
+            texto = await dialogo.inner_text()
+            if "Alcance por ubicación, edad y sexo" not in texto:
+                texto = await pagina.inner_text("body")
+            cifras[id_abierto.group(1)] = detalle(texto)
+            pendientes.discard(id_abierto.group(1))
+        await pagina.keyboard.press("Escape")
+        await pagina.wait_for_timeout(500)
+    return cifras
+
+
+async def recoger_lote(con: sqlite3.Connection, lote_id: int, identificador: str, *,
+                       limite: int | None = None, avisar=print) -> dict[str, int]:
+    """Recorre las empresas del lote (una a una, con pausa) y guarda sus anuncios. Se para si pide cuenta."""
+    from playwright.async_api import async_playwright
+
+    from radar.exclusion import empresas_excluidas
+
+    excluidas = set(empresas_excluidas(con, lote_id))
+    empresas = [(f["id"], f["nombre"], f["dominio"]) for f in con.execute(
+        "SELECT e.id, e.nombre, e.dominio FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
+        " WHERE le.lote_id = ? ORDER BY e.id", (lote_id,)) if f["id"] not in excluidas]
+    if limite:
+        empresas = empresas[:limite]
+    cuenta = {"empresas": 0, "anuncios": 0, "nuevos": 0, "ya": 0, "con_cifras": 0, "sin_anuncios": 0}
+    async with async_playwright() as p:
+        navegador = await p.chromium.launch(headless=True)
+        contexto = await navegador.new_context(user_agent=identificador, locale="es-ES")
+        try:
+            for i, (empresa_id, nombre, dominio) in enumerate(empresas):
+                if i:
+                    await asyncio.sleep(pausa())
+                pagina = await contexto.new_page()
+                try:
+                    propios, todos = await buscar_propios(pagina, nombre, palabras_de_busqueda(nombre, dominio),
+                                                          avisar)
+                    if not propios:
+                        cuenta["sin_anuncios"] += 1
+                        avisar(f"{nombre}: ningún anuncio suyo con las palabras probadas")
+                        continue
+                    cifras = await leer_cifras(pagina, propios)
+                    ids_propios = {a.biblioteca_id for a in propios}
+                    ajenos = [a.biblioteca_id for a in todos if a.biblioteca_id not in ids_propios]
+                    with con:  # lo que no es de la empresa no se guarda; si ya estaba de antes, se borra
+                        for ajeno in ajenos:
+                            con.execute("DELETE FROM anuncios_meta WHERE empresa_id = ? AND biblioteca_id = ?",
+                                        (empresa_id, ajeno))
+                    nuevos, ya = guardar(con, empresa_id, propios, cifras,
+                                         datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                    cuenta["empresas"] += 1
+                    cuenta["anuncios"] += len(propios)
+                    cuenta["nuevos"] += nuevos
+                    cuenta["ya"] += ya
+                    cuenta["con_cifras"] += sum(1 for c in cifras.values() if c.alcance_ue)
+                    avisar(f"{nombre}: {len(propios)} anuncios ({nuevos} nuevos, {len(ajenos)} de otros"
+                           " anunciantes descartados)")
+                except PideCuenta as error:
+                    avisar(f"Facebook pide iniciar sesión o verificar la cuenta ({error}): paro aquí.")
+                    break
+                except Exception as error:  # una empresa que falla no para el lote
+                    avisar(f"{nombre}: error, se sigue con la siguiente ({str(error).splitlines()[0][:120]})")
+                finally:
+                    await pagina.close()
+        finally:
+            await navegador.close()
+    return cuenta

@@ -1147,6 +1147,42 @@ def _puerto_libre(puerto: int) -> bool:
     return True
 
 
+@app.command(name="anuncios-meta")
+def anuncios_meta(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Solo N empresas."),
+    si: bool = typer.Option(False, "--si", help="Confirma la ejecución real (sin él no se visita nada)."),
+) -> None:
+    """Lee la Biblioteca de anuncios de Meta de las empresas del lote (activos e inactivos; docs/05)."""
+    import asyncio
+
+    from radar.anuncios_meta import recoger_lote
+    from radar.descarga.cliente import user_agent
+    from radar.importar import id_de_lote
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id = id_de_lote(con, lote)
+    except ErrorRadar as error:
+        _fallar(error)
+    identificador = user_agent(contacto())
+    n = con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (lote_id,)).fetchone()[0]
+    previsto = min(n, limite) if limite else n
+    tiempo = previsto * 12.5 / 60
+    typer.echo(f"Lote {lote}: {previsto} empresas, una cada 10–15 s (unos {tiempo:.0f} min sin contar los"
+               f" anuncios con Transparencia de la UE). Identificador: {identificador}")
+    if not si:
+        typer.echo("No se ha visitado nada. Repite el comando con --si para ejecutarlo.")
+        return
+
+    def avisar(mensaje: str) -> None:
+        typer.echo(f"  {mensaje}")
+
+    cuenta = asyncio.run(recoger_lote(con, lote_id, identificador, limite=limite, avisar=avisar))
+    typer.echo(f"Listo: {cuenta['empresas']} empresas, {cuenta['anuncios']} anuncios"
+               f" ({cuenta['nuevos']} nuevos, {cuenta['ya']} ya estaban), {cuenta['con_cifras']} con cifras de la UE.")
+
+
 @app.command()
 def panel(
     puerto: int = typer.Option(8765, "--puerto", min=1024, max=65535, help="Puerto en 127.0.0.1."),
