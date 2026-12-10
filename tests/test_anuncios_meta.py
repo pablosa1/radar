@@ -109,6 +109,13 @@ Publicidad
 def test_nombre_de_empresa_con_palabras_genericas():
     assert am.es_de_empresa("Habitalia Alicante. Servicios inmobiliarios", "Habitalia Alicante")
     assert not am.es_de_empresa("Habitalia Valencia", "Habitalia Alicante")
+    # El nombre de la empresa tiene que ser buena parte del anunciante: una palabra suelta no basta.
+    assert not am.es_de_empresa("Gesmontes I Soluciones Para Propietarios de Fincas", "Propietarios")
+    assert not am.es_de_empresa("Antal Leyva - Tatuador", "LEYVA")
+    assert not am.es_de_empresa("Los martes no hay Luna", "Inmobiliaria Luna")
+    assert am.es_de_empresa("fotocasa.es con Inmotasa", "Inmotasa")
+    assert am.es_de_empresa("Medimar Homes - Almeria Real Estate", "INMOBILIARIA MEDIMAR")
+    assert am.es_de_empresa("Inmobilix 2.0", "Inmobilix")
 
 
 def test_segmentos_por_ubicacion_edad_y_sexo():

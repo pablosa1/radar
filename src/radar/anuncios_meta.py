@@ -130,15 +130,25 @@ def _tokens(texto: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", sin_acentos)
 
 
+# Palabras que un anunciante añade a su nombre sin que lo distingan («Habitalia Alicante. Servicios inmobiliarios»).
+# También los portales con los que una agencia anuncia («fotocasa.es con Inmotasa»).
+RELLENO_ANUNCIANTE = GENERICAS | {"inmobiliarios", "inmobiliario", "para", "en", "tu", "su", "con", "por", "real",
+                                  "estate", "state", "homes", "home", "fotocasa", "idealista", "es", "com"}
+
+
 def es_de_empresa(anunciante: str | None, empresa: str) -> bool:
     """El anunciante es la empresa si contiene todas sus palabras distintivas («Habitalia Alicante» sale en
-    «Habitalia Alicante. Servicios inmobiliarios»; «Habitalia Valencia» no). Sin palabras distintivas, compara
-    el nombre completo."""
+    «Habitalia Alicante. Servicios inmobiliarios»; «Habitalia Valencia» no) y estas son al menos la mitad de las
+    suyas: «Propietarios» no es «Gesmontes I Soluciones Para Propietarios de Fincas». Sin palabras distintivas,
+    compara el nombre completo."""
     if not anunciante:
         return False
     distintivas = [t for t in _tokens(empresa) if t not in GENERICAS] or _tokens(empresa)
-    tokens_anunciante = set(_tokens(anunciante))
-    return all(t in tokens_anunciante for t in distintivas)
+    tokens_anunciante = _tokens(anunciante)
+    if not all(t in set(tokens_anunciante) for t in distintivas):
+        return False
+    propias = {t for t in tokens_anunciante if t not in RELLENO_ANUNCIANTE and len(t) > 1 and not t.isdigit()}
+    return len(propias) <= 2 * len(set(distintivas))
 
 
 def palabras_de_busqueda(nombre: str, dominio: str | None) -> list[str]:
