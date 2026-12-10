@@ -281,3 +281,7 @@ a.barra-fila:hover, a.barra-fila:focus-visible { background: var(--azul-tenue); 
 .barra.grupo-A { background: var(--verde); } .barra.grupo-B { background: var(--azul); } .barra.grupo-C { background: var(--naranja); }
 .barra.grupo-descartada, .barra.grupo-sin { background: var(--gris-sistema); }
 .barra-valor { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Página Automático: negocios de Maps que esperan a la siguiente tanda del lote. */
+.esperando > summary { cursor: pointer; }
+.esperando-tabla { max-height: 480px; overflow: auto; }

@@ -221,6 +221,16 @@ def test_panel_del_modo_automatico(con, principal):
                                                 "min_poblacion": "400000", "cada": "200"})
     assert r.status_code == 200 and "Modo automático encendido con el lote inmobiliarias" in r.text
     assert "Apagar el modo automático" in r.text and "Meta (Biblioteca de anuncios)" in r.text
+    # Los negocios nuevos de Maps que esperan a la siguiente tanda se ven antes de entrar en el lote (2026-12-10).
+    from radar.maps import guardar_negocio, negocio_valido
+    with con:
+        guardar_negocio(con, negocio_valido({"nombre": "Pisos Esperando", "web": "https://pisos-esperando.es/", "telefono": "968000111",
+                              "url": "https://www.google.com/maps/place/P/data=!4m7!3m6!1s0x77:0x88",
+                              "tipo": "Inmobiliaria", "estado": "abierto"}),
+                        busqueda_id=con.execute("SELECT MIN(id) FROM maps_busquedas").fetchone()[0])
+    texto = panel.get("/automatico").text
+    assert "1 de 200 negocios nuevos para la siguiente tanda" in texto
+    assert "Pisos Esperando" in texto and "pisos-esperando.es/" in texto
     estado = panel.get("/automatico/estado").json()
     assert estado["meta"]["pendientes"] == 2 and estado["maps"]["total"] == 42
     extension = TestClient(crear_app("otro"), base_url=BASE)

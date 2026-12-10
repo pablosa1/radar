@@ -643,6 +643,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
         with _bd() as con:
             d = _datos_automatico(con)
             instagram = len(tareas_instagram(con, d["principal"]["id"])) if d["principal"] else None
+            esperando = automatico.esperando(con) if d["principal"] else []
             lotes_principales = [dict(f) for f in con.execute(
                                      "SELECT id, nombre, cliente, (SELECT COUNT(*) FROM lote_empresas le"
                                      " WHERE le.lote_id = lotes.id) AS empresas FROM lotes"
@@ -652,7 +653,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
             # Sin lote elegido todavía, se propone el más grande (el principal suele serlo).
             elegido = d["config"]["lote_id"] or max(lotes_principales, key=lambda l: l["empresas"],
                                                     default={"id": None})["id"]
-            return pagina(request, "automatico.html", a=d, instagram_pendientes=instagram,
+            return pagina(request, "automatico.html", a=d, instagram_pendientes=instagram, esperando=esperando,
                           lotes=lotes_principales, elegido=elegido, seccion="automatico")
 
     @app.get("/automatico/estado")

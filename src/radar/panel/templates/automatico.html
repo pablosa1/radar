@@ -50,9 +50,25 @@ tienen que estar instaladas en el navegador con su token; ellas solas preguntan 
 <h2>Barrido de Maps</h2>
 <dl class="datos">
   <dt>Estado</dt><dd id="barrido-estado">{{ a.partes.barrido.estado.replace('_', ' ') }}{% if a.partes.barrido.detalle %}: {{ a.partes.barrido.detalle }}{% endif %}</dd>
+  <dt>Esperando a entrar</dt><dd>{{ esperando|length|num }} de {{ c.cada|num }} negocios nuevos para la siguiente tanda</dd>
 </dl>
 </div>
 </div>
+
+{% if esperando %}
+<details class="esperando">
+  <summary><strong>Negocios de Maps esperando a entrar en el lote</strong> <span class="pequeno">({{ esperando|length|num }}, los más recientes primero; al llegar a {{ c.cada|num }} entran y se analizan)</span></summary>
+  <div class="esperando-tabla"><table>
+    <thead><tr><th>Negocio</th><th>Tipo</th><th>Municipio</th><th>Web</th><th>Teléfono</th></tr></thead>
+    <tbody>{% for n in esperando[:300] %}
+      <tr><td><a href="{{ n['Google Maps URL'] }}" target="_blank" rel="noopener noreferrer">{{ n.Business }}</a>{% if n['Estado en Maps'] %} <span class="pequeno">({{ n['Estado en Maps'] }})</span>{% endif %}</td>
+        <td>{{ n.Category }}</td><td>{{ n.Municipio }}</td>
+        <td>{% if n.Website %}<a href="{{ n.Website }}" target="_blank" rel="noopener noreferrer">{{ n.Website|replace('https://', '')|replace('http://', '')|truncate(40, True) }}</a>{% else %}<span class="apagado">sin web</span>{% endif %}</td>
+        <td>{{ n.Phone }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
 
 <h2>Qué ha pasado</h2>
 <p class="pequeno" id="escritorio">Si un scraper se para, avisa en el escritorio a qué hora sigue solo y, cuando sigue,

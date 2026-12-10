@@ -446,6 +446,16 @@ class Motor:
         return hechas
 
 
+def esperando(con: sqlite3.Connection) -> list[dict]:
+    """Los negocios nuevos de Maps que esperan a la siguiente tanda del lote principal (los mismos que cuenta el
+    barrido), los más recientes primero: nombre, tipo, municipio, web, teléfono y enlace a su ficha."""
+    from radar.maps import negocios_nuevos
+
+    sin_enlazar = motor()._sin_enlazar
+    return [f for f in reversed(negocios_nuevos(con, config(con)["consulta"]))
+            if f["Google Maps URL"] not in sin_enlazar]
+
+
 _motor: Motor | None = None
 _candado_motor = threading.Lock()
 
