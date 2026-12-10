@@ -297,3 +297,29 @@ def test_leer_zona():
     assert leer_zona("40,-3,41,-4") == (40.0, -4.0, 41.0, -3.0)  # se ordena sola
     assert leer_zona("1,2,3") is None and leer_zona("a,b,c,d") is None and leer_zona("100,0,0,0") is None
     assert en_zona(40.5, -3.5, (40.0, -4.0, 41.0, -3.0)) and not en_zona(None, -3.5, (40.0, -4.0, 41.0, -3.0))
+
+
+def test_metricas_del_lote_siguen_al_filtro(cliente, con, lote):  # noqa: F811
+    """Métricas (2026-12-10): cifras y barras de las empresas que deja el filtro; un clic en una barra filtra."""
+    from radar.panel import datos
+
+    html = cliente.get(f"/lotes/{lote}").text
+    assert "Métricas" in html and "Señales más frecuentes" in html and "Análisis de la web" in html
+    assert f'href="?grupo=A"' in html  # sin filtros, la barra del grupo A filtra por él
+    filtrado = cliente.get(f"/lotes/{lote}?contacto=generico").text
+    assert 'href="?contacto=generico&amp;grupo=A"' in filtrado  # el clic suma su filtro a los que ya hay
+    tabla = datos.tabla_lote(con, lote, grupo=["A"])
+    m = datos.metricas_lote(con, tabla)
+    assert m["cifras"][0][1] == len(tabla.filas) == 7
+    [grupo] = [g for g in m["graficas"] if g.titulo == "Grupo"]
+    assert [(b.texto, b.n, b.filtro, b.ancho) for b in grupo.barras] == [("A", 7, ("grupo", "A"), 100.0)]
+    [senales] = [g for g in m["graficas"] if g.titulo == "Señales más frecuentes"]
+    assert senales.barras[0].n <= 7 and all(0 < b.parte <= 1 for b in senales.barras)
+
+
+def test_grafica_junta_lo_que_no_cabe_en_otros():
+    from radar.panel.datos import _grafica
+
+    g = _grafica("Municipio", {f"m{i}": 20 - i for i in range(15)}, 200, filtro="municipio")
+    assert len(g.barras) == 10 and g.barras[-1].texto == "Otros" and g.barras[-1].filtro is None
+    assert g.barras[-1].n == sum(20 - i for i in range(9, 15)) and max(b.ancho for b in g.barras) == 100.0

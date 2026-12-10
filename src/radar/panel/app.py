@@ -251,8 +251,9 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
         senal_modo = senal_modo if senal_modo in datos.MODOS_SENAL else "alguna"
         with _bd() as con:
             tabla = datos.tabla_lote(con, lote_id, zona=zona, senal_modo=senal_modo, buscar=buscar, **elegidos)
+            metricas = datos.metricas_lote(con, tabla)
         return pagina(request, "lote.html", t=tabla, seccion="lotes", grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
-                      mapa=datos.datos_mapa(tabla), contactos=datos.CONTACTOS, opciones=datos.opciones_filtros(tabla),
+                      mapa=datos.datos_mapa(tabla), metricas=metricas, consulta=request.url.query, contactos=datos.CONTACTOS, opciones=datos.opciones_filtros(tabla),
                       filtro=elegidos | {"zona": zona if tabla.zona else "", "senal_modo": senal_modo,
                                          "buscar": buscar.strip()})
 

@@ -44,6 +44,36 @@ El contacto va aparte: solo se exporta a quien ya se le puede escribir.
   <div><button type="submit">Filtrar</button> <a href="/lotes/{{ t.lote.id }}">Quitar filtros</a></div>
 </form>
 
+{# Métricas de las empresas que deja el filtro (las mismas de la tabla y el mapa). Un clic en una barra añade ese filtro. #}
+<details class="metricas-lote" open>
+  <summary><strong>Métricas</strong> <span class="pequeno">de las {{ t.filas|length }} empresas que deja el filtro · clic en una barra para filtrar por ella</span></summary>
+  <div class="cifras">
+    {% for texto, valor, detalle in metricas.cifras %}
+    <div class="cifra"><div class="cifra-texto">{{ texto }}</div><div class="cifra-valor">{{ '{:,}'.format(valor).replace(',', '.') }}</div><div class="pequeno">{{ detalle }}</div></div>
+    {% endfor %}
+  </div>
+  <div class="graficas">
+    {% for g in metricas.graficas %}
+    <figure class="grafica">
+      <figcaption>{{ g.titulo }}</figcaption>
+      <ul class="barras">
+        {% for b in g.barras %}
+        {% set porcentaje = (100 * b.parte)|round(0)|int %}
+        <li title="{{ b.texto }}: {{ b.n }} empresas ({{ porcentaje }} %)">
+          {% if b.filtro %}<a class="barra-fila" href="?{{ consulta ~ '&' if consulta }}{{ b.filtro[0] }}={{ b.filtro[1]|urlencode }}">{% else %}<span class="barra-fila">{% endif %}
+            <span class="barra-texto">{{ b.texto }}</span>
+            <span class="barra-pista"><span class="barra {{ b.clase }}" style="width: {{ '%.1f'|format(b.ancho) }}%"></span></span>
+            <span class="barra-valor">{{ b.n }} <span class="apagado">· {{ porcentaje }} %</span></span>
+          {% if b.filtro %}</a>{% else %}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% if g.nota %}<p class="pequeno">{{ g.nota }}</p>{% endif %}
+    </figure>
+    {% endfor %}
+  </div>
+</details>
+
 <section class="mapa-bloque" aria-label="Mapa">
   <div class="mapa-cabecera">
     <div><strong>Mapa</strong>

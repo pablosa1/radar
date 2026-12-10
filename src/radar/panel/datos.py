@@ -118,6 +118,7 @@ class FilaEmpresa:
     lon: float | None = None
     precision: str = ""  # exacta | municipio | "" (sin ubicar)
     ubicacion: str = ""  # cómo se ha situado en el mapa
+    senales: list[str] = field(default_factory=list)  # ids de las señales presentes (para las métricas)
 
 
 @dataclass
@@ -137,6 +138,127 @@ class TablaLote:
     tipos: list[tuple[str, int]] = field(default_factory=list)  # (tipo de negocio, empresas), para filtro y resumen
     contactos: dict[str, int] = field(default_factory=dict)  # contacto → empresas
     plantillas: list[tuple[str, str]] = field(default_factory=list)  # (id, "nombre (empresas)"), para el filtro
+
+
+# --- Métricas del lote filtrado (pedidas por el usuario el 2026-12-10) ------------------------------------
+
+ESTADOS_WEB = {"ok": "Analizada", "sin_web": "Sin web", "caida": "Caída", "no_encontrada": "No encontrada",
+               "bloqueada_antibots": "Bloquea robots (antibots)", "bloqueada_robots": "No permite robots",
+               "redirige_fuera": "Redirige a otra web", "aparcada": "Aparcada", None: "Sin analizar todavía"}
+TRAMOS_SEGUIDORES = ((500, "menos de 500"), (2_000, "500 a 2.000"), (10_000, "2.000 a 10.000"),
+                     (None, "10.000 o más"))
+MAX_BARRAS = 10
+
+
+@dataclass
+class Barra:
+    texto: str
+    n: int
+    parte: float = 0.0       # sobre las empresas filtradas (0–1)
+    ancho: float = 0.0       # sobre la barra más larga de su gráfica (0–100)
+    filtro: tuple[str, str] | None = None  # ("grupo", "A"): un clic añade ese filtro
+    clase: str = ""          # color propio (los grupos llevan el suyo, como en el mapa)
+
+
+@dataclass
+class Grafica:
+    titulo: str
+    barras: list[Barra]
+    nota: str = ""
+
+
+def _grafica(titulo: str, cuentas: dict, total: int, *, nota: str = "", filtro: str = "", textos: dict | None = None,
+             orden: list | None = None, clases: dict | None = None, maximo: int = MAX_BARRAS,
+             otros: bool = True) -> Grafica:
+    """Barras de más a menos (o en `orden`); lo que no cabe se junta en «Otros» (sin filtro), salvo con
+    `otros=False` (las señales: una empresa tiene varias, y sumarlas no dice nada)."""
+    claves = [k for k in orden if cuentas.get(k)] if orden else sorted(cuentas, key=lambda k: (-cuentas[k], str(k)))
+    resto = 0
+    if len(claves) > maximo:
+        resto = sum(cuentas[k] for k in claves[maximo - 1:]) if otros else 0
+        claves = claves[:maximo - 1 if otros else maximo]
+    barras = [Barra((textos or {}).get(k, k if k is not None else "—"), cuentas[k],
+                    filtro=(filtro, str(k)) if filtro and k is not None else None, clase=(clases or {}).get(k, ""))
+              for k in claves]
+    if resto:
+        barras.append(Barra("Otros", resto))
+    mayor = max((b.n for b in barras), default=0)
+    for b in barras:
+        b.parte = b.n / total if total else 0.0
+        b.ancho = 100 * b.n / mayor if mayor else 0.0
+    return Grafica(titulo, barras, nota)
+
+
+def _contar(valores) -> dict:
+    cuentas: dict = {}
+    for v in valores:
+        cuentas[v] = cuentas.get(v, 0) + 1
+    return cuentas
+
+
+def metricas_lote(con: sqlite3.Connection, tabla: "TablaLote") -> dict:
+    """Cifras y gráficas de las empresas que deja el filtro (las mismas de la tabla y el mapa)."""
+    filas = tabla.filas
+    total = len(filas)
+    ids = json.dumps([f.id for f in filas])
+    web = {r[0]: r[1] for r in con.execute(
+        "SELECT id, estado_perfil FROM empresas WHERE id IN (SELECT value FROM json_each(?))", (ids,))}
+    meta = {r[0]: r[1] for r in con.execute(
+        "SELECT empresa_id, resultado FROM anuncios_meta_busquedas WHERE empresa_id IN (SELECT value FROM json_each(?))",
+        (ids,))}
+    instagram = {r[0]: (r[1], r[2]) for r in con.execute(
+        "SELECT empresa_id, resultado, json_extract(datos_json, '$.seguidores') FROM instagram_lecturas l"
+        " WHERE empresa_id IN (SELECT value FROM json_each(?)) AND leida_en = (SELECT MAX(leida_en)"
+        " FROM instagram_lecturas WHERE empresa_id = l.empresa_id)", (ids,))}
+    nombres_senal = dict(tabla.senales)
+
+    def tramo(seguidores):
+        if seguidores is None:
+            return None
+        return next(texto for tope, texto in TRAMOS_SEGUIDORES if tope is None or seguidores < tope)
+
+    meta_textos = {"con_anuncios": "Anuncia ahora", "sin_anuncios": "Sin anuncios", "error": "Error al buscar",
+                   None: "Sin buscar todavía"}
+    ig_textos = {"leida": "Perfil leído", "privada": "Cuenta privada", "no_existe": "La cuenta ya no existe",
+                 None: "Sin leer todavía"}
+    con_web = sum(f.dominio is not None for f in filas)
+    anuncian = sum(meta.get(f.id) == "con_anuncios" for f in filas)
+    listos = sum(f.contacto == "listo" for f in filas)
+    cifras = [("Empresas", total, f"de {tabla.total} del lote" if total != tabla.total else "todo el lote"),
+              ("Con web", con_web, f"{100 * con_web / total:.0f} %" if total else ""),
+              ("Anuncian en Meta", anuncian, f"{100 * anuncian / total:.0f} %" if total else ""),
+              ("Listas para escribir", listos, f"{100 * listos / total:.0f} %" if total else "")]
+    senales = _contar(s for f in filas for s in f.senales)
+    graficas = [
+        _grafica("Grupo", _contar(f.grupo for f in filas), total, filtro="grupo",
+                 orden=["A", "B", "C", "descartada", "sin ficha"],
+                 clases={g: f"grupo-{g.split()[0]}" for g in ("A", "B", "C", "descartada", "sin ficha")}),
+        _grafica("Señales más frecuentes", senales, total, filtro="senal", maximo=12, otros=False,
+                 textos={k: nombres_senal.get(k, k) for k in senales},
+                 nota="Las 12 más frecuentes. Cada empresa cuenta en todas las suyas: los porcentajes no suman 100."),
+        _grafica("Provincia", _contar(f.provincia or None for f in filas), total, filtro="provincia",
+                 textos={None: "Sin provincia"}),
+        _grafica("Municipio", _contar(f.municipio or None for f in filas), total, filtro="municipio",
+                 textos={None: "Sin municipio en la lista"},
+                 nota="El municipio de la lista de entrada (el mismo del filtro); la provincia sale también de la dirección."),
+        _grafica("Tipo de negocio", _contar(f.tipo or None for f in filas), total, filtro="tipo",
+                 textos={None: "Sin tipo"}),
+        _grafica("Análisis de la web", _contar(web.get(f.id) for f in filas), total,
+                 textos=ESTADOS_WEB, orden=list(ESTADOS_WEB)),
+        _grafica("Meta (Biblioteca de anuncios)", _contar(meta.get(f.id) for f in filas), total,
+                 textos=meta_textos, orden=list(meta_textos)),
+        _grafica("Instagram", _contar(instagram.get(f.id, (None, None))[0] for f in filas), total,
+                 textos=ig_textos, orden=list(ig_textos)),
+        _grafica("Seguidores en Instagram", _contar(tramo(instagram[f.id][1]) for f in filas
+                                                    if f.id in instagram and instagram[f.id][1] is not None),
+                 total, orden=[t for _tope, t in TRAMOS_SEGUIDORES],
+                 nota="Solo las empresas con el perfil leído."),
+        _grafica("Contacto", _contar(f.contacto for f in filas), total, filtro="contacto", textos=CONTACTOS,
+                 orden=list(CONTACTOS)),
+        _grafica("Estado del email", _contar(f.estado for f in filas), total, filtro="email",
+                 textos={e: e.replace("_", " ") for e in ESTADOS_EMAIL}, orden=list(ESTADOS_EMAIL)),
+    ]
+    return {"cifras": cifras, "graficas": [g for g in graficas if g.barras]}
 
 
 def leer_zona(texto: str) -> tuple[float, float, float, float] | None:
@@ -289,7 +411,8 @@ def tabla_lote(con: sqlite3.Connection, lote_id: int, *, grupo: Filtro = None, s
             email=m.email if m else "", estado=estado_email(m), excluida=e.excluida,
             direccion=texto_direccion(e.direccion), lat=sitio.lat if sitio else None,
             lon=sitio.lon if sitio else None, precision=sitio.precision if sitio else "",
-            ubicacion=sitio.texto if sitio else ""))
+            ubicacion=sitio.texto if sitio else "",
+            senales=[k for k, s in e.senales.items() if presente(s.valor) and k != "TIPO_NEGOCIO"]))
     return TablaLote(lote=dict(lote), ficha=ficha is not None, filas=filas, total=len(resultados), grupos=grupos,
                      senales=opciones, municipios=sorted(municipios, key=str.lower),
                      servicios=[sv["nombre"] for sv in (ficha or {}).get("servicios") or []],
