@@ -338,3 +338,29 @@ def test_la_rejilla_no_divide_donde_ya_no_rinde_y_poda_la_cola(con):
     resumen = guardar_busqueda(con, hijas[1], {"estado": "resultados", "completa": False, "negocios": otra})
     assert "ya no estaba en la cola" in resumen
     assert guardar_busqueda(con, hijas[2], {"estado": "error", "motivo": "x"}) == "ya no estaba en la cola"
+
+
+def test_si_dos_hermanas_no_traen_nada_las_demas_salen_y_la_cola_va_por_turnos(con):
+    """2026-12-10: si dos búsquedas de una zona ya hechas no traen nada nuevo, las otras dos de esa zona sobran.
+    La cola va por turnos entre zonas para que la poda llegue antes que la extensión."""
+    from radar.maps import crear_busquedas, guardar_busqueda, podar, tareas
+
+    crear_busquedas(con, ["inmobiliaria"], "Murcia", "Murcia", 3, 2)
+    madres = [t["busqueda_id"] for t in tareas(con, None)][:2]
+    for k, madre in enumerate(madres):
+        lista = [{"nombre": f"Casa {k}-{i}",
+                  "url": f"https://www.google.com/maps/place/C/data=!4m7!3m6!1s0x{k}{i + 100}:0x{i}"} for i in range(20)]
+        guardar_busqueda(con, madre, {"estado": "resultados", "completa": False, "negocios": lista})
+    cola = [t["busqueda_id"] for t in tareas(con, None)]
+    padre = {r[0]: r[1] for r in con.execute("SELECT id, padre_id FROM maps_busquedas")}
+    hijas = [b for b in cola if padre[b] in madres]
+    assert [padre[b] for b in hijas[:2]] == madres  # una de cada zona antes de la segunda de ninguna
+    zona = [b for b in hijas if padre[b] == madres[0]]
+    repetida = {"estado": "resultados", "completa": False,
+                "negocios": [{"nombre": "Casa 0-1", "url": "https://www.google.com/maps/place/C/data=!4m7!3m6!1s0x0101:0x1"}]}
+    guardar_busqueda(con, zona[0], repetida)
+    assert podar(con) == 0  # con una sola hecha aún no se sabe
+    guardar_busqueda(con, zona[1], repetida)
+    assert podar(con) == 2
+    quedan = {t["busqueda_id"] for t in tareas(con, None)}
+    assert not quedan & set(zona) and all(b in quedan for b in hijas if padre[b] == madres[1])

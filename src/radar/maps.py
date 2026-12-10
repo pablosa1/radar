@@ -387,13 +387,25 @@ def dividir(con: sqlite3.Connection, b: sqlite3.Row) -> int:
     return nuevas
 
 
+HERMANAS_PARA_PODAR = 2  # hermanas ya hechas que, sin traer nada nuevo entre todas, dejan fuera a las demás
+
+
 def podar(con: sqlite3.Connection) -> int:
-    """Quita de la cola las búsquedas pendientes cuya madre ya no rendía (trajo menos de MIN_NUEVOS_PARA_DIVIDIR
-    negocios nuevos): son de antes de esa regla. Una pendiente no tiene hijas. Devuelve cuántas quita."""
+    """Quita de la cola las búsquedas pendientes que ya no van a rendir (una pendiente no tiene hijas):
+    - las de una madre que trajo menos de MIN_NUEVOS_PARA_DIVIDIR negocios nuevos (de antes de esa regla);
+    - las de una zona cuyas hermanas ya hechas (HERMANAS_PARA_PODAR o más) no trajeron, entre todas,
+      MIN_NUEVOS_PARA_DIVIDIR negocios nuevos: el resto de esa zona dará lo mismo.
+    Devuelve cuántas quita."""
     with con:
-        return con.execute("DELETE FROM maps_busquedas WHERE estado = 'pendiente' AND padre_id IN (SELECT id FROM"
-                           " maps_busquedas WHERE estado = 'hecha' AND COALESCE(nuevos, 0) < ?)",
-                           (MIN_NUEVOS_PARA_DIVIDIR,)).rowcount
+        madre = con.execute("DELETE FROM maps_busquedas WHERE estado = 'pendiente' AND padre_id IN (SELECT id FROM"
+                            " maps_busquedas WHERE estado = 'hecha' AND COALESCE(nuevos, 0) < ?)",
+                            (MIN_NUEVOS_PARA_DIVIDIR,)).rowcount
+        hermanas = con.execute(
+            "DELETE FROM maps_busquedas WHERE estado = 'pendiente' AND padre_id IN (SELECT padre_id FROM"
+            " maps_busquedas WHERE estado = 'hecha' AND padre_id IS NOT NULL GROUP BY padre_id"
+            " HAVING COUNT(*) >= ? AND COALESCE(SUM(nuevos), 0) < ?)",
+            (HERMANAS_PARA_PODAR, MIN_NUEVOS_PARA_DIVIDIR)).rowcount
+    return madre + hermanas
 
 
 def refinar(con: sqlite3.Connection) -> int:
@@ -450,8 +462,8 @@ def guardar_busqueda(con: sqlite3.Connection, busqueda_id: int, cuerpo: dict) ->
 
 def tareas(con: sqlite3.Connection, lote_id: int | None, busquedas_primero: bool = False) -> list[dict]:
     """Primero las fichas de las empresas del lote (sin leer, o leídas hace más de 90 días), después las
-    búsquedas pendientes, en el orden en que se crearon. Con `busquedas_primero` (el modo automático: lo que
-    importa es barrer la zona), al revés."""
+    búsquedas pendientes, por turnos entre zonas (la primera hija de cada una, luego la segunda...). Con
+    `busquedas_primero` (el modo automático: lo que importa es barrer la zona), al revés."""
     fichas, busquedas = [], []
     salida = fichas
     if lote_id is not None:
@@ -467,7 +479,10 @@ def tareas(con: sqlite3.Connection, lote_id: int | None, busquedas_primero: bool
             url = url_de_empresa(f["extra_json"])
             if url and f["id"] not in sin_ficha | empresas_leidas and id_de_url(url) not in leidas:
                 salida.append({"tipo": "ficha", "empresa_id": f["id"], "nombre": f["nombre"] or "", "url": url})
-    for b in con.execute("SELECT * FROM maps_busquedas WHERE estado = 'pendiente' ORDER BY id"):
+    # Por turnos entre zonas: primero la primera hija de cada zona, luego la segunda... Así, cuando una zona ya no
+    # rinde, podar quita sus hermanas antes de que les llegue el turno.
+    for b in con.execute("SELECT * FROM maps_busquedas b WHERE estado = 'pendiente' ORDER BY (SELECT COUNT(*) FROM"
+                         " maps_busquedas h WHERE h.padre_id = b.padre_id AND h.id < b.id), id"):
         busquedas.append({"tipo": "buscar", "busqueda_id": b["id"], "consulta": b["consulta"],
                        "zona": f"{b['ciudad']}, {b['zona']}", "url": url_busqueda(b["consulta"], b["lat"], b["lon"],
                                                                                   b["zoom"])})
