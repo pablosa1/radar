@@ -239,8 +239,10 @@ def test_api_de_la_extension_y_pagina(con, tmp_path):
                      json={"empresa_id": cola[0]["empresa_id"], "estado": "ficha", "negocio": negocio()})
     assert r.json()["ok"] and r.json()["resumen"].startswith("abierto")
     assert externo.post("/api/extension/maps/ficha", headers=cabecera, json=[1]).status_code == 400
-    assert externo.post("/api/extension/maps/busqueda", headers=cabecera,
-                        json={"busqueda_id": 99, "estado": "resultados", "negocios": []}).status_code == 400
+    # Una búsqueda que ya no existe (la quitó la poda de la rejilla) no es un error para la extensión.
+    r = externo.post("/api/extension/maps/busqueda", headers=cabecera,
+                     json={"busqueda_id": 99, "estado": "resultados", "negocios": []})
+    assert r.status_code == 200 and "ya no estaba en la cola" in r.json()["resumen"]
 
     panel = TestClient(crear_app("tok"), base_url=BASE)
     panel.get("/?t=tok")
@@ -308,3 +310,31 @@ def test_una_busqueda_que_no_llega_al_final_se_divide_en_cuatro(con):
     with con:
         con.execute("DELETE FROM maps_busquedas WHERE padre_id = ?", (m["id"],))
     assert refinar(con) == 4 and refinar(con) == 0
+
+
+def test_la_rejilla_no_divide_donde_ya_no_rinde_y_poda_la_cola(con):
+    """2026-12-10: con más zoom Maps no acota la lista; una búsqueda con menos de 2 negocios nuevos no se divide,
+    y las hijas pendientes de una así salen de la cola (lo que ya leyó la extensión se guarda igual)."""
+    from radar.maps import crear_busquedas, guardar_busqueda, podar, tareas
+
+    crear_busquedas(con, ["inmobiliaria"], "Murcia", "Murcia", 1, 2)
+    [madre] = tareas(con, None)
+    lista = [{"nombre": f"Casa {i}", "url": f"https://www.google.com/maps/place/C{i}/data=!4m7!3m6!1s0x{i + 100}:0x{i}"}
+             for i in range(20)]
+    guardar_busqueda(con, madre["busqueda_id"], {"estado": "resultados", "completa": False, "negocios": lista})
+    hijas = [r[0] for r in con.execute("SELECT id FROM maps_busquedas WHERE padre_id = ? ORDER BY id",
+                                       (madre["busqueda_id"],))]
+    assert len(hijas) == 4
+    # La primera hija trae los mismos 20 más uno nuevo: no llega al final, pero no se divide.
+    otra = lista + [{"nombre": "Casa nueva", "url": "https://www.google.com/maps/place/N/data=!4m7!3m6!1s0x999:0x1"}]
+    resumen = guardar_busqueda(con, hijas[0], {"estado": "resultados", "completa": False, "negocios": otra})
+    assert "se divide" not in resumen
+    assert con.execute("SELECT COUNT(*) FROM maps_busquedas WHERE padre_id = ?", (hijas[0],)).fetchone()[0] == 0
+    # Una madre de antes de la regla, con 0 nuevos y sus hijas pendientes: podar las quita.
+    with con:
+        con.execute("UPDATE maps_busquedas SET nuevos = 0 WHERE id = ?", (madre["busqueda_id"],))
+    assert podar(con) == 3 and podar(con) == 0
+    # La extensión aún tenía una en su lista: lo que lee se guarda sin error.
+    resumen = guardar_busqueda(con, hijas[1], {"estado": "resultados", "completa": False, "negocios": otra})
+    assert "ya no estaba en la cola" in resumen
+    assert guardar_busqueda(con, hijas[2], {"estado": "error", "motivo": "x"}) == "ya no estaba en la cola"
