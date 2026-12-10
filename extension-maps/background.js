@@ -10,8 +10,8 @@
 // Con el modo automático del panel arranca sola y, tras una parada, se reanuda sola pasado un rato (al final).
 "use strict";
 
-const PAUSA_MIN = 10;   // segundos entre páginas
-const PAUSA_MAX = 10;   // 10 s justos desde el 2026-12-09 (decisión del usuario). Chrome solo acepta alarmas de menos de 30 s en extensiones cargadas sin empaquetar
+const PAUSA_MIN = 5;    // segundos entre páginas
+const PAUSA_MAX = 5;    // 5 s justos desde el 2026-12-10 (antes 10; decisión del usuario). Chrome solo acepta alarmas de menos de 30 s en extensiones cargadas sin empaquetar
 const MAX_ERRORES_SEGUIDOS = 5;
 const ESPERA_CARGA = 30000;
 const ESPERA_FICHA = 30000;
