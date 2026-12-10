@@ -250,13 +250,14 @@ def test_fusionar_desde_herramientas(con, principal, tmp_path):
 
 
 def test_meta_se_recupera_sola_de_los_errores(con, principal, carpeta_datos, monkeypatch):
-    from radar.anuncios_meta import PideCuenta
+    from radar.anuncios_meta import Bloqueo, PideCuenta
     from radar.db import conectar
 
     automatico.activar(con, principal, "inmobiliaria", 400_000, 200)
     m = automatico.motor()
     m._abrir = lambda: conectar(carpeta_datos / "radar.db")
-    pasos = iter([RuntimeError("se cortó la conexión"), PideCuenta("https://www.facebook.com/login"), 0])
+    pasos = iter([RuntimeError("se cortó la conexión"), PideCuenta("https://www.facebook.com/login"),
+                  Bloqueo("la Biblioteca no enseña ni los anuncios de X"), 0])
     esperas = []
 
     async def tanda(_con, _lote):
@@ -270,7 +271,7 @@ def test_meta_se_recupera_sola_de_los_errores(con, principal, carpeta_datos, mon
     def dormir(segundos):  # el tiempo pasa de golpe
         esperas.append(segundos)
         reloj[0] += segundos
-        if len(esperas) == 3:
+        if len(esperas) == 4:
             m._cerrar.set()
 
     monkeypatch.setattr(automatico.time, "monotonic", lambda: reloj[0])
@@ -278,13 +279,15 @@ def test_meta_se_recupera_sola_de_los_errores(con, principal, carpeta_datos, mon
     monkeypatch.setattr(m, "_meta_tanda", tanda)
     monkeypatch.setattr(m, "dormir", dormir)
     m._hilo_meta()
-    assert esperas == [automatico.ESPERAS[0], automatico.PIDE_CUENTA_HORAS * 3600, automatico.META_EN_VACIO]
+    assert esperas == [automatico.ESPERAS[0], automatico.PIDE_CUENTA_HORAS * 3600,
+                       automatico.META_BLOQUEO_HORAS * 3600, automatico.META_EN_VACIO]
     textos = [a["texto"] for a in reversed(m.avisos) if a["parte"] == "meta"]
     assert re.fullmatch(r"Parada: error \(se cortó la conexión\)\. Sigue sola a las \d\d:\d\d; mientras, las demás"
                         r" partes siguen\.", textos[0])
     assert textos[1] == "Sigue: ha pasado la espera."
     assert textos[2].startswith("Parada: Facebook pide iniciar sesión o verificar") and "no se esquiva" in textos[2]
     assert textos[3] == "Sigue: ha pasado la espera."
+    assert textos[4].startswith("Parada: Facebook no enseña resultados: la Biblioteca no enseña")
 
 
 def test_otra_parte_no_acorta_la_espera_de_meta(con, principal, monkeypatch):

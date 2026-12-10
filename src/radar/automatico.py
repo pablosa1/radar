@@ -42,6 +42,7 @@ META_POR_NAVEGADOR = 50  # empresas antes de reiniciar el navegador (memoria)
 META_ERRORES_SEGUIDOS = 5  # errores seguidos de Meta: probablemente sin internet; se reinicia más tarde
 ESPERAS = (60, 300, 900, 1800)  # reintentos tras un fallo: 1, 5, 15 y 30 minutos
 PIDE_CUENTA_HORAS = 6
+META_BLOQUEO_HORAS = 4  # Facebook no enseña anuncios ni al testigo (anuncios_meta.Bloqueo): se para estas horas
 MAPS_REINTENTOS = 3
 MAPS_REINTENTO_HORAS = 2
 ENRIQUECER_REINTENTOS = 2  # si el enriquecimiento tras una tanda de Maps falla, se repite; después se da por hecho
@@ -208,6 +209,8 @@ class Motor:
     _candado: threading.Lock = field(default_factory=threading.Lock)
     _enriquecer_intentos: int = 0
     _sin_enlazar: set[str] = field(default_factory=set)  # negocios importados que no se enlazaron: no se repiten
+    # Meta: «sin anuncios» seguidos desde la última comprobación con el testigo (sobrevive al cambio de navegador)
+    _meta_racha: list[int] = field(default_factory=list)
 
     def avisar(self, parte: str, texto: str) -> None:
         with self._candado:
@@ -354,7 +357,7 @@ class Motor:
     # --- Meta ---
 
     def _hilo_meta(self) -> None:
-        from radar.anuncios_meta import PideCuenta
+        from radar.anuncios_meta import Bloqueo, PideCuenta
 
         fallos = 0
         while not self._cerrar.is_set():
@@ -377,6 +380,9 @@ class Motor:
                 fallos = 0
                 self.pausar(self.meta, "meta", f"Facebook pide iniciar sesión o verificar ({error}); no se esquiva",
                             PIDE_CUENTA_HORAS * 3600)
+            except Bloqueo as error:
+                fallos = 0
+                self.pausar(self.meta, "meta", f"Facebook no enseña resultados: {error}", META_BLOQUEO_HORAS * 3600)
             except ImportError:
                 self.pausar(self.meta, "meta", "falta Playwright en este equipo (README, «Webs con JavaScript»)", 3600)
             except Exception as error:  # noqa: BLE001  (se recupera solo: espera y vuelve a empezar)
@@ -390,7 +396,8 @@ class Motor:
         """Busca en la Biblioteca hasta META_POR_NAVEGADOR empresas pendientes del lote. Devuelve cuántas."""
         from playwright.async_api import async_playwright
 
-        from radar.anuncios_meta import PideCuenta, pausa, pendientes, recoger_empresa
+        from radar.anuncios_meta import (TESTIGO_CADA, Bloqueo, PideCuenta, comprobar_testigo, pausa, pendientes,
+                                         recoger_empresa)
         from radar.descarga.cliente import user_agent
 
         lista = pendientes(con, lote_id)
@@ -416,7 +423,14 @@ class Motor:
                         hechas += 1
                         seguidos = 0
                         self.avisar("meta", f"{nombre}: " + (f"{n} anuncios suyos" if n else "sin anuncios suyos"))
-                    except PideCuenta:
+                        self._meta_racha = self._meta_racha + [empresa_id] if n == 0 else []
+                        if len(self._meta_racha) >= TESTIGO_CADA:
+                            await asyncio.sleep(pausa())
+                            self.meta.poner("trabajando", f"{len(self._meta_racha)} seguidas sin anuncios: compruebo"
+                                                          " con una que sí anuncia")
+                            racha, self._meta_racha = self._meta_racha, []
+                            await comprobar_testigo(con, contexto, racha, avisar=lambda _t: None)
+                    except (PideCuenta, Bloqueo):
                         raise
                     except Exception as error:  # una empresa que falla queda anotada y se reintenta más tarde
                         seguidos += 1

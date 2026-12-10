@@ -1156,7 +1156,7 @@ def anuncios_meta(
     """Lee la Biblioteca de anuncios de Meta de las empresas del lote (activos e inactivos; docs/05)."""
     import asyncio
 
-    from radar.anuncios_meta import PideCuenta, pendientes, recoger_lote
+    from radar.anuncios_meta import Bloqueo, PideCuenta, pendientes, recoger_lote
     from radar.descarga.cliente import user_agent
     from radar.importar import id_de_lote
 
@@ -1183,6 +1183,8 @@ def anuncios_meta(
     except PideCuenta as error:
         _fallar(ErrorRadar(f"Facebook pide iniciar sesión o verificar la cuenta ({error}): parado. Lo buscado queda"
                            " guardado; vuelve a probar dentro de unas horas."))
+    except Bloqueo as error:
+        _fallar(ErrorRadar(f"Facebook no enseña resultados ({error}): parado. Vuelve a probar dentro de unas horas."))
     typer.echo(f"Listo: {cuenta['empresas']} empresas buscadas, {cuenta['anuncios']} anuncios,"
                f" {cuenta['sin_anuncios']} sin anuncios, {cuenta['errores']} con error (se reintentan más tarde).")
 

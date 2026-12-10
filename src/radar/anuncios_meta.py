@@ -11,6 +11,7 @@ cubre solo esta ruta. Las funciones de texto de este módulo no tocan la red: se
 """
 
 import asyncio
+import json
 import random
 import re
 import sqlite3
@@ -251,6 +252,50 @@ def _pide_cuenta(url: str) -> bool:
     return any(p in url for p in PANTALLAS_DE_CUENTA)
 
 
+class Bloqueo(Exception):
+    """Facebook contesta «ningún anuncio» incluso a una empresa que sabemos que anuncia (el testigo): no es que
+    nadie anuncie, es que no enseña resultados. Las búsquedas de la racha vuelven a la cola."""
+
+
+# Visto el 2026-12-10: desde una hora, la Biblioteca contestó «No hay ningún anuncio» a todo (1.527 empresas
+# seguidas, cuando antes anunciaba una de cada seis). Una página así no se distingue de una empresa que de verdad no
+# anuncia; por eso, tras TESTIGO_CADA «sin anuncios» seguidos, se busca una empresa que sí anuncia.
+TESTIGO_CADA = 20
+
+
+def testigo(con: sqlite3.Connection) -> tuple[int, str, str | None] | None:
+    """La empresa con más anuncios suyos guardados (id, nombre, dominio), o None si aún no hay ninguna."""
+    f = con.execute("SELECT e.id, e.nombre, e.dominio FROM anuncios_meta_busquedas b JOIN empresas e ON e.id ="
+                    " b.empresa_id WHERE b.resultado = 'con_anuncios' AND e.nombre IS NOT NULL"
+                    " ORDER BY b.anuncios DESC, e.id LIMIT 1").fetchone()
+    return (f[0], f[1], f[2]) if f else None
+
+
+async def comprobar_testigo(con: sqlite3.Connection, contexto, racha: list[int], avisar=print) -> None:
+    """Busca el testigo. Si Facebook tampoco le enseña anuncios, devuelve a la cola las empresas de la racha (las
+    «sin anuncios» seguidas) y lanza Bloqueo. Sin testigo no se comprueba nada."""
+    t = testigo(con)
+    if t is None:
+        return
+    pagina = await contexto.new_page()
+    try:
+        propios, _todos = await buscar_propios(pagina, t[1], palabras_de_busqueda(t[1], t[2]), avisar)
+    finally:
+        await pagina.close()
+    if propios:
+        avisar(f"Comprobación: {t[1]} sigue saliendo con anuncios; la racha sin anuncios es real")
+        return
+    devolver_a_la_cola(con, racha)
+    raise Bloqueo(f"la Biblioteca no enseña ni los anuncios de {t[1]}; {len(racha)} empresas vuelven a la cola")
+
+
+def devolver_a_la_cola(con: sqlite3.Connection, empresas: list[int]) -> int:
+    """Olvida que estas empresas se buscaron sin anuncios, para que se vuelvan a buscar. Devuelve cuántas."""
+    with con:
+        return con.execute("DELETE FROM anuncios_meta_busquedas WHERE resultado = 'sin_anuncios' AND empresa_id IN"
+                           " (SELECT value FROM json_each(?))", (json.dumps(empresas),)).rowcount
+
+
 class PideCuenta(Exception):
     pass
 
@@ -400,13 +445,14 @@ async def _recoger(con: sqlite3.Connection, pagina, empresa_id: int, nombre: str
 async def recoger_lote(con: sqlite3.Connection, lote_id: int, identificador: str, *,
                        limite: int | None = None, avisar=print, parar=lambda: False) -> dict[str, int]:
     """Recorre las empresas del lote que faltan por buscar (una a una, con pausa) y guarda sus anuncios. Se para si
-    Facebook pide cuenta (PideCuenta sale hacia fuera) o si `parar()` lo pide."""
+    Facebook pide cuenta (PideCuenta sale hacia fuera), si deja de enseñar anuncios (Bloqueo) o si `parar()` lo pide."""
     from playwright.async_api import async_playwright
 
     empresas = pendientes(con, lote_id)
     if limite:
         empresas = empresas[:limite]
     cuenta = {"empresas": 0, "anuncios": 0, "sin_anuncios": 0, "errores": 0}
+    racha: list[int] = []  # «sin anuncios» seguidos desde la última comprobación con el testigo
     async with async_playwright() as p:
         navegador = await p.chromium.launch(headless=True)
         contexto = await navegador.new_context(user_agent=identificador, locale="es-ES")
@@ -421,7 +467,12 @@ async def recoger_lote(con: sqlite3.Connection, lote_id: int, identificador: str
                     cuenta["empresas"] += 1
                     cuenta["anuncios"] += n
                     cuenta["sin_anuncios"] += n == 0
-                except PideCuenta:
+                    racha = racha + [empresa_id] if n == 0 else []
+                    if len(racha) >= TESTIGO_CADA:
+                        await asyncio.sleep(pausa())
+                        await comprobar_testigo(con, contexto, racha, avisar)
+                        racha = []
+                except (PideCuenta, Bloqueo):
                     raise
                 except Exception as error:  # una empresa que falla no para el lote
                     cuenta["errores"] += 1

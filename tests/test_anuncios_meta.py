@@ -135,3 +135,61 @@ def test_texto_del_anuncio_sale_de_su_tarjeta():
     assert anuncios[0].texto == "Tengo 10 compradores listos para comprar"
     assert anuncios[2].texto == "Compradores reales en Alicante hasta 500.000€\nFB.ME" or \
         anuncios[2].texto.startswith("Compradores reales en Alicante hasta 500.000€")
+
+
+def _empresas_buscadas(con):
+    for i, nombre in ((1, "Habitalia"), (2, "Casas Sur"), (3, "Pisos Norte")):
+        con.execute("INSERT INTO empresas (id, nombre, estado_perfil, creado_en) VALUES (?, ?, 'ok', '2026-12-10')",
+                    (i, nombre))
+    am.anotar(con, 1, "con_anuncios", 4)
+    am.anotar(con, 2, "sin_anuncios")
+    am.anotar(con, 3, "sin_anuncios")
+
+
+class _Contexto:
+    """Navegador simulado: no sale a internet; la página la contesta buscar_propios (también simulada)."""
+
+    async def new_page(self):
+        class Pagina:
+            async def close(self):
+                pass
+        return Pagina()
+
+
+def test_si_ni_el_testigo_sale_con_anuncios_es_un_bloqueo(con, monkeypatch):
+    """2026-12-10: Facebook contestaba «ningún anuncio» a todo. El testigo (la que más anuncia) lo distingue."""
+    import asyncio
+
+    import pytest
+
+    _empresas_buscadas(con)
+    assert am.testigo(con) == (1, "Habitalia", None)
+    buscadas = []
+
+    async def sin_resultados(_pagina, nombre, _claves, _avisar):
+        buscadas.append(nombre)
+        return [], []
+    monkeypatch.setattr(am, "buscar_propios", sin_resultados)
+    with pytest.raises(am.Bloqueo):
+        asyncio.run(am.comprobar_testigo(con, _Contexto(), [2, 3], avisar=lambda _t: None))
+    assert buscadas == ["Habitalia"]
+    quedan = {f[0] for f in con.execute("SELECT empresa_id FROM anuncios_meta_busquedas")}
+    assert quedan == {1}  # las de la racha vuelven a la cola; la que anuncia no se toca
+
+
+def test_si_el_testigo_sale_con_anuncios_la_racha_es_real(con, monkeypatch):
+    import asyncio
+
+    _empresas_buscadas(con)
+
+    async def con_resultados(_pagina, _nombre, _claves, _avisar):
+        return [object()], [object()]
+    monkeypatch.setattr(am, "buscar_propios", con_resultados)
+    asyncio.run(am.comprobar_testigo(con, _Contexto(), [2, 3], avisar=lambda _t: None))
+    assert con.execute("SELECT COUNT(*) FROM anuncios_meta_busquedas").fetchone()[0] == 3
+
+
+def test_sin_testigo_no_se_comprueba(con):
+    import asyncio
+
+    asyncio.run(am.comprobar_testigo(con, None, [2], avisar=lambda _t: None))  # sin empresas que anuncien: nada
