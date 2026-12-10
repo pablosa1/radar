@@ -266,3 +266,12 @@ def test_el_nombre_no_lleva_enlace_visitado():
     assert limpiar_nombre("Casas Mar · Visited link") == "Casas Mar"
     assert limpiar_nombre("Enlace Visitado Inmobiliaria") == "Enlace Visitado Inmobiliaria"  # solo al final
     assert limpiar_nombre(None) is None
+
+
+def test_una_valoracion_no_es_una_direccion():
+    from radar.maps import _sin_valoracion
+
+    assert _sin_valoracion("4,2(51)") is None
+    assert _sin_valoracion("4.9 (380)") is None
+    assert _sin_valoracion("C. Mayor, 3") == "C. Mayor, 3"
+    assert _sin_valoracion(None) is None

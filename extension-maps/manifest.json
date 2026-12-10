@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Radar · Maps",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Lee en Google Maps la información pública de los negocios (nombre, web, dirección, teléfono, tipo y si está cerrado) para la cola de Radar y la manda al panel local.",
   "permissions": ["storage", "alarms", "tabs", "notifications"],
   "host_permissions": ["https://www.google.com/maps/*", "http://127.0.0.1/*", "http://localhost/*"],

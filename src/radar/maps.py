@@ -133,7 +133,7 @@ def negocio_valido(datos) -> dict:
     if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -90 <= lat <= 90 and -180 <= lon <= 180:
         coordenadas = (float(lat), float(lon))
     return {"id_maps": id_de_url(url), "nombre": nombre, "url": url_limpia(url), "web": _web(datos.get("web")),
-            "telefono": telefono, "direccion": _texto(datos.get("direccion"), 300),
+            "telefono": telefono, "direccion": _sin_valoracion(_texto(datos.get("direccion"), 300)),
             "tipo": _texto(datos.get("tipo"), 100), "estado": estado,
             "lat": coordenadas[0] if coordenadas else None, "lon": coordenadas[1] if coordenadas else None}
 
@@ -144,6 +144,10 @@ def _digitos(telefono: str | None) -> str:
 
 # Lo que el navegador añade al nombre de un enlace ya visitado en la lista de resultados («Franco·Enlace visitado»).
 _ENLACE_VISITADO = re.compile(r"\s*·?\s*(Enlace visitado|Visited link)\s*$", re.IGNORECASE)
+
+
+def _sin_valoracion(direccion: str | None) -> str | None:
+    return None if direccion and _VALORACION.match(direccion) else direccion
 
 
 def limpiar_nombre(nombre: str | None) -> str | None:
@@ -193,20 +197,27 @@ def guardar_negocio(con: sqlite3.Connection, n: dict, *, busqueda_id: int | None
 
 # --- Completar las empresas de un lote con su ficha --------------------------------------------------
 
+# Una valoración («4,2(51)», a veces con el icono de la estrella pegado): no es una dirección.
+_VALORACION = re.compile(r"^\d[,.]\d\s*(\(\d[\d.,]*\))?\W*$")
+
+
 def _direccion(n: dict):
     """La dirección de la ficha como dirección de Radar (src/radar/direcciones.py), con sus coordenadas."""
     from radar.direcciones import Direccion, de_texto
 
-    if not n.get("direccion"):
+    texto = n.get("direccion")
+    if texto and _VALORACION.match(texto):
+        texto = None  # la lista de resultados la confundía con la valoración («4,2(51)»): solo valen las coordenadas
+    if not texto and n.get("lat") is None:
         return None
-    encontradas = de_texto(n["direccion"], n["url"], metodo="maps")
+    encontradas = de_texto(texto, n["url"], metodo="maps") if texto else []
     if encontradas:
         d = encontradas[0]
     elif n.get("lat") is not None and (m := geo.municipio_cercano(n["lat"], n["lon"])):
         d = Direccion(municipio=m.nombre, provincia=m.provincia, metodo="maps", url=n["url"])
     else:
         return None
-    d.evidencia = f"su ficha de Google Maps: {n['direccion']}"[:300]
+    d.evidencia = f"su ficha de Google Maps: {texto or 'sus coordenadas'}"[:300]
     d.confianza = "alta"
     if n.get("lat") is not None:
         d.lat, d.lon, d.precision = n["lat"], n["lon"], "exacta"

@@ -396,6 +396,7 @@ class ResumenDirecciones:
     con_calle: int = 0
     exactas: int = 0       # con coordenadas de su web
     sin_web: int = 0       # perfil distinto de ok o sin portada guardada
+    de_maps: int = 0       # la web tenía otra, pero se queda la de su ficha de Google Maps (en la zona)
     errores: int = 0
 
 
@@ -406,13 +407,67 @@ def empresas_para_direcciones(con: sqlite3.Connection, lote_id: int, limite: int
     return ids[:limite] if limite is not None else ids
 
 
+def zona_del_lote(con: sqlite3.Connection, lote_id: int) -> set[int]:
+    """Los códigos de provincia donde trabaja el cliente del lote (los de sus servicios con zona), o vacío."""
+    from radar.automatico import provincias_del_cliente
+    from radar.config import cargar_ficha
+    from radar.zonas import codigo_provincia
+
+    lote = con.execute("SELECT cliente FROM lotes WHERE id = ?", (lote_id,)).fetchone()
+    ficha = cargar_ficha(lote["cliente"]) if lote and lote["cliente"] else None
+    codigos = {codigo_provincia(p) for p in provincias_del_cliente(ficha or {})}
+    return {c for c in codigos if c is not None}
+
+
+def provincia_de(d: Direccion | dict) -> int | None:
+    """El código de provincia de una dirección: por su código postal, su provincia o sus coordenadas."""
+    from radar.zonas import codigo_provincia
+
+    campo = d.get if isinstance(d, dict) else (lambda nombre: getattr(d, nombre))
+    cp = campo("codigo_postal")
+    if cp and len(cp) == 5 and cp.isdigit():
+        return int(cp[:2])
+    if campo("provincia") and (codigo := codigo_provincia(campo("provincia"))):
+        return codigo
+    if campo("lat") is not None and campo("lon") is not None:
+        m = geo.municipio_cercano(campo("lat"), campo("lon"))
+        return codigo_provincia(m.provincia) if m else None
+    return None
+
+
+def direccion_de_maps(con: sqlite3.Connection, empresa_id: int) -> Direccion | None:
+    """La dirección de la ficha de Google Maps de la empresa: la guardada o, si la web la sustituyó, la de su ficha."""
+    from radar.maps import _direccion
+
+    for n in con.execute("SELECT * FROM maps_negocios WHERE empresa_id = ? ORDER BY ficha_en IS NULL, id",
+                         (empresa_id,)):
+        if (d := _direccion(dict(n))) is not None:
+            return d
+    return None
+
+
+def gana_la_web(de_maps: dict, de_web: Direccion, zona: set[int]) -> bool:
+    """Si la dirección de la web sustituye a la de la ficha de Google Maps (decisión del usuario, 2026-12-10).
+    La de Maps es la del local que se ve en el mapa; la de la web a menudo es la de la central de una franquicia
+    («Best House Ontinyent» → Paseo de la Castellana, Madrid). Solo gana la web si la de Maps queda fuera de la zona
+    de trabajo del cliente y la suya dentro."""
+    return bool(zona) and provincia_de(de_maps) not in zona and provincia_de(de_web) in zona
+
+
 def procesar_empresa(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: int,
-                     resumen: ResumenDirecciones) -> Direccion | None:
+                     resumen: ResumenDirecciones, zona: set[int] | None = None) -> Direccion | None:
     ctx = cargar_contexto(con, cache_paginas, empresa_id)
     if ctx.falta_web():
         resumen.sin_web += 1
         return None
     d = extraer(ctx)
+    de_maps = direccion_de_maps(con, empresa_id)
+    if d is not None and de_maps is not None and not gana_la_web(vars(de_maps), d, zona or set()):
+        with con:
+            guardar(con, empresa_id, de_maps)  # se queda (o vuelve) la de su ficha de Google Maps
+        resumen.procesadas += 1
+        resumen.de_maps += 1
+        return None
     with con:
         guardar(con, empresa_id, d)
     resumen.procesadas += 1
@@ -427,10 +482,11 @@ def ejecutar_direcciones(con: sqlite3.Connection, lote_id: int, cache_paginas: C
                          avisar: Callable[[str, str], None] = lambda *_: None) -> ResumenDirecciones:
     inicio = ahora()
     resumen = ResumenDirecciones()
+    zona = zona_del_lote(con, lote_id)
     for empresa_id in empresas_para_direcciones(con, lote_id, limite):
         dominio = con.execute("SELECT dominio FROM empresas WHERE id = ?", (empresa_id,)).fetchone()["dominio"]
         try:
-            d = procesar_empresa(con, cache_paginas, empresa_id, resumen)
+            d = procesar_empresa(con, cache_paginas, empresa_id, resumen, zona)
         except Exception as error:  # una web rara no debe parar el lote
             resumen.errores += 1
             avisar(dominio, f"error interno: {type(error).__name__}: {error}")

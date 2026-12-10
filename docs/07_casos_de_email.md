@@ -149,7 +149,7 @@ Van en el orden en que Radar los elige. En cada uno: **qué hemos visto** y **po
 - Entrar por: le falta tiempo o un sistema, no ganas. «Se nota que cuando publicáis lo hacéis bien, pero hay semanas sin nada…».
 
 **`contenido_premium` · Vende inmuebles caros**
-- Visto: el precio medio de lo que vende pasa de 400.000 €.
+- Visto: el precio medio de lo que vende llega a 350.000 €.
 - Entrar por: una vivienda cara se vende por la imagen. Producción más cuidada: vídeo, dron, recorridos.
 
 **`contenido_cartera_sin_video` · Muchos inmuebles y ninguno con vídeo**

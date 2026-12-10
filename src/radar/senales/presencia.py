@@ -433,7 +433,7 @@ def _euros(cantidad: float) -> str:
 
 
 @senal("CARTERA_PREMIUM", "Inmuebles caros",
-       "Precio medio de venta de las fichas de inmueble leídas desde 400.000 € (producción más cuidada).")
+       "Precio medio de venta de las fichas de inmueble leídas desde 350.000 € (producción más cuidada).")
 def cartera_premium(ctx: Contexto) -> Observacion:
     if motivo := _sin_fichas(ctx):
         return desconocido(motivo)

@@ -82,7 +82,8 @@
       .replace(/\s*·?\s*(Enlace visitado|Visited link)\s*$/i, "").trim();
     if (!nombre) return null;
     const web = articulo.querySelector('a[data-value="Sitio web"], a[data-value="Website"], a[aria-label^="Visitar el sitio web"], a[aria-label^="Visit "]');
-    const lineas = (articulo.innerText || articulo.textContent || "").split("\n").map((l) => l.trim())
+    // Los iconos de Maps son caracteres de uso privado («4,2(51)» + estrella): fuera, o la valoración pasa por dirección.
+    const lineas = (articulo.innerText || articulo.textContent || "").split("\n").map((l) => l.replace(/[\ue000-\uf8ff]/g, "").trim())
       .filter((l) => l && l !== nombre && !VALORACION.test(l) && !BOTONES.test(l));
     let tipo = null, direccion = null, telefono = null, estado = "abierto";
     lineas.forEach((linea, i) => {

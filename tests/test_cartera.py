@@ -194,9 +194,11 @@ def test_fotos_y_video_de_la_ficha():
 def test_cartera_premium():
     caro = senal("CARTERA_PREMIUM", con_fichas(ficha_html("520.000 €"), ficha_html("450.000 €"), ficha_html("950 €/mes")))
     assert (caro.valor, caro.confianza) == (True, "alta")
-    assert caro.evidencia == "precio medio de 2 inmuebles en venta: 485.000 € (desde 400.000 €)"  # el alquiler no cuenta
+    assert caro.evidencia == "precio medio de 2 inmuebles en venta: 485.000 € (desde 350.000 €)"  # el alquiler no cuenta
     normal = senal("CARTERA_PREMIUM", con_fichas(ficha_html("245.000 €"), ficha_html("180.000 €")))
     assert normal.valor is False  # el precio del menú (90.000) y el de «similares» (1.200.000) no cuentan
+    justo = senal("CARTERA_PREMIUM", con_fichas(ficha_html("380.000 €"), ficha_html("320.000 €")))
+    assert justo.valor is True  # media 350.000 €: desde el 2026-12-10 cuenta como cara
     assert senal("CARTERA_PREMIUM", contexto()).valor is None  # sin fichas leídas
 
 
