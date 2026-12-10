@@ -49,7 +49,10 @@ async function iniciar() {
   }
   const estado = await pedir({ tipo: "estado" });
   pintar(estado);
-  await cargarLotes(estado.lote);
+  // Si aún no ha buscado ninguno, se propone el lote principal del modo automático (los lotes vienen del más nuevo
+  // al más viejo, y el más nuevo puede ser uno vacío).
+  const orden = estado.lote ? null : await pedir({ tipo: "orden" }).catch(() => null);
+  await cargarLotes(estado.lote || (orden && orden.lote));
 }
 
 $("guardar").addEventListener("click", async () => {

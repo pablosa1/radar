@@ -287,6 +287,7 @@ chrome.runtime.onMessage.addListener((mensaje, remitente, responder) => {
   (async () => {
     if (mensaje.tipo === "estado") return leerEstado();
     if (mensaje.tipo === "lotes") return panel("/api/extension/lotes");
+    if (mensaje.tipo === "orden") return panel("/api/extension/orden");
     if (mensaje.tipo === "empezar") return empezar(mensaje.lote);
     if (mensaje.tipo === "parar") {
       const estado = await leerEstado();
