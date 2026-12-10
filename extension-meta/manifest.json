@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Radar · Meta",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Busca en la Biblioteca de anuncios de Meta los anuncios de las empresas de la cola de Radar (estado, fechas, identificador y alcance en la UE) y manda el texto de la página al panel local.",
   "permissions": ["storage", "alarms", "tabs", "notifications", "webRequest"],
   "host_permissions": ["https://www.facebook.com/ads/library/*", "http://127.0.0.1/*", "http://localhost/*"],

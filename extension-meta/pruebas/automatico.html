@@ -12,7 +12,8 @@
   const peticiones = [];
   const notificaciones = [];
   const respuestas = {};
-  const pagina = { url: "https://www.facebook.com/ads/library/?q=x", leer: null, cifras: null };
+  const pagina = { url: "https://www.facebook.com/ads/library/?q=x", leer: null, cifras: null, viejas: 0,
+                  preguntas: [], fija: false };
   const nada = { addListener() {}, removeListener() {} };
   let alCargar = null;
   window.chrome = {
@@ -33,9 +34,19 @@
     webRequest: { onCompleted: nada },
     tabs: {
       get: async () => ({ url: pagina.url }), create: async () => ({ id: 1 }),
-      update: async () => { setTimeout(() => alCargar && alCargar(1, { status: "complete" }, { url: pagina.url }), 1); },
+      update: async (_id, { url }) => {
+        // Primero avisa la página anterior de que acabó (como hace Facebook a veces) y luego la pedida.
+        const antes = pagina.url;
+        if (!pagina.fija) pagina.url = url;
+        setTimeout(() => alCargar && alCargar(1, { status: "complete" }, { url: antes }), 1);
+        setTimeout(() => alCargar && alCargar(1, { status: "complete" }, { url: pagina.url }), 3);
+      },
       onUpdated: { addListener: (f) => { alCargar = f; }, removeListener: () => { alCargar = null; } },
-      sendMessage: async (_id, m) => (m.tipo === "leer" ? pagina.leer : pagina.cifras),
+      sendMessage: async (_id, m) => {
+        pagina.preguntas.push(m);
+        if (m.tipo !== "leer") return pagina.cifras;
+        return pagina.viejas-- > 0 ? { estado: "otra" } : pagina.leer;  // la página anterior aún contesta
+      },
     },
   };
   window.fetch = async (url, opciones = {}) => {
@@ -76,8 +87,11 @@
   respuestas["/api/extension/meta/cifras"] = { resumen: "cifras de 1 anuncios" };
   pagina.leer = { estado: "pagina", texto: "Identificador de la biblioteca: 11" };
   pagina.cifras = { estado: "cifras", detalles: [{ id: "11", texto: "Identificador de la biblioteca: 11\nAlcance\n5" }] };
+  pagina.viejas = 1;
   con({ corriendo: true });
   await siguiente();
+  prueba("pregunta a la página por la búsqueda pedida y espera a que conteste la nueva",
+    pagina.preguntas.filter((m) => m.tipo === "leer").map((m) => m.q).join(",") === "Pisos,Pisos,pisos-ejemplo");
   const busquedas = peticiones.filter((p) => p.ruta === "/api/extension/meta/busqueda").map((p) => p.cuerpo.intento);
   prueba("prueba la segunda búsqueda si la primera no es suya", busquedas.join(",") === "0,1");
   prueba("lee las cifras y las manda al panel", rutas().includes("/api/extension/meta/cifras")
@@ -104,11 +118,13 @@
   // Facebook lleva a iniciar sesión.
   respuestas["/api/extension/meta/siguiente"] = { tarea, quedan: 5 };
   pagina.url = "https://www.facebook.com/login/?next=x";
+  pagina.fija = true;
   con({ corriendo: true });
   await siguiente();
   prueba("si Facebook pide iniciar sesión, se para", almacen.estado.motivo === "sesion"
     && !rutas().includes("/api/extension/meta/busqueda"));
   pagina.url = "https://www.facebook.com/ads/library/?q=x";
+  pagina.fija = false;
 
   // HTTP 429 en la pestaña.
   sesion.limite = { pestana: 1, en: Date.now() + 60000 };

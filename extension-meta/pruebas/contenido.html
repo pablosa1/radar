@@ -64,6 +64,8 @@
     li.textContent = (bien ? "ok · " : "FALLO · ") + nombre;
     document.getElementById("salida").append(li);
   }
+  const vieja = await pedir({ tipo: "leer", q: "otra empresa" });
+  prueba("si la página no es la de la búsqueda pedida, lo dice y no la lee", vieja.estado === "otra");
   const leido = await pedir({ tipo: "leer" });
   const vistos = (leido.texto.match(/Identificador de la biblioteca/g) || []).length;
   prueba("baja por la lista hasta que no cargan más → " + vistos + " anuncios", leido.estado === "pagina" && vistos >= 6);

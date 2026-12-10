@@ -87,14 +87,26 @@ const enviar = (ruta, cuerpo) => panel(ruta, { method: "POST", body: JSON.string
 
 // --- Pestaña de la Biblioteca -----------------------------------------------------------------------
 
-function esperarCarga(pestanaId) {
+/** Lo que se busca en una dirección de la Biblioteca (su «q»): así se sabe si la pestaña ya enseña esa búsqueda. */
+function buscado(url) {
+  try {
+    return new URL(url).searchParams.get("q");
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Espera a que la pestaña termine de cargar `url` (no la página anterior, que puede avisar de que acabó tarde). */
+function esperarCarga(pestanaId, url) {
   return new Promise((resolver, rechazar) => {
     const plazo = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(escuchar);
       rechazar(new Error("la página tardó demasiado en cargar"));
     }, ESPERA_CARGA);
     function escuchar(id, cambio, pestana) {
-      if (id === pestanaId && cambio.status === "complete" && /^https:/.test(pestana.url || "")) {
+      const destino = pestana.url || "";
+      const llego = /^https:/.test(destino) && (buscado(destino) === buscado(url) || !BIBLIOTECA.test(destino));
+      if (id === pestanaId && cambio.status === "complete" && llego) {
         clearTimeout(plazo);
         chrome.tabs.onUpdated.removeListener(escuchar);
         resolver();
@@ -108,7 +120,7 @@ async function abrir(estado, url) {
   if (estado.pestana !== null) {
     try {
       await chrome.tabs.get(estado.pestana);
-      const carga = esperarCarga(estado.pestana);
+      const carga = esperarCarga(estado.pestana, url);
       await chrome.tabs.update(estado.pestana, { url });
       await carga;
       return estado.pestana;
@@ -118,7 +130,7 @@ async function abrir(estado, url) {
   }
   const pestana = await chrome.tabs.create({ url: "about:blank", active: false });
   estado.pestana = pestana.id;
-  const carga = esperarCarga(pestana.id);
+  const carga = esperarCarga(pestana.id, url);
   await chrome.tabs.update(pestana.id, { url });
   await carga;
   return pestana.id;
@@ -171,12 +183,17 @@ async function leerBusqueda(estado, tarea, intento) {
   const parada = await bloqueo(pestana);
   if (parada) return { parada };
   let leido;
-  try {
-    leido = await pedir(pestana, { tipo: "leer" }, ESPERA_LISTA);
-  } catch (error) {  // en la página de error del 429 no corre contenido.js: no contesta
-    if (await limiteDesde(pestana, inicio)) return { parada: "limite" };
-    throw error;
-  }
+  const hasta = Date.now() + ESPERA_LISTA;
+  do {  // la página anterior puede seguir contestando un momento: se pregunta hasta que conteste la buscada
+    try {
+      leido = await pedir(pestana, { tipo: "leer", q: buscado(tarea.urls[intento]) }, Math.max(1000, hasta - Date.now()));
+    } catch (error) {  // en la página de error del 429 no corre contenido.js: no contesta
+      if (await limiteDesde(pestana, inicio)) return { parada: "limite" };
+      throw error;
+    }
+    if (leido.estado === "otra") await new Promise((ok) => setTimeout(ok, 2000));
+  } while (leido.estado === "otra" && Date.now() < hasta);
+  if (leido.estado === "otra") throw new Error("la pestaña no llegó a enseñar la búsqueda");
   if (await limiteDesde(pestana, inicio)) return { parada: "limite" };
   if (leido.estado !== "pagina") throw new Error(leido.motivo || "no se pudo leer la página");
   return enviar("/api/extension/meta/busqueda",

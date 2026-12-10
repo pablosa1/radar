@@ -27,12 +27,20 @@
   const texto = (nodo) => (nodo && nodo.innerText) || "";
   const tarjetas = () => (texto(document.body).match(/Identificador de la biblioteca/g) || []).length;
 
-  async function leer() {
+  async function leer(q) {
+    // Solo contesta la página de la búsqueda pedida: la anterior puede seguir viva un momento al cambiar de dirección.
+    if (typeof q === "string" && new URL(location.href).searchParams.get("q") !== q) return { estado: "otra" };
     const inicio = Date.now();
+    let salio = false;
     while (Date.now() - inicio < ESPERA_RESULTADOS) {
-      if (tarjetas() || SIN_RESULTADOS.test(texto(document.body))) break;
+      if (tarjetas() || SIN_RESULTADOS.test(texto(document.body))) {
+        salio = true;
+        break;
+      }
       await espera(1000);
     }
+    // Sin anuncios ni el aviso de que no hay: la lista no cargó. No es «sin anuncios»: se reintenta más tarde.
+    if (!salio) return { estado: "error", motivo: "la Biblioteca no enseñó la lista de anuncios" };
     let antes = -1;
     for (let i = 0; i < VUELTAS; i++) {
       const ahora = tarjetas();
@@ -99,7 +107,7 @@
 
   chrome.runtime.onMessage.addListener((mensaje, _remitente, responder) => {
     if (!mensaje || (mensaje.tipo !== "leer" && mensaje.tipo !== "cifras")) return false;
-    const trabajo = mensaje.tipo === "leer" ? leer() : cifras(Array.isArray(mensaje.ids) ? mensaje.ids : []);
+    const trabajo = mensaje.tipo === "leer" ? leer(mensaje.q) : cifras(Array.isArray(mensaje.ids) ? mensaje.ids : []);
     trabajo.then(responder, (error) => responder({ estado: "error", motivo: String(error) }));
     return true;  // respuesta asíncrona
   });
