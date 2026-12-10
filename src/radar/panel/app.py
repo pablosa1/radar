@@ -21,7 +21,9 @@ import json
 import re
 import secrets
 import tempfile
+import time
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -43,8 +45,10 @@ CARPETA = Path(__file__).parent
 API_EXTENSION = "/api/extension/"
 MAX_JSON_EXTENSION = 512 * 1024
 CARPETA_EXTENSION = CARPETA.parents[2] / "extension-instagram"
+CARPETA_EXTENSION_MAPS = CARPETA.parents[2] / "extension-maps"
 COOKIE = "radar_panel"
 MAX_FORMULARIO = 2 * 1024 * 1024  # 2 MB: de sobra para pegar un CSV de exclusiones
+MAX_CSV = 30 * 1024 * 1024  # 30 MB: un CSV de empresas que se sube desde la página de lotes
 GRUPOS = ("A", "B", "C", "descartada")
 _ARCHIVO_CSV = re.compile(r"^[\w.-]+\.csv$")
 
@@ -100,8 +104,14 @@ def numero_es(valor, decimales: int = 0) -> str:
     return _num(float(valor), decimales)
 
 
-def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -> FastAPI:
+def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), automatico: bool = False) -> FastAPI:
+    """El panel. Con `automatico`, arranca también el modo automático (src/radar/automatico.py): solo `radar panel`;
+    las pruebas no lo arrancan."""
     app = FastAPI(title="Radar", docs_url=None, redoc_url=None, openapi_url=None)
+    if automatico:
+        from radar.automatico import motor
+
+        motor().arrancar()
     plantillas = Jinja2Templates(directory=str(CARPETA / "templates"))
     plantillas.env.filters["num"] = numero_es
     plantillas.env.filters["enlace"] = lambda url: datos.enlace_seguro(url) or "#"
@@ -146,7 +156,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
             return respuesta
         if not _igual(request.cookies.get(COOKIE, ""), token):
             return PlainTextResponse(
-                "Acceso no autorizado. Abre el panel con la dirección que muestra `radar panel`"
+                "Acceso no autorizado. Abre Radar con doble clic en «Abrir Radar.bat» (o la dirección que muestra `radar panel`)"
                 " (lleva el token).", status_code=403)
         if request.method not in ("GET", "HEAD"):
             # El origen tiene que ser exactamente este panel (host y puerto): otra web servida en
@@ -171,8 +181,61 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
     # 1. Lotes -------------------------------------------------------------------------------------
     @app.get("/", response_class=HTMLResponse)
     def ver_lotes(request: Request):
+        from radar.config import carpeta_clientes
+
+        clientes = sorted(r.stem for r in carpeta_clientes().glob("*.yaml"))
         with _bd() as con:
-            return pagina(request, "lotes.html", lotes=datos.lotes(con), seccion="lotes")
+            return pagina(request, "lotes.html", lotes=datos.lotes(con), clientes=clientes, seccion="lotes")
+
+    @app.post("/lotes/importar")
+    async def importar_lote(request: Request, cliente: str = "", lote: str = "", archivo: str = ""):
+        """El CSV llega tal cual en el cuerpo (lo manda la página con fetch): así se detectan su codificación y su
+        separador igual que con `radar importar`. Se escribe en datos/importados/, se importa y se borra: no queda
+        ninguna copia (podría tener datos de personas que «Borrar a una persona» no limpiaría)."""
+        longitud = request.headers.get("content-length", "")
+        if longitud.isdigit() and int(longitud) > MAX_CSV:
+            return JSONResponse({"error": "El archivo es demasiado grande (máximo 30 MB)"}, status_code=413)
+        cuerpo = bytearray()
+        async for trozo in request.stream():
+            cuerpo += trozo
+            if len(cuerpo) > MAX_CSV:
+                return JSONResponse({"error": "El archivo es demasiado grande (máximo 30 MB)"}, status_code=413)
+        return await run_in_threadpool(_importar_lote, bytes(cuerpo), cliente, lote, archivo)
+
+    def _importar_lote(cuerpo: bytes, cliente: str, lote: str, archivo: str):
+
+        from radar.config import carpeta_datos, cargar_ficha
+        from radar.importar import importar_csv
+
+        lote = " ".join(lote.split())
+        try:
+            if not cuerpo.strip():
+                raise ErrorRadar("El archivo está vacío")
+            if not lote or len(lote) > 60:
+                raise ErrorRadar("Pon un nombre al lote (como mucho 60 letras)")
+            if cargar_ficha(cliente) is None:
+                raise ErrorRadar(f"No existe la ficha del cliente «{cliente}» en clientes/")
+            carpeta = carpeta_datos() / "importados"
+            carpeta.mkdir(parents=True, exist_ok=True)
+            base = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(archivo or "lote.csv").name).strip("-.") or "lote"
+            ruta = carpeta / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}_{base[:80]}"
+            if ruta.suffix.lower() != ".csv":
+                ruta = ruta.with_name(ruta.name + ".csv")
+            ruta.write_bytes(cuerpo)
+            try:
+                with _bd() as con:
+                    r = importar_csv(con, ruta, cliente.strip().lower(), lote)
+                    lote_id = con.execute("SELECT id FROM lotes WHERE nombre = ?", (r.lote,)).fetchone()[0]
+            finally:
+                ruta.unlink(missing_ok=True)
+        except ErrorRadar as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
+        texto = (f"Lote «{r.lote}»: {r.filas} filas · {r.empresas_con_web} con web ({r.empresas_nuevas} nuevas,"
+                 f" {r.empresas_reutilizadas} ya conocidas) · {r.sin_web} sin web · {r.excluidas} excluidas"
+                 f" · {r.duplicadas_en_archivo} repetidas en el archivo"
+                 + (f" · {r.ya_en_lote} ya estaban en el lote" if r.ya_en_lote else "")
+                 + ". Ahora pásale el enriquecimiento.")
+        return {"ok": True, "destino": avisar(f"/lotes/{lote_id}", texto).headers["location"]}
 
     # 2. Empresas del lote ------------------------------------------------------------------------
     @app.get("/lotes/{lote_id}", response_class=HTMLResponse)
@@ -188,8 +251,9 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         senal_modo = senal_modo if senal_modo in datos.MODOS_SENAL else "alguna"
         with _bd() as con:
             tabla = datos.tabla_lote(con, lote_id, zona=zona, senal_modo=senal_modo, buscar=buscar, **elegidos)
+            metricas = datos.metricas_lote(con, tabla)
         return pagina(request, "lote.html", t=tabla, seccion="lotes", grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
-                      mapa=datos.datos_mapa(tabla), contactos=datos.CONTACTOS, opciones=datos.opciones_filtros(tabla),
+                      mapa=datos.datos_mapa(tabla), metricas=metricas, consulta=request.url.query, contactos=datos.CONTACTOS, opciones=datos.opciones_filtros(tabla),
                       filtro=elegidos | {"zona": zona if tabla.zona else "", "senal_modo": senal_modo,
                                          "buscar": buscar.strip()})
 
@@ -228,7 +292,51 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
 
         with _bd() as con:
             return pagina(request, "extension.html", token=token_extension(), carpeta=str(CARPETA_EXTENSION),
-                          lotes=datos.lotes(con), panel=str(request.base_url).rstrip("/"), seccion="extension")
+                          lotes=datos.lotes(con), panel=str(request.base_url).rstrip("/"), seccion="extension",
+                          ext=_estado_extension("instagram"))
+
+    estado_extensiones: dict[str, dict] = {}  # lo último que contó cada extensión (se pierde al cerrar el panel)
+
+    @app.post(API_EXTENSION + "estado")
+    async def extension_estado(request: Request):
+        leido = await _json_extension(request)
+        if isinstance(leido, JSONResponse):
+            return leido
+        nombre = leido.get("extension")
+        if nombre not in ("instagram", "maps"):
+            return JSONResponse({"error": "Extensión desconocida"}, status_code=400)
+
+        def entero(clave: str) -> int:
+            valor = leido.get(clave)
+            return valor if isinstance(valor, int) and not isinstance(valor, bool) and 0 <= valor < 10**7 else 0
+
+        def texto(valor, maximo: int = 300) -> str:
+            return " ".join(valor.split())[:maximo] if isinstance(valor, str) else ""
+
+        registro = leido.get("registro") if isinstance(leido.get("registro"), list) else []
+        estado_extensiones[nombre] = {
+            "corriendo": leido.get("corriendo") is True, "indice": entero("indice"), "total": entero("total"),
+            "hechos": entero("hechos"), "errores": entero("errores"), "aviso": texto(leido.get("aviso")),
+            "reanuda": texto(leido.get("reanuda"), 40),
+            "registro": [texto(r) for r in registro[:8] if isinstance(r, str)],
+            "visto": datetime.now().strftime("%H:%M:%S"), "visto_ts": time.time()}
+        return {"ok": True}
+
+    def _estado_extension(nombre: str) -> dict | None:
+        e = estado_extensiones.get(nombre)
+        if e is None:
+            return None
+        minutos = int((time.time() - e["visto_ts"]) // 60)
+        # Si lleva más de 5 minutos sin contar nada mientras «corría», Chrome se cerró o la extensión se paró.
+        return {**e, "minutos": minutos, "callada": e["corriendo"] and minutos >= 5}
+
+    @app.get(API_EXTENSION + "orden")
+    def extension_orden():
+        """Lo que preguntan las extensiones cada minuto: si hay modo automático y con qué lote."""
+        from radar.automatico import orden
+
+        with _bd() as con:
+            return orden(con)
 
     @app.get(API_EXTENSION + "lotes")
     def extension_lotes():
@@ -275,7 +383,10 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         try:
             with _bd() as con:
                 resumen, leer = guardar_busqueda(con, empresa_id, leido)
-                return {"ok": True, "resumen": resumen, "leer": leer}
+                # Cuántas encajaron: la extensión solo busca el nombre de la web si no encajó ninguna.
+                encajan = con.execute("SELECT encajan FROM instagram_busquedas WHERE empresa_id = ?"
+                                      " ORDER BY id DESC LIMIT 1", (empresa_id,)).fetchone()[0]
+                return {"ok": True, "resumen": resumen, "leer": leer, "encajan": encajan}
         except ErrorRadar as error:
             return JSONResponse({"error": str(error)}, status_code=400)
 
@@ -287,6 +398,331 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
                 return {"ok": True, "resumen": guardar(con, empresa_id, usuario, leido)}
         except ErrorRadar as error:
             return JSONResponse({"error": str(error)}, status_code=400)
+
+    # Extensión de Google Maps (docs/05; src/radar/maps.py) ---------------------------------------
+    @app.get(API_EXTENSION + "maps/cola")
+    def extension_maps_cola(lote: int | None = None):
+        from radar.automatico import orden
+        from radar.maps import tareas as tareas_maps
+
+        with _bd() as con:
+            if lote is not None:
+                datos.lote_por_id(con, lote)
+            # Con el modo automático encendido para ese lote, primero se barre la zona y después sus fichas.
+            primero = orden(con)["lote"] == lote and lote is not None
+            return {"lote": lote, "tareas": tareas_maps(con, lote, busquedas_primero=primero)}
+
+    async def _json_extension(request: Request) -> dict | JSONResponse:
+        longitud = request.headers.get("content-length", "")
+        cuerpo = await request.body()
+        if (longitud.isdigit() and int(longitud) > MAX_JSON_EXTENSION) or len(cuerpo) > MAX_JSON_EXTENSION:
+            return JSONResponse({"error": "Demasiados datos"}, status_code=413)
+        try:
+            leido = json.loads(cuerpo)
+        except ValueError:
+            return JSONResponse({"error": "JSON no válido"}, status_code=400)
+        return leido if isinstance(leido, dict) else JSONResponse({"error": "JSON no válido"}, status_code=400)
+
+    @app.post(API_EXTENSION + "maps/ficha")
+    async def extension_maps_ficha(request: Request):
+        leido = await _json_extension(request)
+        if isinstance(leido, JSONResponse):
+            return leido
+        try:
+            empresa_id = int(leido["empresa_id"])
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "JSON no válido"}, status_code=400)
+        return await run_in_threadpool(_extension_maps, "ficha", empresa_id, leido)
+
+    @app.post(API_EXTENSION + "maps/busqueda")
+    async def extension_maps_busqueda(request: Request):
+        leido = await _json_extension(request)
+        if isinstance(leido, JSONResponse):
+            return leido
+        try:
+            busqueda_id = int(leido["busqueda_id"])
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "JSON no válido"}, status_code=400)
+        return await run_in_threadpool(_extension_maps, "busqueda", busqueda_id, leido)
+
+    def _extension_maps(tipo: str, ident: int, leido: dict):
+        from radar.maps import guardar_busqueda as guardar_busqueda_maps, guardar_ficha
+
+        try:
+            with _bd() as con:
+                guardar = guardar_ficha if tipo == "ficha" else guardar_busqueda_maps
+                return {"ok": True, "resumen": guardar(con, ident, leido)}
+        except ErrorRadar as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
+
+    @app.get("/maps", response_class=HTMLResponse)
+    def ver_maps(request: Request):
+        from radar.config import carpeta_clientes
+        from radar.maps import resumen as resumen_maps
+
+        from radar.instagram_extension import token as token_extension
+
+        clientes = sorted(r.stem for r in carpeta_clientes().glob("*.yaml"))
+        with _bd() as con:
+            return pagina(request, "maps.html", r=resumen_maps(con), clientes=clientes, lotes=datos.lotes(con),
+                          token=token_extension(), carpeta=str(CARPETA_EXTENSION_MAPS),
+                          panel=str(request.base_url).rstrip("/"), seccion="maps", ext=_estado_extension("maps"))
+
+    @app.post("/maps/busquedas")
+    async def crear_busquedas_maps(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_crear_busquedas_maps, campos)
+
+    def _crear_busquedas_maps(campos: dict[str, str]):
+        from radar.maps import crear_busquedas
+
+        try:
+            radio, paso = float(campos.get("radio", "").replace(",", ".")), float(campos.get("paso", "").replace(",", "."))
+        except ValueError:
+            return avisar("/maps", "El radio y la separación tienen que ser números (en km).", "error")
+        consultas = re.split(r"[\r\n,;]+", campos.get("tipos", ""))
+        with _bd() as con:
+            try:
+                nuevas, ya, ciudad = crear_busquedas(con, consultas, campos.get("ciudad", ""),
+                                                     campos.get("provincia", "").strip() or None, radio, paso)
+            except ErrorRadar as error:
+                return avisar("/maps", str(error), "error")
+        return avisar("/maps", f"{nuevas} búsquedas preparadas en {ciudad}" + (f" ({ya} ya estaban)" if ya else "")
+                      + ". Abre la extensión de Maps y pulsa Empezar.")
+
+    @app.post("/maps/busquedas/quitar")
+    async def quitar_busquedas_maps(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_quitar_busquedas_maps, campos)
+
+    def _quitar_busquedas_maps(campos: dict[str, str]):
+        with _bd() as con, con:
+            quitadas = con.execute("DELETE FROM maps_busquedas WHERE estado = 'pendiente' AND consulta = ?"
+                                   " AND ciudad = ?", (campos.get("consulta", ""), campos.get("ciudad", ""))).rowcount
+        return avisar("/maps", f"{quitadas} búsquedas pendientes quitadas. Lo ya encontrado sigue en la base.")
+
+    @app.get("/maps/nuevos.csv")
+    def descargar_nuevos_maps(consulta: str | None = None, ciudad: str | None = None):
+        from radar.maps import csv_de, negocios_nuevos
+
+        with _bd() as con:
+            texto = csv_de(negocios_nuevos(con, consulta or None, ciudad or None))
+        return PlainTextResponse("﻿" + texto, media_type="text/csv; charset=utf-8",  # BOM: Excel lee bien las tildes
+                                 headers={"Content-Disposition": 'attachment; filename="negocios_nuevos_maps.csv"'})
+
+    @app.post("/maps/lote")
+    async def crear_lote_maps(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_crear_lote_maps, campos)
+
+    def _crear_lote_maps(campos: dict[str, str]):
+        from radar.maps import crear_lote
+
+        with _bd() as con:
+            try:
+                r, ruta = crear_lote(con, campos.get("nombre", ""), campos.get("cliente", ""),
+                                     campos.get("consulta") or None, campos.get("ciudad") or None)
+                lote_id = con.execute("SELECT id FROM lotes WHERE nombre = ?", (r.lote,)).fetchone()[0]
+            except ErrorRadar as error:
+                return avisar("/maps", str(error), "error")
+        return avisar(f"/lotes/{lote_id}", f"Lote «{r.lote}»: {r.empresas_nuevas} empresas nuevas, {r.sin_web} sin web,"
+                      f" {r.empresas_reutilizadas} que ya estaban en Radar. El CSV está en {ruta.as_posix()}."
+                      " Ahora pásale el enriquecimiento.")
+
+    # Herramientas: índice del BORME y derecho de supresión (lo que antes solo se hacía con comandos) -----
+    @app.get("/herramientas", response_class=HTMLResponse)
+    def ver_herramientas(request: Request):
+        from radar import tarea_borme
+        from radar.fuentes.boe import cobertura
+        from radar.zonas import nombre_provincia
+
+        with _bd() as con:
+            indexadas = [f[0] for f in con.execute("SELECT DISTINCT provincia FROM borme_revisados ORDER BY 1")]
+            coberturas = [(p, cobertura(con, p)) for p in indexadas if nombre_provincia(p)]
+            return pagina(request, "herramientas.html", tarea=tarea_borme.actual(), coberturas=coberturas,
+                          lotes=datos.lotes(con), seccion="herramientas")
+
+    @app.get("/herramientas/borme/estado")
+    def estado_indice_borme():
+        from radar import tarea_borme
+
+        t = tarea_borme.actual()
+        if t is None:
+            return {"estado": None}
+        return {"estado": t.estado, "resumen": t.resumen, "avisos": t.avisos[-40:], "inicio": t.inicio, "fin": t.fin}
+
+    @app.post("/herramientas/borme")
+    async def indexar_borme_panel(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_indexar_borme_panel, campos)
+
+    def _indexar_borme_panel(campos: dict[str, str]):
+        from datetime import date
+
+        from radar import tarea_borme
+
+        try:
+            try:
+                desde = date.fromisoformat(campos.get("desde") or "2009-01-01")
+                hasta = date.fromisoformat(campos["hasta"]) if campos.get("hasta") else None
+                por_segundo = float((campos.get("por_segundo") or "1").replace(",", "."))
+            except ValueError:
+                raise ErrorRadar("Las fechas van como AAAA-MM-DD y las peticiones por segundo, como número") from None
+            lote = campos.get("lote") or ""
+            with _bd() as con:
+                provincias = tarea_borme.provincias_de(con, campos.get("provincias", ""),
+                                                       int(lote) if lote.isdigit() else None)
+                t = tarea_borme.empezar(con, provincias, desde, hasta, por_segundo)
+        except ErrorRadar as error:
+            return avisar("/herramientas", str(error), "error")
+        return avisar("/herramientas", f"Indexando el BORME de {', '.join(t.provincias)}: {t.dias} días por revisar,"
+                      f" {t.duracion()}. Puedes cerrar esta página; no cierres el panel.")
+
+    @app.post("/herramientas/borme/parar")
+    async def parar_indice_borme():
+        from radar import tarea_borme
+
+        t = tarea_borme.actual()
+        if t is not None and t.estado == "en_curso":
+            t.parar.set()
+        return avisar("/herramientas", "Parando el índice del BORME: termina el día que está leyendo y se para."
+                      " Lo indexado queda guardado.")
+
+    @app.post("/herramientas/fusionar")
+    async def fusionar_panel(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_fusionar_panel, campos)
+
+    def _fusionar_panel(campos: dict[str, str]):
+        from radar.fusion import fusionar
+
+        origen, destino = campos.get("origen", ""), campos.get("destino", "")
+        if not (origen.isdigit() and destino.isdigit()):
+            return avisar("/herramientas", "Elige los dos lotes.", "error")
+        if campos.get("confirmo") != "si":
+            return avisar("/herramientas", "Marca la casilla de confirmación: el lote de origen se queda vacío.",
+                          "error")
+        try:
+            with _bd() as con:
+                nuevas, ya = fusionar(con, int(origen), int(destino))
+        except ErrorRadar as error:
+            return avisar("/herramientas", str(error), "error")
+        return avisar(f"/lotes/{int(destino)}", f"Fusionados: {nuevas} empresas nuevas en este lote"
+                      + (f" ({ya} ya estaban)" if ya else "") + ". El lote de origen queda vacío.")
+
+    # Modo automático --------------------------------------------------------------------------------
+    def _datos_automatico(con) -> dict:
+        from radar import automatico
+        from radar.anuncios_meta import pendientes as meta_pendientes
+
+        c = automatico.config(con)
+        m = automatico.motor()
+        principal = con.execute("SELECT * FROM lotes WHERE id = ?", (c["lote_id"],)).fetchone() if c["lote_id"] else None
+        meta = None
+        if principal is not None:
+            total = con.execute("SELECT COUNT(*) FROM lote_empresas WHERE lote_id = ?", (principal["id"],)).fetchone()[0]
+            b = con.execute("SELECT COUNT(*) AS buscadas, COALESCE(SUM(b.resultado = 'con_anuncios'), 0) AS con,"
+                            " COALESCE(SUM(b.resultado = 'error'), 0) AS errores FROM anuncios_meta_busquedas b"
+                            " JOIN lote_empresas le ON le.empresa_id = b.empresa_id WHERE le.lote_id = ?",
+                            (principal["id"],)).fetchone()
+            meta = {"total": total, "buscadas": b["buscadas"] - b["errores"], "con_anuncios": b["con"],
+                    "errores": b["errores"], "pendientes": len(meta_pendientes(con, principal["id"]))}
+        return {
+            "config": c, "principal": dict(principal) if principal else None,
+            "maps": automatico.estado_maps(con, c["consulta"]), "meta": meta,
+            "partes": {"meta": vars(m.meta) | {}, "barrido": vars(m.barrido) | {}},
+            "avisos": m.avisos[:60], "ext_instagram": _estado_extension("instagram"),
+            "ext_maps": _estado_extension("maps"), "arrancado": bool(m._hilos),
+        }
+
+    @app.get("/automatico", response_class=HTMLResponse)
+    def ver_automatico(request: Request):
+        from radar import automatico
+        from radar.instagram_extension import tareas as tareas_instagram
+
+        with _bd() as con:
+            d = _datos_automatico(con)
+            instagram = len(tareas_instagram(con, d["principal"]["id"])) if d["principal"] else None
+            lotes_principales = [dict(f) for f in con.execute(
+                                     "SELECT id, nombre, cliente, (SELECT COUNT(*) FROM lote_empresas le"
+                                     " WHERE le.lote_id = lotes.id) AS empresas FROM lotes"
+                                     " ORDER BY creado_en DESC, id DESC")
+                                 if f["id"] != d["config"]["barrido_id"]
+                                 and not f["nombre"].endswith(automatico.SUFIJO_BARRIDO)]
+            # Sin lote elegido todavía, se propone el más grande (el principal suele serlo).
+            elegido = d["config"]["lote_id"] or max(lotes_principales, key=lambda l: l["empresas"],
+                                                    default={"id": None})["id"]
+            return pagina(request, "automatico.html", a=d, instagram_pendientes=instagram,
+                          lotes=lotes_principales, elegido=elegido, seccion="automatico")
+
+    @app.get("/automatico/estado")
+    def estado_automatico():
+        with _bd() as con:
+            d = _datos_automatico(con)
+        return {"partes": d["partes"], "avisos": d["avisos"][:30], "maps": d["maps"], "meta": d["meta"],
+                "ext_instagram": d["ext_instagram"], "ext_maps": d["ext_maps"]}
+
+    @app.post("/automatico/activar")
+    async def activar_automatico(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_activar_automatico, campos)
+
+    def _activar_automatico(campos: dict[str, str]):
+        from radar import automatico
+
+        lote = campos.get("lote", "")
+        try:
+            if not lote.isdigit():
+                raise ErrorRadar("Elige el lote principal")
+            try:
+                min_poblacion = int(campos.get("min_poblacion") or 20000)
+                cada = int(campos.get("cada") or 200)
+            except ValueError:
+                raise ErrorRadar("La población mínima y la fusión van en números enteros") from None
+            with _bd() as con:
+                texto = automatico.activar(con, int(lote), campos.get("consulta") or "inmobiliaria", min_poblacion,
+                                           cada)
+        except ErrorRadar as error:
+            return avisar("/automatico", str(error), "error")
+        return avisar("/automatico", texto + " Deja el panel y el navegador abiertos.")
+
+    @app.post("/automatico/parar")
+    async def parar_automatico():
+        from radar import automatico
+
+        with _bd() as con:
+            automatico.desactivar(con)
+        return avisar("/automatico", "Modo automático apagado. Meta termina la empresa que está leyendo; las"
+                      " extensiones terminan su cola y ya no vuelven a empezar solas.")
+
+    @app.post("/herramientas/olvidar")
+    async def olvidar_panel(request: Request):
+        campos = await _formulario(request)
+        return await run_in_threadpool(_olvidar_panel, campos)
+
+    def _olvidar_panel(campos: dict[str, str]):
+        from radar.config import carpeta_datos
+        from radar.descarga.cache import Cache
+        from radar.olvidar import olvidar as olvidar_email
+
+        email = campos.get("email", "").strip().lower()
+        if "@" not in email or len(email) > 254:
+            return avisar("/herramientas", "Escribe el email completo de la persona.", "error")
+        if campos.get("confirmo") != "si":
+            return avisar("/herramientas", "Marca la casilla de confirmación: el borrado no se puede deshacer.", "error")
+        with _bd() as con:
+            r = olvidar_email(con, Cache(carpeta_datos()), email)
+        partes = [(f"Borrado: {r.personas} persona(s), {r.emails} email(s), {r.observaciones} observaciones de"
+                   f" contacto y {r.paginas} página(s) en caché"
+                   + (f"; {r.candidatos} dato(s) de otras fuentes" if r.candidatos else ""))
+                  if r.encontrado else "Ese email no estaba en la base de datos",
+                  f"corregidos {len(r.archivos)} CSV exportados",
+                  "el email ya estaba en la lista de exclusión" if r.ya_excluido
+                  else "el email queda en la lista de exclusión: no se volverá a contactar"]
+        if r.portada_borrada:
+            partes.append("la portada de su empresa también salió de la caché: repite su perfil en el enriquecimiento")
+        partes.append("si ya se subió a Smartlead u otra herramienta, bórralo también allí")
+        return avisar("/herramientas", ". ".join(p[0].upper() + p[1:] for p in partes) + ".")
 
     # 4. Estudio de redes ------------------------------------------------------------------------
     @app.get("/redes", response_class=HTMLResponse)
@@ -524,7 +960,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -
         try:
             enriquecimiento.empezar(lote_id, con_red=campos.get("red") == "1", limite=int(limite) if limite else None,
                                     topes=topes, verificador=campos.get("verificador", "reoon"),
-                                    borme=campos.get("borme") == "1")
+                                    borme=campos.get("borme") == "1", renderizar=campos.get("renderizar") == "1")
         except ErrorRadar as error:
             return avisar(destino, str(error), "error")
         return RedirectResponse(destino, status_code=303)

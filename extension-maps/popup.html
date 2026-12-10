@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Radar · Maps</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<h1>Radar · Maps</h1>
+<p id="aviso" class="aviso" hidden></p>
+
+<details id="ajustes">
+  <summary>Conexión con el panel</summary>
+  <label>Panel <input id="panel" type="text" value="http://127.0.0.1:8765"></label>
+  <label>Token <input id="token" type="password" placeholder="Página «Google Maps» del panel"></label>
+  <button id="guardar" type="button" class="secundario">Guardar</button>
+</details>
+
+<label>Completar el lote <select id="lote"><option value="">— ninguno: solo las búsquedas —</option></select></label>
+<div class="botones">
+  <button id="empezar" type="button">Empezar</button>
+  <button id="parar" type="button" class="secundario">Parar</button>
+</div>
+<p id="progreso" class="pequeno"></p>
+<p class="pequeno">Primero las fichas del lote, después las búsquedas preparadas en el panel. Una página cada
+10 s, en una pestaña aparte. Se para sola si Google pide un captcha o responder al aviso
+de cookies. Solo guarda datos públicos del negocio.</p>
+<ol id="registro"></ol>
+<script src="popup.js"></script>
+</body>
+</html>

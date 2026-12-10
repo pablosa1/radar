@@ -38,8 +38,8 @@ class Paso:
     nombre: str
     descripcion: str
     red: bool  # True si usa internet (webs de las empresas, BOE o una API)
-    pago: str = ""  # servicio que gasta créditos (serpapi, librebor, hunter, verificar); solo entra con tope
-    opcional: bool = False  # solo si se marca en el formulario (BORME con el índice propio)
+    pago: str = ""  # servicio que gasta créditos (serpapi, instagram, librebor, hunter, verificar); solo con tope
+    opcion: str = ""  # solo si se marca esa casilla en el formulario: borme (índice propio) o renderizar
 
 
 PASOS: tuple[Paso, ...] = (
@@ -52,6 +52,10 @@ PASOS: tuple[Paso, ...] = (
     Paso("perfil", "Perfil de la web",
          "Descarga la portada, robots.txt, el sitemap y el GTM de cada web. Las que tienen perfil reciente se"
          " reutilizan.", True),
+    Paso("renderizar", "Webs con JavaScript",
+         "Abre con un navegador sin ventana (Chromium) las portadas que casi no tienen texto porque se pintan con"
+         " JavaScript, y guarda lo que enseñan; así las señales y los decisores tienen algo que leer. Gratis; hace"
+         " falta tener Playwright instalado (README).", True, opcion="renderizar"),
     Paso("senales", "Señales",
          "Busca en lo descargado píxeles de anuncios, vídeo, redes, tienda, sector… Sin peticiones.", False),
     Paso("decisores", "Decisores y emails",
@@ -60,9 +64,13 @@ PASOS: tuple[Paso, ...] = (
     Paso("direcciones", "Direcciones",
          "Saca la dirección física de las páginas ya descargadas (schema.org, mapas, texto). Sin peticiones.",
          False),
+    Paso("instagram", "Instagram con buscador (SerpApi)",
+         "Para las empresas sin Instagram conocido que la extensión aún no ha buscado, una búsqueda de pago por"
+         " empresa; las cuentas que encajan con el nombre quedan propuestas y las lee la extensión de Instagram. Un"
+         " crédito por búsqueda, como mucho el tope.", True, pago="instagram"),
     Paso("borme", "BORME (índice propio)",
          "Busca en el índice propio del BORME (datos abiertos del BOE) a los administradores de las sociedades sin"
-         " persona. Gratis; hace falta haber indexado sus provincias (radar indexar-borme).", True, opcional=True),
+         " persona. Gratis; hace falta haber indexado sus provincias (página Herramientas).", True, opcion="borme"),
     Paso("librebor", "BORME (LibreBOR)",
          "Administradores de las sociedades sin persona, por CIF o razón social. Un crédito por empresa con resultado,"
          " como mucho el tope.", True, pago="librebor"),
@@ -79,7 +87,7 @@ PASOS: tuple[Paso, ...] = (
     Paso("exportar", "Exportar",
          "Genera smartlead.csv (solo emails verificados), completo.csv y descartes.csv en la carpeta del lote.", False),
 )
-SERVICIOS_DE_PAGO = ("serpapi", "librebor", "hunter", "verificar")
+SERVICIOS_DE_PAGO = ("serpapi", "instagram", "librebor", "hunter", "verificar")  # instagram también es SerpApi
 PASOS_POR_ID = {p.id: p for p in PASOS}
 
 # Columnas de la tabla de enriquecimiento: lo que se compara antes y después de cada paso.
@@ -226,12 +234,14 @@ def en_curso() -> Trabajo | None:
     return next((t for t in _trabajos.values() if t.estado == "en_curso"), None)
 
 
-def pasos_posibles(con_red: bool, topes: dict[str, float] | None = None, borme: bool = False) -> list[Paso]:
-    """Los pasos de un trabajo: sin internet, solo los que no lo usan; los de pago, solo con tope; el BORME propio,
-    si se pide."""
+def pasos_posibles(con_red: bool, topes: dict[str, float] | None = None, borme: bool = False,
+                   renderizar: bool = False) -> list[Paso]:
+    """Los pasos de un trabajo: sin internet, solo los que no lo usan; los de pago, solo con tope; el BORME propio y
+    las webs con JavaScript, si se piden."""
     topes = topes or {}
+    marcadas = {"borme": borme, "renderizar": renderizar}
     return [p for p in PASOS
-            if (con_red or not p.red) and (not p.pago or topes.get(p.pago, 0) > 0) and (not p.opcional or borme)]
+            if (con_red or not p.red) and (not p.pago or topes.get(p.pago, 0) > 0) and (not p.opcion or marcadas[p.opcion])]
 
 
 def _comprobar_servicios(topes: dict[str, float], verificador: str) -> None:
@@ -239,7 +249,7 @@ def _comprobar_servicios(topes: dict[str, float], verificador: str) -> None:
     from radar.fuentes import crear_hunter, crear_librebor, crear_serpapi
     from radar.verificadores import crear_verificador
 
-    crear = {"serpapi": crear_serpapi, "librebor": crear_librebor, "hunter": crear_hunter,
+    crear = {"serpapi": crear_serpapi, "instagram": crear_serpapi, "librebor": crear_librebor, "hunter": crear_hunter,
              "verificar": lambda: crear_verificador(verificador)}
     for servicio in SERVICIOS_DE_PAGO:
         if topes.get(servicio, 0) > 0:
@@ -247,9 +257,11 @@ def _comprobar_servicios(topes: dict[str, float], verificador: str) -> None:
 
 
 def empezar(lote_id: int, *, con_red: bool = True, limite: int | None = None, topes: dict[str, float] | None = None,
-            verificador: str = "reoon", borme: bool = False, ejecutar_en_hilo: bool = True) -> Trabajo:
+            verificador: str = "reoon", borme: bool = False, renderizar: bool = False, exportar: bool = True,
+            ejecutar_en_hilo: bool = True) -> Trabajo:
     """Crea el trabajo y lo lanza en un hilo. ErrorRadar si ya hay otro en marcha, falta RADAR_CONTACTO o falta la
-    clave de un servicio de pago con tope."""
+    clave de un servicio de pago con tope. Sin `exportar`, se salta el último paso (el lote de barrido del modo
+    automático no se exporta: sus empresas pasan al lote principal)."""
     topes = {s: float(n) for s, n in (topes or {}).items() if s in SERVICIOS_DE_PAGO and n and n > 0}
     if con_red and not contacto():
         raise ErrorRadar("Falta RADAR_CONTACTO en .env (el email o la URL que identifica a RadarBot): sin él no se"
@@ -264,7 +276,9 @@ def empezar(lote_id: int, *, con_red: bool = True, limite: int | None = None, to
                              + (" en este lote." if otro.lote_id == lote_id else f" (lote {otro.lote_id}).")
                              + " Espera a que termine o páralo.")
         trabajo = Trabajo(lote_id, [EstadoPaso(p.id, p.nombre, p.descripcion, p.red)
-                                    for p in pasos_posibles(con_red, topes, borme)], limite=limite, topes=topes,
+                                    for p in pasos_posibles(con_red, topes, borme, renderizar)
+                                    if exportar or p.id != "exportar"], limite=limite,
+                          topes=topes,
                           verificador=verificador)
         _trabajos[lote_id] = trabajo
     if ejecutar_en_hilo:
@@ -475,7 +489,7 @@ def _fase_borme(con: sqlite3.Connection, t: Trabajo, avisar: Avisar) -> str:
 
     plan = preparar(con, t.lote_id, _ficha(con, t.lote_id), "boe", todas=False, forzar=False, limite=t.limite)
     if not plan.objetivos:
-        return "nada que consultar" + (" (sus provincias no están indexadas: radar indexar-borme)"
+        return "nada que consultar" + (" (sus provincias no están indexadas: página Herramientas)"
                                        if plan.sin_indice else "")
     cliente = ClienteDescarga(contacto(), max_bytes=MAX_BYTES)
     r = ejecutar_boe(con, t.lote_id, plan, cliente, _cache(), avisar=lambda m: avisar("BORME", m))
@@ -549,7 +563,54 @@ def _fase_puntuar(con: sqlite3.Connection, t: Trabajo, avisar: Avisar) -> str:
     return " · ".join(f"{g} {grupos[g]}" for g in ("A", "B", "C", "descartada") if grupos.get(g)) or "sin empresas"
 
 
+def _fase_renderizar(con: sqlite3.Connection, t: Trabajo, avisar: Avisar) -> str:
+    import asyncio
+
+    from radar.descarga.cliente import user_agent
+    from radar.navegador import chromium, empresas_web_js, renderizar
+
+    cache = _cache()
+    pendientes = empresas_web_js(con, cache, t.lote_id, limite=t.limite)
+    if not pendientes.empresas:
+        return "ninguna portada hecha con JavaScript por pintar" + (
+            f" ({pendientes.ya_renderizadas} ya pintadas)" if pendientes.ya_renderizadas else "")
+
+    async def todo():
+        async with chromium(user_agent(contacto())) as pintar:
+            return await renderizar(con, cache, pendientes.empresas, pintar, avisar=avisar)
+
+    try:
+        r = asyncio.run(todo())
+    except ImportError:
+        return ("no se hizo: falta Playwright en este equipo (README, «Webs con JavaScript»); el resto del"
+                " enriquecimiento sigue")
+    except ErrorRadar as error:  # p. ej., Chromium sin instalar: es un paso opcional, no para lo demás
+        return f"no se hizo: {error}; el resto del enriquecimiento sigue"
+    return f"{r.pintadas} pintadas ({r.con_texto} ya con texto) · {r.fallidas} fallidas · {r.prohibidas} prohibidas por robots.txt"
+
+
+def _fase_instagram(con: sqlite3.Connection, t: Trabajo, avisar: Avisar) -> str:
+    from radar.fuentes import crear_serpapi
+    from radar.instagram_busqueda import buscar_con_buscador, por_buscar_con_buscador
+
+    empresas = por_buscar_con_buscador(con, t.lote_id)
+    empresas = empresas[:t.limite] if t.limite else empresas
+    if not empresas:
+        return "ninguna empresa sin Instagram conocido por buscar: no se ha gastado nada"
+    api = crear_serpapi()
+    try:
+        r = buscar_con_buscador(con, t.lote_id, empresas, api, max_creditos=t.topes["instagram"], avisar=avisar)
+    finally:
+        api.cerrar()
+    if r["parada"] and (r["errores"] or "sin créditos" in r["parada"]):
+        raise ErrorRadar(f"El buscador de Instagram paró: {r['parada']}. Quedan {r['sin_hacer']} sin buscar.")
+    return (f"{r['consultas']} búsquedas · {r['creditos']:g} créditos · {r['con_propuesta']} con cuenta propuesta"
+            " (las lee la extensión de Instagram)"
+            + (f" · parada: {r['parada']} (quedan {r['sin_hacer']})" if r["parada"] else ""))
+
+
 FASES: dict[str, Callable[[sqlite3.Connection, Trabajo, Avisar], str]] = {
+    "renderizar": _fase_renderizar, "instagram": _fase_instagram,
     "buscar_web": _fase_buscar_web, "buscador": _fase_buscador, "perfil": _fase_perfil, "senales": _fase_senales,
     "decisores": _fase_decisores, "direcciones": _fase_direcciones, "borme": _fase_borme,
     "librebor": _fase_fuente("librebor"), "hunter": _fase_fuente("hunter"), "verificar": _fase_verificar,

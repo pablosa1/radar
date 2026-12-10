@@ -94,7 +94,7 @@ cartera:
 fichas:
   cuantas: 3                    # fichas que se leen por web (3 peticiones más; docs/05)
   precio_minimo_venta: 20000    # por debajo es un alquiler: no cuenta para el precio medio
-  precio_premium: 400000        # CARTERA_PREMIUM: precio medio de venta desde aquí
+  precio_premium: 350000        # CARTERA_PREMIUM: precio medio de venta desde aquí (400.000 hasta el 2026-12-10)
   minimo_fotos: 10              # POCAS_FOTOS: menos fotos por inmueble que esto
   no_son_fotos: [logo, icon, favicon, avatar, banner, flag, bandera, placeholder, sprite, loading, blank, pixel,
                  marker, whatsapp, facebook, instagram, twitter, youtube, linkedin, tiktok, google, apple, sello]

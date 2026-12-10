@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pruebas</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; }
+  .ok { color: #333; } .fallo { color: #b00020; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Pruebas del lector de Radar · Maps</h1>
+<p id="resumen"></p>
+<ul id="resultados"></ul>
+
+<!-- Resultados de una búsqueda, con la forma de Google Maps (negocios inventados). -->
+<div id="lista" role="feed" aria-label="Resultados de inmobiliaria">
+  <div role="article">
+    <a aria-label="Inmobiliaria Ejemplo Sol" href="https://www.google.com/maps/place/Inmobiliaria+Ejemplo+Sol/data=!4m7!3m6!1s0xd63aaaa:0x1111aaaa!8m2!3d37.98!4d-1.13!16s%2Fg%2Fabc?authuser=0&hl=es"><span>Inmobiliaria Ejemplo Sol</span></a>
+    <div><div>Inmobiliaria Ejemplo Sol</div></div>
+    <div><span role="img" aria-label="4,7 estrellas 12 reseñas"><span>4,7</span><span>(12)</span></span></div>
+    <div><div><span>Agencia inmobiliaria</span><span> · <span role="img" aria-label="Accesible"></span></span><span> · <span>Av. Ejemplo, 17</span></span></div>
+      <div><span>Cerrado · Apertura: 17:00</span><span> · <span>968 00 00 01</span></span></div></div>
+    <div><a data-value="Sitio web" aria-label="Visitar el sitio web de Inmobiliaria Ejemplo Sol" href="https://ejemplo-sol.es/murcia/"><div>Sitio web</div></a>
+      <button data-value="Cómo llegar"><div>Cómo llegar</div></button></div>
+  </div>
+  <div role="article">
+    <a aria-label="Pisos Cerrados·Enlace visitado" href="https://www.google.com/maps/place/Pisos+Cerrados/data=!4m7!3m6!1s0xd63bbbb:0x2222bbbb!8m2!3d38.01!4d-1.12"><span>Pisos Cerrados</span></a>
+    <div><div>Pisos Cerrados</div></div>
+    <div><span>Sin reseñas</span></div>
+    <div><div><span>Inmobiliaria</span><span> · <span>C. Falsa, 3</span></span></div>
+      <div><span>Cerrado permanentemente</span></div></div>
+  </div>
+  <div role="article">
+    <a aria-label="Solo Horario" href="https://www.google.com/maps/place/Solo+Horario/data=!4m7!3m6!1s0xd63cccc:0x3333cccc"><span>Solo Horario</span></a>
+    <div><div>Solo Horario</div></div>
+    <div><div><span>Abierto 24 horas</span><span> · <span>+34 600 00 00 02</span></span></div></div>
+  </div>
+  <div role="article">
+    <a aria-label="Inmobiliaria Ejemplo Sol" href="https://www.google.com/maps/place/Inmobiliaria+Ejemplo+Sol/data=!4m7!3m6!1s0xd63aaaa:0x1111aaaa"><span>Inmobiliaria Ejemplo Sol</span></a>
+  </div>
+  <div role="article">
+    <a aria-label="Sin Tipo" href="https://www.google.com/maps/place/Sin+Tipo/data=!4m7!3m6!1s0xd63eeee:0x5555eeee"><span>Sin Tipo</span></a>
+    <div><div>Sin Tipo</div></div>
+    <div><div><span>C. Mayor, 3</span></div></div>
+  </div>
+  <div role="article"><a href="https://www.google.com/maps/search/otra+cosa/">Sin ficha</a></div>
+</div>
+
+<!-- Una ficha, con la forma de Google Maps. -->
+<div id="ficha"><div role="main" aria-label="Clínica Dental Ejemplo">
+  <h1>Clínica Dental Ejemplo</h1>
+  <span role="img" aria-label="4,5 estrellas"></span>
+  <button jsaction="pane.wfvdle.category">Clínica dental</button>
+  <span><span>Cerrado temporalmente</span></span>
+  <div role="region">
+    <button data-item-id="address" aria-label="Dirección: C. Ejemplo, 1, 30001 Murcia "><div>C. Ejemplo, 1, 30001 Murcia</div></button>
+    <a data-item-id="authority" aria-label="Sitio web: clinica-ejemplo.es " href="https://clinica-ejemplo.es/"><div>clinica-ejemplo.es</div></a>
+    <button data-item-id="phone:tel:968000003" aria-label="Teléfono: 968 00 00 03 "><div>968 00 00 03</div></button>
+  </div>
+  <div data-review-id="r1"><span>Cerrado permanentemente</span></div>
+</div></div>
+
+<!-- Otra ficha: abierta, aunque una reseña diga «cerrado permanentemente». -->
+<div id="ficha2"><div role="main">
+  <h1>Abierta Ejemplo</h1>
+  <div data-review-id="r2"><span>Cerrado permanentemente</span></div>
+</div></div>
+
+<script src="../lector.js"></script>
+<script>
+  const fuera = [];
+  function anotar(ok, texto) {
+    const li = document.createElement("li");
+    li.className = ok ? "ok" : "fallo";
+    li.textContent = (ok ? "ok · " : "FALLO · ") + texto;
+    document.getElementById("resultados").appendChild(li);
+    if (!ok) fuera.push(texto);
+  }
+  const doc = (id) => ({ querySelector: (s) => document.getElementById(id).querySelector(s), body: document.body });
+  const loc = (href) => { const u = new URL(href); return { href, hostname: u.hostname, pathname: u.pathname }; };
+
+  // Lista
+  const arts = document.querySelectorAll("#lista [role=article]");
+  const a = RadarMaps.leerArticulo(arts[0]);
+  anotar(a.nombre === "Inmobiliaria Ejemplo Sol" && a.tipo === "Agencia inmobiliaria" && a.direccion === "Av. Ejemplo, 17",
+         `nombre, tipo y dirección de la lista → ${a.nombre} | ${a.tipo} | ${a.direccion}`);
+  anotar(a.telefono === "968 00 00 01" && a.web === "https://ejemplo-sol.es/murcia/" && a.estado === "abierto",
+         `teléfono, web y estado (el horario «Cerrado» no es cerrado) → ${a.telefono} | ${a.web} | ${a.estado}`);
+  anotar(a.lat === 37.98 && a.lon === -1.13, `coordenadas del enlace → ${a.lat}, ${a.lon}`);
+  anotar(!("valoracion" in a) && !JSON.stringify(a).includes("4,7") && !JSON.stringify(a).includes("reseñas"),
+         "no guarda valoraciones ni reseñas");
+  const b = RadarMaps.leerArticulo(arts[1]);
+  anotar(b.nombre === "Pisos Cerrados", `un enlace ya visitado no añade «Enlace visitado» al nombre → ${b.nombre}`);
+  anotar(b.estado === "cerrado_definitivo" && b.telefono === null && b.web === null && b.direccion === "C. Falsa, 3",
+         `cerrado permanentemente → ${JSON.stringify(b)}`);
+  const c = RadarMaps.leerArticulo(arts[2]);
+  anotar(c.tipo === null && c.telefono === "+34 600 00 00 02", `sin tipo: el horario no es el tipo → ${c.tipo} | ${c.telefono}`);
+  const s = RadarMaps.leerArticulo(arts[4]);
+  anotar(s.tipo === null && s.direccion === "C. Mayor, 3", `sin tipo: la dirección no es el tipo → ${s.tipo} | ${s.direccion}`);
+  const lista = RadarMaps.leerLista(document);
+  anotar(lista.length === 4, `la lista no repite fichas y salta lo que no es una ficha → ${lista.length}`);
+
+  // Ficha
+  const f = RadarMaps.leerFicha(doc("ficha"), loc("https://www.google.com/maps/place/Clinica/@37.9,-1.1,17z/data=!3m1!4b1!4m6!3m5!1s0xd63dddd:0x4444dddd!8m2!3d37.99!4d-1.14"), "");
+  anotar(f.nombre === "Clínica Dental Ejemplo" && f.tipo === "Clínica dental" && f.direccion === "C. Ejemplo, 1, 30001 Murcia",
+         `ficha: nombre, tipo y dirección → ${f.nombre} | ${f.tipo} | ${f.direccion}`);
+  anotar(f.web === "https://clinica-ejemplo.es/" && f.telefono === "968 00 00 03" && f.estado === "cerrado_temporal",
+         `ficha: web, teléfono y cerrado temporalmente → ${f.web} | ${f.telefono} | ${f.estado}`);
+  anotar(f.lat === 37.99 && f.lon === -1.14 && f.url.includes("!1s0xd63dddd:0x4444dddd"), `ficha: coordenadas y enlace → ${f.lat}, ${f.lon}`);
+  const g = RadarMaps.leerFicha(doc("ficha2"), loc("https://www.google.com/maps/place/x"), "https://www.google.com/maps/place/A/data=!1s0x1:0x2");
+  anotar(g.estado === "abierto" && g.url === "https://www.google.com/maps/place/A/data=!1s0x1:0x2" && g.web === null,
+         `una reseña que dice «cerrado» no cuenta; sin id en la dirección, el enlace de la tarea → ${g.estado} | ${g.url}`);
+
+  // Paradas
+  anotar(RadarMaps.estadoPagina(document, loc("https://consent.google.com/m?continue=x")) === "cookies", "aviso de cookies → cookies");
+  anotar(RadarMaps.estadoPagina(document, loc("https://www.google.com/sorry/index?continue=x")) === "captcha", "página sorry → captcha");
+  anotar(RadarMaps.estadoPagina(document, loc("https://www.google.com/maps/search/x/")) === "normal", "Maps normal → normal");
+
+  document.getElementById("resumen").textContent = fuera.length ? `${fuera.length} fallan` : "todas bien";
+</script>
+</body>
+</html>

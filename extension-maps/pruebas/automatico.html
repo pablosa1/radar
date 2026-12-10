@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Pruebas del modo automático (Maps)</title></head>
+<body>
+<h1>Modo automático de la extensión de Maps</h1>
+<ul id="salida"></ul>
+<!-- background.js con un «chrome» y un «fetch» de mentira: nada sale a internet. -->
+<script src="automatico_simulado.js"></script>
+<script src="../background.js"></script>
+<script>
+(async function () {
+  const { prueba, almacen, peticiones, respuestas, terminar } = window.SIMULADO;
+  const minutos = (n) => Date.now() - n * 60000;
+  const colas = () => peticiones.filter((p) => p.includes("/maps/cola")).length;
+  const base = { corriendo: false, lote: 2, cola: [], indice: 0, hechos: 0, errores: 0, seguidos: 0, pestana: null,
+                 registro: [], aviso: null, dia: hoy(), delDia: 0 };
+  const con = (extra) => { almacen.estado = { ...base, ...extra }; peticiones.length = 0; };
+
+  respuestas["/api/extension/orden"] = { automatico: false, lote: null };
+  con({});
+  await revisarOrden();
+  prueba("sin modo automático no pide la cola", colas() === 0);
+
+  respuestas["/api/extension/orden"] = { automatico: true, lote: 2 };
+  respuestas["/api/extension/maps/cola?lote=2"] = { lote: 2, tareas: [] };
+  con({});
+  await revisarOrden();
+  prueba("con modo automático pide la cola del lote principal", colas() === 1);
+  prueba("cola vacía: lo anota para no preguntar cada minuto", typeof almacen.estado.vaciaEn === "number");
+  prueba("cola vacía en automático: no llena el registro", almacen.estado.registro.length === 0);
+  peticiones.length = 0;
+  await revisarOrden();
+  prueba("con la cola vacía hace poco no vuelve a pedirla", colas() === 0);
+  con({ vaciaEn: minutos(11) });
+  await revisarOrden();
+  prueba("pasados 10 minutos la vuelve a pedir", colas() === 1);
+
+  con({ aviso: "captcha", motivo: "captcha", paradaEn: minutos(10) });
+  await revisarOrden();
+  prueba("tras un captcha no se reanuda enseguida", colas() === 0);
+  con({ aviso: "captcha", motivo: "captcha", paradaEn: minutos(181) });
+  await revisarOrden();
+  prueba("tras un captcha se reanuda pasadas 3 horas", colas() === 1 && almacen.estado.aviso === null);
+
+  con({ aviso: "errores", motivo: "error", paradaEn: minutos(16) });
+  await revisarOrden();
+  prueba("tras errores seguidos se reanuda pasados 15 minutos", colas() === 1);
+
+  con({ manual: true });
+  await revisarOrden();
+  prueba("una parada a mano no se reanuda sola", colas() === 0);
+
+  con({ corriendo: true });
+  await revisarOrden();
+  prueba("si ya está trabajando no hace nada", colas() === 0);
+  const alarmas = [];
+  const crear = chrome.alarms.create, obtener = chrome.alarms.get;
+  chrome.alarms.create = async (nombre) => { alarmas.push(nombre); };
+  con({ corriendo: true, pasoEn: minutos(1) });
+  chrome.alarms.get = async () => undefined;
+  await revisarOrden();
+  prueba("trabajando sin alarma hace un momento: está en una página, no la toca", alarmas.length === 0);
+  con({ corriendo: true, pasoEn: minutos(30) });
+  await revisarOrden();
+  prueba("trabajando sin alarma hace 30 min (Chrome se cerró): sigue donde se quedó",
+         alarmas.length === 1 && alarmas[0] === ALARMA && colas() === 0);
+  alarmas.length = 0;
+  con({ corriendo: true, pasoEn: minutos(30) });
+  chrome.alarms.get = obtener;
+  await revisarOrden();
+  prueba("trabajando con su alarma pendiente: no la toca", alarmas.length === 0);
+  chrome.alarms.create = crear;
+
+  con({ aviso: "tope", motivo: "tope", paradaEn: minutos(1), delDia: 600 });
+  await revisarOrden();
+  prueba("una parada por el antiguo tope del día sigue enseguida (ya no hay tope)", colas() === 1);
+  prueba("no queda tope diario", typeof MAX_DIA === "undefined");
+
+  {
+    const { notificaciones } = window.SIMULADO;
+    notificaciones.length = 0;
+    con({ corriendo: true });
+    const e = await leerEstado();
+    await parar(e, "Aviso de prueba.", "captcha");
+    const esperada = new Date(e.paradaEn + (180 + 1) * 60000)
+      .toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+    prueba("al parar sabe a qué hora sigue sola", almacen.estado.reanuda.endsWith(esperada));
+    prueba("al parar avisa en el escritorio con la hora", notificaciones.length === 1
+      && notificaciones[0].title === "Radar · Maps se ha parado" && notificaciones[0].message.includes(esperada));
+    notificaciones.length = 0;
+    con({ aviso: "Aviso de prueba.", motivo: "captcha", paradaEn: Date.now() - 24 * 3600000 });
+    await revisarOrden();
+    prueba("al reanudarse sola avisa en el escritorio", notificaciones.length === 1
+      && notificaciones[0].title === "Radar · Maps sigue");
+    notificaciones.length = 0;
+    con({ corriendo: true });
+    const m = await leerEstado();
+    await parar(m, null);
+    prueba("una parada a mano no avisa en el escritorio", notificaciones.length === 0 && !almacen.estado.reanuda);
+  }
+  terminar();
+})();
+</script>
+</body>
+</html>

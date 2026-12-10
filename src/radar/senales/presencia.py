@@ -91,7 +91,8 @@ def sin_web_maps(ctx: Contexto) -> Observacion:
                            ctx.web_marca, "alta")
     if ctx.dominio and ctx.web_encontrada:
         como = {"nombre": "por su nombre", "buscador": "con el buscador",
-                "instagram": "porque la enlaza su Instagram"}.get(ctx.web_encontrada, "a mano")
+                "instagram": "porque la enlaza su Instagram",
+                "maps": "en su ficha de Google Maps"}.get(ctx.web_encontrada, "a mano")
         evidencia += f"; su web, encontrada después {como}: {ctx.dominio}"
     return Observacion(True, evidencia, f"https://{ctx.dominio}/" if ctx.dominio else None, "alta")
 
@@ -432,7 +433,7 @@ def _euros(cantidad: float) -> str:
 
 
 @senal("CARTERA_PREMIUM", "Inmuebles caros",
-       "Precio medio de venta de las fichas de inmueble leídas desde 400.000 € (producción más cuidada).")
+       "Precio medio de venta de las fichas de inmueble leídas desde 350.000 € (producción más cuidada).")
 def cartera_premium(ctx: Contexto) -> Observacion:
     if motivo := _sin_fichas(ctx):
         return desconocido(motivo)

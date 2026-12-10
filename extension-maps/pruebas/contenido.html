@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pruebas de contenido.js</title>
+</head>
+<body>
+<h1>Pruebas de contenido.js (con Chrome simulado)</h1>
+<p id="resumen">Esperando (tarda unos 20 segundos)…</p>
+<ul id="resultados"></ul>
+<script>
+  // Chrome simulado: contenido.js registra su oyente aquí; los latidos se cuentan.
+  const oyentes = [];
+  let latidos = 0, esperas = 0;
+  window.chrome = { runtime: { onMessage: { addListener: (f) => oyentes.push(f) },
+                               sendMessage: (m) => {
+                                 if (m.tipo === "latido") latidos += 1;
+                                 if (m.tipo === "esperar") { esperas += 1; return new Promise((ok) => setTimeout(ok, m.ms)); }
+                                 return Promise.resolve();
+                               } } };
+  const pedir = (mensaje) => new Promise((ok) => oyentes[0](mensaje, {}, ok));
+</script>
+<!-- Lista de Maps simulada: 4 negocios por tanda al desplazarse, 3 tandas y el final de la lista. -->
+<div role="main"><div id="feed" role="feed" style="height: 150px; overflow-y: scroll"></div></div>
+<script>
+  const feed = document.getElementById("feed");
+  let tanda = 0;
+  function cargar() {
+    for (let i = 0; i < 4; i++) {
+      const n = tanda * 4 + i;
+      const d = document.createElement("div");
+      d.setAttribute("role", "article");
+      d.style.height = "80px";
+      d.innerHTML = `<a aria-label="Negocio ${n}" href="https://www.google.com/maps/place/N${n}/data=!4m7!3m6!1s0x${n + 10}:0x${n + 20}"></a>` +
+        `<div>Negocio ${n}</div><div>Agencia inmobiliaria · Calle ${n}</div>`;
+      feed.appendChild(d);
+    }
+    tanda += 1;
+    if (tanda === 3) feed.insertAdjacentHTML("beforeend", "<div><span>Has llegado al final de la lista.</span></div>");
+  }
+  cargar();
+  let cargando = false;  // como Maps: un aviso de desplazamiento repetido no carga dos tandas
+  feed.addEventListener("scroll", () => {
+    if (cargando || tanda >= 3 || feed.scrollTop + feed.clientHeight < feed.scrollHeight - 5) return;
+    cargando = true;
+    setTimeout(() => { cargar(); cargando = false; }, 300);
+  });
+</script>
+<script src="../lector.js"></script>
+<script src="../contenido.js"></script>
+<script>
+  const fuera = [];
+  function anotar(ok, texto) {
+    const li = document.createElement("li");
+    li.textContent = (ok ? "ok · " : "FALLO · ") + texto;
+    document.getElementById("resultados").appendChild(li);
+    if (!ok) fuera.push(texto);
+  }
+  (async () => {
+    const r = await pedir({ tipo: "buscar" });
+    anotar(r.estado === "resultados" && r.negocios.length === 12 && r.completa === true,
+           `se desplaza hasta el final de la lista → ${r.estado}, ${r.negocios && r.negocios.length} negocios, completa ${r.completa}`);
+    anotar(r.negocios[11].nombre === "Negocio 11" && r.negocios[11].direccion === "Calle 11", "lee los de la última tanda");
+    anotar(latidos >= 2, `avisa a background de que sigue trabajando → ${latidos} latidos`);
+    anotar(esperas >= 2, `las esperas las cuenta background (no se frenan en una pestaña que no se ve) → ${esperas}`);
+    const otro = await new Promise((ok) => { const v = oyentes[0]({ tipo: "otra" }, {}, ok); ok(v); });
+    anotar(otro === false, "no contesta a mensajes que no son suyos");
+    document.getElementById("resumen").textContent = fuera.length ? `${fuera.length} fallan` : "todas bien";
+    document.title = fuera.length ? "FALLAN" : "OK";
+  })();
+</script>
+</body>
+</html>

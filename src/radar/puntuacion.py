@@ -5,7 +5,8 @@ se enseña aparte y decide qué se exporta (cambio del 2026-12-08: antes A y B e
 el lote entero acababa en C hasta verificar).
 
 Grupo, en este orden:
-1. Descartada, solo por lo que el cliente no puede atender: excluida; fuera de `municipios`; empleados fuera del
+1. Descartada, solo por lo que el cliente no puede atender: excluida; cerrada definitivamente según Google Maps
+   (extensión de Maps, src/radar/maps.py); fuera de `municipios`; empleados fuera del
    rango de la ficha; una señal de `descartar_si`; o ningún servicio de la ficha posible (por zona o por sector).
    No descarta: no tener web, una web caída, no tener email ni ser de un tipo de negocio que no es objetivo (se
    aplica la misma lógica a todos los tipos; decidido por el usuario el 2026-12-08).
@@ -54,6 +55,7 @@ from radar.direcciones import direcciones_de
 from radar.estudio_redes import cargar_revisiones, sin_instagram_revisado
 from radar.exclusion import email_excluido, empresas_excluidas
 from radar.ficha import PREFIJO_REVISION
+from radar.maps import cerradas
 from radar.nombres import sin_tildes
 from radar.tipo_negocio import detectar, zonas_de_fila
 from radar.zonas import provincia_de
@@ -101,6 +103,7 @@ class Empresa:
     emails: list[EmailEmpresa] = field(default_factory=list)
     redes: dict = field(default_factory=dict)  # estudio de redes: red → última RevisionRed
     direccion: dict | None = None  # dirección de su web (src/radar/direcciones.py)
+    cerrada: str | None = None  # cerrada definitivamente según Google Maps: el motivo (src/radar/maps.py)
 
 
 @dataclass
@@ -174,6 +177,8 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
             email_excluido(con, f["email"]), f["fuente"]))
     for empresa_id, direccion in direcciones_de(con, ids).items():
         empresas[empresa_id].direccion = direccion
+    for empresa_id, motivo in cerradas(con, ids).items():
+        empresas[empresa_id].cerrada = motivo
     for empresa_id, redes in cargar_revisiones(con, ids).items():
         e = empresas[empresa_id]
         e.redes = redes
@@ -182,6 +187,7 @@ def cargar_empresas(con: sqlite3.Connection, lote_id: int, ids: list[int] | None
             e.senales["SIN_INSTAGRAM"] = Senal("SIN_INSTAGRAM", nombres.get("SIN_INSTAGRAM", "SIN_INSTAGRAM"),
                                                obs.valor, obs.evidencia, obs.url_origen, obs.confianza)
     _senales_instagram(con, lote_id, empresas)
+    _senales_meta(con, lote_id, empresas)
     return list(empresas.values())
 
 
@@ -200,6 +206,28 @@ def _senales_instagram(con: sqlite3.Connection, lote_id: int, empresas: dict[int
         if empresa_id not in empresas:
             continue
         datos = DatosInstagram(m, lote)
+        for d in definiciones:
+            obs = d.funcion(datos)
+            empresas[empresa_id].senales[d.id] = Senal(d.id, d.nombre, obs.valor, obs.evidencia, obs.url_origen,
+                                                       obs.confianza)
+
+
+def _senales_meta(con: sqlite3.Connection, lote_id: int, empresas: dict[int, Empresa]) -> None:
+    """Las señales de la Biblioteca de anuncios de Meta, de las empresas ya buscadas (no se guardan: dependen de las
+    medianas del lote de ahora)."""
+    from radar.meta_metricas import medianas, metricas_lote
+    from radar.senales.catalogo import catalogo
+    from radar.senales.meta import FASE, DatosMeta
+
+    metricas = metricas_lote(con, lote_id)  # todo el lote: las medianas no dependen de qué empresas se puntúan
+    if not metricas:
+        return
+    lote = medianas(list(metricas.values()))
+    definiciones = [d for d in catalogo().values() if d.fase == FASE]
+    for empresa_id, m in metricas.items():
+        if empresa_id not in empresas:
+            continue
+        datos = DatosMeta(m, lote)
         for d in definiciones:
             obs = d.funcion(datos)
             empresas[empresa_id].senales[d.id] = Senal(d.id, d.nombre, obs.valor, obs.evidencia, obs.url_origen,
@@ -398,6 +426,8 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
 
     if empresa.excluida:
         return descartada("excluida (lista de exclusión)")
+    if empresa.cerrada:
+        return descartada(empresa.cerrada)
     if _fuera(fila.get("municipio"), ficha.get("municipios") or []):
         return descartada(f"fuera de zona: {fila['municipio']}")
     if motivo := _empleados_fuera(empresa, ficha):

@@ -156,7 +156,7 @@ Según la ficha del cliente (formato en [04_arquitectura.md](04_arquitectura.md)
 | **A** | Al menos una de las señales clave de la ficha y las de `requisitos_a` (sector objetivo para Mafix) |
 | **B** | Encaje (suma de pesos de sus señales) igual o mayor que `umbral_b` |
 | **C** | El resto: encaje bajo |
-| **Descartada** | Solo lo que el cliente no puede atender: excluida, fuera de zona o de tamaño, ningún servicio posible o una señal de `descartar_si` |
+| **Descartada** | Solo lo que el cliente no puede atender: excluida, cerrada definitivamente según Google Maps (extensión de Maps, desde el 2026-12-09), fuera de zona o de tamaño, ningún servicio posible o una señal de `descartar_si` |
 
 No descartan: no tener web, una web caída, no tener email ni ser de un tipo de negocio que no es objetivo (en un mismo lote hay tipos distintos y a todos se les aplica la misma lógica; decidido por el usuario el 2026-12-08).
 

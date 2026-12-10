@@ -41,8 +41,8 @@ servicios:                # a igualdad de señales se propone el primero
   - nombre: Sistema de captación
     provincias: []        # Meta Ads se lleva en remoto: toda España
     solo_sectores_objetivo: true
-    senales: [RUNNING_META_ADS, RUNNING_GOOGLE_ADS, NO_ONLINE_BOOKING, CAPTA_PROPIETARIOS,
-              'revision_manual:anuncios_activos']
+    senales: [META_ANUNCIA_AHORA, META_LO_DEJO, RUNNING_META_ADS, RUNNING_GOOGLE_ADS, NO_ONLINE_BOOKING,
+              CAPTA_PROPIETARIOS, 'revision_manual:anuncios_activos']
     oferta_entrada: "Calculadora de resultados: en 20 minutos le enseñamos cuántos clientes le saldrían en su sector con su inversión"
   - nombre: Sistema de contenido
     provincias: [Murcia, Alicante, Almería, Valencia, Albacete]   # grabación presencial: ida y vuelta en el día
@@ -53,6 +53,7 @@ servicios:                # a igualdad de señales se propone el primero
 
 # Intención: ya gasta en publicidad digital, busca a alguien para hacerlo o sus redes piden ayuda.
 senales_clave:            # cualquiera de estas (con sector objetivo) → grupo A
+  - META_ANUNCIA_AHORA    # Biblioteca de Meta: tiene anuncios activos ahora mismo
   - RUNNING_META_ADS      # ya paga Meta Ads: Mafix lo gestiona con previsión y garantía
   - RUNNING_GOOGLE_ADS    # invierte en anuncios: abierto a probar Meta
   - HIRING_ROLE           # busca community manager o marketing: Mafix es la alternativa por cuota
@@ -96,6 +97,9 @@ pesos:
   IG_PUBLICA_MENOS: 1     # extensión: publica la mitad que hace mes y medio
   IG_A_RACHAS: 1          # extensión: 3 semanas o más sin publicar en los últimos 90 días
   IG_AUDIENCIA: 1         # extensión: más seguidores que la mediana del lote
+  META_LO_DEJO: 2         # Biblioteca de Meta: anunció y lo dejó (no le funcionó o no supo llevarlo)
+  META_CAMPANAS_CORTAS: 1 # Biblioteca de Meta: prueba anuncios y los quita en menos de dos semanas
+  META_ALCANCE_BAJO: 1    # Biblioteca de Meta: sus anuncios llegan a menos de la mitad que los del lote
   CARTERA_GRANDE: 2       # inmobiliaria con mucho material que grabar (un vídeo por inmueble)
   CARTERA_ACTIVA: 1       # mete o cambia inmuebles cada mes: actividad comercial y presupuesto
   CAPTA_PROPIETARIOS: 1   # necesita propietarios: Meta Ads puede llevarle tráfico de su zona

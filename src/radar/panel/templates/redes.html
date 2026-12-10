@@ -20,7 +20,7 @@ Una revisión vale {{ c.validez }} días; después la empresa vuelve aquí como 
   <td class="col-grupo"><span class="grupo grupo-{{ x.grupo }}">{{ x.grupo }}</span> <span class="pequeno">{{ x.puntos }} puntos{% if x.servicio %} · {{ x.servicio }}{% endif %}</span></td>
   <td class="enlaces-red">{% for l in x.enlaces %}<a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.nombre }}{% if l.origen == 'búsqueda' %} (buscar){% endif %}</a>{% endfor %}</td>
   <td>{% if x.estado == 'pendiente' %}por revisar{% elif x.estado == 'caducada' %}caducada <span class="pequeno">({{ x.revisada_en }})</span>{% else %}revisada <span class="pequeno">({{ x.revisada_en }})</span>{% endif %}
-    {% if x.instagram_no_existe %}<div class="evidencia">El Instagram que enlaza su web no existe (lo vio la extensión): búscalo a mano.</div>{% endif %}
+    {% if x.instagram_no_existe %}<div class="evidencia">El Instagram que enlaza su web no existe (lo vio la extensión): la extensión lo busca por su nombre; si no lo encuentra, búscalo a mano.</div>{% endif %}
     {% if x.resumen %}<div class="evidencia">{{ x.resumen }}</div>{% endif %}</td>
 </tr>
 {% else %}<tr><td colspan="4" class="apagado">Ninguna empresa del lote puede salir todavía en una campaña (hace falta quien decide y no estar descartada).</td></tr>{% endfor %}

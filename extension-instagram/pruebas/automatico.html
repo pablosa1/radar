@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Pruebas del modo automático (Instagram)</title></head>
+<body>
+<h1>Modo automático de la extensión de Instagram</h1>
+<ul id="salida"></ul>
+<!-- background.js con un «chrome» y un «fetch» de mentira: nada sale a internet. -->
+<script src="automatico_simulado.js"></script>
+<script src="../background.js"></script>
+<script>
+(async function () {
+  const { prueba, almacen, peticiones, respuestas, terminar } = window.SIMULADO;
+  const minutos = (n) => Date.now() - n * 60000;
+  const colas = () => peticiones.filter((p) => p.startsWith("/api/extension/cola")).length;
+  const base = { corriendo: false, lote: 2, cola: [], indice: 0, hechos: 0, errores: 0, seguidos: 0, pestana: null,
+                 registro: [], aviso: null };
+  const con = (extra) => { almacen.estado = { ...base, ...extra }; peticiones.length = 0; };
+
+  respuestas["/api/extension/orden"] = { automatico: false, lote: null };
+  con({});
+  await revisarOrden();
+  prueba("sin modo automático no pide la cola", colas() === 0);
+
+  respuestas["/api/extension/orden"] = { automatico: true, lote: 7 };
+  respuestas["/api/extension/cola?lote=7"] = { lote: 7, perfiles: [] };
+  con({});
+  await revisarOrden();
+  prueba("con modo automático pide la cola del lote principal", peticiones.includes("/api/extension/cola?lote=7"));
+  prueba("cola vacía: lo anota para no preguntar cada minuto", typeof almacen.estado.vaciaEn === "number");
+  peticiones.length = 0;
+  await revisarOrden();
+  prueba("con la cola vacía hace poco no vuelve a pedirla", colas() === 0);
+
+  con({ aviso: "sesión", motivo: "sesion", paradaEn: minutos(30) });
+  await revisarOrden();
+  prueba("si Instagram pidió iniciar sesión no insiste enseguida", colas() === 0);
+  con({ aviso: "sesión", motivo: "sesion", paradaEn: minutos(121) });
+  await revisarOrden();
+  prueba("lo vuelve a probar pasadas 2 horas", colas() === 1);
+  con({ aviso: "verificar", motivo: "verificacion", paradaEn: minutos(200) });
+  await revisarOrden();
+  prueba("tras pedir verificar la cuenta espera 6 horas", colas() === 0);
+
+  con({ aviso: "429", motivo: "limite", paradaEn: minutos(120) });
+  await revisarOrden();
+  prueba("tras un HTTP 429 no insiste a las 2 horas", colas() === 0);
+  con({ aviso: "429", motivo: "limite", paradaEn: minutos(241) });
+  await revisarOrden();
+  prueba("tras un HTTP 429 lo vuelve a probar pasadas 4 horas", colas() === 1);
+  {
+    const { oyentesRed, sesion } = window.SIMULADO;
+    const antes = Date.now() - 1;
+    oyentesRed.forEach((f) => f({ statusCode: 200, tabId: 5 }));
+    prueba("una respuesta normal no cuenta como límite", !(await limiteDesde(5, antes)));
+    oyentesRed.forEach((f) => f({ statusCode: 429, tabId: 5 }));
+    await new Promise((ok) => setTimeout(ok, 0));
+    prueba("un 429 en la pestaña de Radar se ve", await limiteDesde(5, antes));
+    prueba("uno de otra pestaña no", !(await limiteDesde(6, antes)));
+    prueba("uno de antes de este paso no", !(await limiteDesde(5, Date.now() + 1000)));
+    delete sesion.limite;
+  }
+
+  con({ aviso: "errores", motivo: "error", paradaEn: minutos(16) });
+  await revisarOrden();
+  prueba("tras errores seguidos se reanuda pasados 15 minutos", colas() === 1);
+
+  con({ manual: true });
+  await revisarOrden();
+  prueba("una parada a mano no se reanuda sola", colas() === 0);
+
+  respuestas["/api/extension/cola?lote=7"] = { lote: 7, perfiles: [{ tipo: "perfil", empresa_id: 1, usuario: "x" }] };
+  con({});
+  await revisarOrden();
+  prueba("con trabajo en la cola empieza sola", almacen.estado.corriendo === true
+    && almacen.estado.registro[0].includes("Modo automático"));
+  const alarmas = [];
+  const crear = chrome.alarms.create, obtener = chrome.alarms.get;
+  chrome.alarms.create = async (nombre) => { alarmas.push(nombre); };
+  chrome.alarms.get = async () => undefined;
+  con({ corriendo: true, pasoEn: Date.now() - 60000 });
+  await revisarOrden();
+  prueba("trabajando sin alarma hace un momento: está en una página, no la toca", alarmas.length === 0);
+  con({ corriendo: true, pasoEn: Date.now() - 30 * 60000 });
+  await revisarOrden();
+  prueba("trabajando sin alarma hace 30 min (Chrome se cerró): sigue donde se quedó",
+         alarmas.length === 1 && alarmas[0] === ALARMA && colas() === 0);
+  alarmas.length = 0;
+  chrome.alarms.get = obtener;
+  con({ corriendo: true, pasoEn: Date.now() - 30 * 60000 });
+  await revisarOrden();
+  prueba("trabajando con su alarma pendiente: no la toca", alarmas.length === 0);
+  chrome.alarms.create = crear;
+
+  {
+    const { notificaciones } = window.SIMULADO;
+    notificaciones.length = 0;
+    con({ corriendo: true });
+    const e = await leerEstado();
+    await parar(e, "Aviso de prueba.", "sesion");
+    const esperada = new Date(e.paradaEn + (120 + 1) * 60000)
+      .toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+    prueba("al parar sabe a qué hora sigue sola", almacen.estado.reanuda.endsWith(esperada));
+    prueba("al parar avisa en el escritorio con la hora", notificaciones.length === 1
+      && notificaciones[0].title === "Radar · Instagram se ha parado" && notificaciones[0].message.includes(esperada));
+    notificaciones.length = 0;
+    con({ aviso: "Aviso de prueba.", motivo: "sesion", paradaEn: Date.now() - 24 * 3600000 });
+    await revisarOrden();
+    prueba("al reanudarse sola avisa en el escritorio", notificaciones.length === 1
+      && notificaciones[0].title === "Radar · Instagram sigue");
+    notificaciones.length = 0;
+    con({ corriendo: true });
+    const m = await leerEstado();
+    await parar(m, null);
+    prueba("una parada a mano no avisa en el escritorio", notificaciones.length === 0 && !almacen.estado.reanuda);
+  }
+  terminar();
+})();
+</script>
+</body>
+</html>

@@ -71,7 +71,7 @@ def informe_empresa(con: sqlite3.Connection, web: str) -> list[str]:
         lineas.append("Sin señales todavía: radar senales --lote <lote>")
         return lineas
     for id_senal, definicion in catalogo().items():
-        if definicion.fase == "instagram":  # no se guardan: salen al puntuar, en la ficha del panel
+        if definicion.fase in ("instagram", "meta"):  # no se guardan: salen al puntuar, en la ficha del panel
             continue
         f = actuales.get(id_senal)
         if f is None:

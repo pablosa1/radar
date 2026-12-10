@@ -1,0 +1,56 @@
+Entrega de anuncios para la UE
+Alcance
+279
+Número de Cuentas de Meta en la UE que vieron este anuncio al menos una vez.
+Alcance por ubicación, edad y sexo
+Desglose demográfico de Cuentas de Meta en la UE que vieron este anuncio.
+Ubicación
+Rango de edad
+Sexo
+Alcance
+España
+65+
+Hombre
+23
+España
+65+
+Mujer
+21
+España
+55-64
+Hombre
+37
+España
+55-64
+Mujer
+14
+España
+45-54
+Hombre
+38
+España
+45-54
+Mujer
+18
+España
+35-44
+Desconocido
+1
+España
+35-44
+Hombre
+49
+España
+35-44
+Mujer
+20
+España
+25-34
+Hombre
+42
+España
+25-34
+Mujer
+13
+Información sobre el anunciante
+Anunciante y pagador

@@ -235,3 +235,56 @@ def test_coordenadas_de_la_lista():
     assert geo.coordenadas_csv({"extra_json": '{"web": "https://www.google.com/maps/@37.6,-0.98,12z"}'}) is None
     # La de la web manda sobre la de la lista.
     assert geo.ubicar(fila, {"precision": "exacta", "lat": 37.99, "lon": -1.13}).origen == "web"
+
+
+# --- la dirección de la ficha de Google Maps frente a la de la web (decisión del usuario, 2026-12-10) -----------
+
+def _con_ficha_de_maps(con, empresa_id, direccion, lat, lon):
+    with con:
+        con.execute("INSERT INTO maps_negocios (id_maps, nombre, url, web, telefono, direccion, tipo, estado, lat, lon,"
+                    " empresa_id, ficha_en, visto_en, creado_en) VALUES ('0x1:0x2', 'Casa', "
+                    "'https://www.google.com/maps/place/C/data=!4m7!3m6!1s0x1:0x2', NULL, NULL, ?, NULL, 'abierto',"
+                    " ?, ?, ?, '2026-12-10', '2026-12-10', '2026-12-10')", (direccion, lat, lon, empresa_id))
+
+
+def test_gana_la_web_solo_si_la_de_maps_queda_fuera_de_la_zona():
+    from radar.direcciones import gana_la_web
+
+    valencia = {"codigo_postal": "46870", "provincia": "Valencia", "lat": 38.82, "lon": -0.60}
+    madrid = Direccion(calle="Paseo de la Castellana 91", codigo_postal="28046", municipio="Madrid", provincia="Madrid")
+    murcia = Direccion(calle="Calle Mayor 1", codigo_postal="30001", municipio="Murcia", provincia="Murcia")
+    zona = {3, 30, 46}  # Alicante, Murcia y Valencia
+    assert not gana_la_web(valencia, madrid, zona)  # la franquicia pone su central de Madrid: se queda Maps
+    assert not gana_la_web(valencia, murcia, zona)  # las dos en la zona: se queda la del local de Maps
+    assert gana_la_web({"codigo_postal": "28046"}, murcia, zona)  # Maps fuera y la web dentro: la web
+    assert not gana_la_web({"codigo_postal": "28046"}, madrid, zona)  # las dos fuera: Maps
+    assert not gana_la_web({"codigo_postal": "28046"}, murcia, set())  # sin zona en la ficha: Maps
+    # Sin código postal ni provincia, la provincia sale de las coordenadas.
+    assert not gana_la_web({"lat": 38.82, "lon": -0.60}, madrid, zona)
+
+
+def test_la_web_no_pisa_la_direccion_de_maps_de_la_zona(con, tmp_path, monkeypatch):
+    import radar.direcciones as direcciones
+
+    with respx.mock(assert_all_called=False) as m:
+        simular_web(m)
+        lote = preparar(con, tmp_path)
+        cache = Cache(con_carpeta(con))
+        ejecutar_decisores(con, lote, nuevo_cliente(), cache)
+    empresa = con.execute("SELECT id FROM empresas").fetchone()[0]
+    # La ficha de Maps del local está en Agullent (Valencia); la web pone Murcia. La zona del cliente: Valencia.
+    _con_ficha_de_maps(con, empresa, "4,2(51)", 38.8217, -0.6011)  # la valoración que se colaba
+    monkeypatch.setattr(direcciones, "zona_del_lote", lambda _con, _lote: {46})
+    r = ejecutar_direcciones(con, lote, cache)
+    fila = con.execute("SELECT * FROM direcciones WHERE empresa_id = ?", (empresa,)).fetchone()
+    assert fila["metodo"] == "maps" and fila["provincia"] == "Valencia" and r.de_maps == 1
+    assert fila["evidencia"] == "su ficha de Google Maps: sus coordenadas"
+    # Si la zona es la de la web (Murcia), gana la web.
+    monkeypatch.setattr(direcciones, "zona_del_lote", lambda _con, _lote: {30})
+    ejecutar_direcciones(con, lote, cache)
+    fila = con.execute("SELECT * FROM direcciones WHERE empresa_id = ?", (empresa,)).fetchone()
+    assert fila["metodo"] != "maps" and fila["municipio"] == "Murcia"
+    # Y al volver a la zona de Maps, vuelve la de su ficha aunque la web la hubiera sustituido.
+    monkeypatch.setattr(direcciones, "zona_del_lote", lambda _con, _lote: {46})
+    ejecutar_direcciones(con, lote, cache)
+    assert con.execute("SELECT metodo FROM direcciones WHERE empresa_id = ?", (empresa,)).fetchone()[0] == "maps"

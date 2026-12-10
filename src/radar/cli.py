@@ -1023,7 +1023,7 @@ def redes(
         typer.echo(f"\n{i}. {x.nombre or x.dominio} · {x.dominio}{' · ' + x.municipio if x.municipio else ''}"
                    f" · grupo {x.grupo} ({x.puntos} puntos){caducada}")
         if x.instagram_no_existe:
-            typer.echo("   El Instagram que enlaza su web no existe (lo vio la extensión). Búscalo a mano.")
+            typer.echo("   El Instagram que enlaza su web no existe (lo vio la extensión): la extensión lo busca por su nombre; si no lo encuentra, búscalo a mano.")
         for enlace in x.enlaces:
             origen = {"web": "enlazado en su web", "revisión": "anotado antes", "búsqueda": "buscar"}[enlace.origen]
             typer.echo(f"   {enlace.nombre} ({origen}): {enlace.url}")
@@ -1119,6 +1119,23 @@ def olvidar(
     typer.echo("Recuerda: si el contacto ya se subió a Smartlead u otra herramienta, bórralo también allí.")
 
 
+ARCHIVO_PANEL = "panel_abierto.txt"  # dirección del panel abierto (con su token), solo en datos/ de este equipo
+
+
+def _es_radar(puerto: int) -> bool:
+    """El puerto lo tiene un panel de Radar (y no otro programa): sin token contesta con su aviso de acceso."""
+    import urllib.error
+    import urllib.request
+
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{puerto}/", timeout=3)
+    except urllib.error.HTTPError as error:
+        return error.code == 403 and "radar" in error.read(2000).decode("utf-8", "replace").lower()
+    except OSError:
+        return False
+    return False
+
+
 def _puerto_libre(puerto: int) -> bool:
     import socket
 
@@ -1128,6 +1145,48 @@ def _puerto_libre(puerto: int) -> bool:
         except OSError:
             return False
     return True
+
+
+@app.command(name="anuncios-meta")
+def anuncios_meta(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Solo N empresas."),
+    si: bool = typer.Option(False, "--si", help="Confirma la ejecución real (sin él no se visita nada)."),
+) -> None:
+    """Lee la Biblioteca de anuncios de Meta de las empresas del lote (activos e inactivos; docs/05)."""
+    import asyncio
+
+    from radar.anuncios_meta import Bloqueo, PideCuenta, pendientes, recoger_lote
+    from radar.descarga.cliente import user_agent
+    from radar.importar import id_de_lote
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id = id_de_lote(con, lote)
+    except ErrorRadar as error:
+        _fallar(error)
+    identificador = user_agent(contacto())
+    n = len(pendientes(con, lote_id))
+    previsto = min(n, limite) if limite else n
+    tiempo = previsto * 10 / 60
+    typer.echo(f"Lote {lote}: {previsto} empresas sin buscar todavía, una cada 10 s (unos {tiempo:.0f} min sin contar los"
+               f" anuncios con Transparencia de la UE). Identificador: {identificador}")
+    if not si:
+        typer.echo("No se ha visitado nada. Repite el comando con --si para ejecutarlo.")
+        return
+
+    def avisar(mensaje: str) -> None:
+        typer.echo(f"  {mensaje}")
+
+    try:
+        cuenta = asyncio.run(recoger_lote(con, lote_id, identificador, limite=limite, avisar=avisar))
+    except PideCuenta as error:
+        _fallar(ErrorRadar(f"Facebook pide iniciar sesión o verificar la cuenta ({error}): parado. Lo buscado queda"
+                           " guardado; vuelve a probar dentro de unas horas."))
+    except Bloqueo as error:
+        _fallar(ErrorRadar(f"Facebook no enseña resultados ({error}): parado. Vuelve a probar dentro de unas horas."))
+    typer.echo(f"Listo: {cuenta['empresas']} empresas buscadas, {cuenta['anuncios']} anuncios,"
+               f" {cuenta['sin_anuncios']} sin anuncios, {cuenta['errores']} con error (se reintentan más tarde).")
 
 
 @app.command()
@@ -1144,11 +1203,20 @@ def panel(
 
     from radar.panel.app import crear_app
 
-    conectar(ruta_bd()).close()  # crea la base o aplica migraciones antes de servir
+    abierto = carpeta_datos() / ARCHIVO_PANEL
     if not _puerto_libre(puerto):
+        # Ya hay un panel abierto (p. ej., doble clic otra vez en «Abrir Radar.bat»): se abre ese, con su dirección.
+        anterior = abierto.read_text(encoding="utf-8").strip() if abierto.exists() else ""
+        if anterior.startswith(f"http://127.0.0.1:{puerto}/?t=") and abrir and _es_radar(puerto):
+            typer.echo("Radar ya está abierto: abro su panel en el navegador. Esta ventana se puede cerrar.")
+            webbrowser.open(anterior)
+            return
         _fallar(ErrorRadar(f"El puerto {puerto} está ocupado (¿ya hay un panel abierto?). Prueba con --puerto 8766."))
+    conectar(ruta_bd()).close()  # crea la base o aplica migraciones antes de servir
     token = secrets.token_urlsafe(24)
     url = f"http://127.0.0.1:{puerto}/?t={token}"
+    abierto.parent.mkdir(parents=True, exist_ok=True)
+    abierto.write_text(url, encoding="utf-8")  # para abrir este mismo panel con otro doble clic
     typer.echo(f"Panel en {url}")
     typer.echo("Solo se puede abrir desde este equipo y con esta dirección (lleva un token nuevo en cada arranque).")
     typer.echo("Ctrl+C para cerrarlo.")
@@ -1157,6 +1225,8 @@ def panel(
     if abrir:
         temporizador.start()
     try:
-        uvicorn.run(crear_app(token), host="127.0.0.1", port=puerto, log_level="warning")
+        uvicorn.run(crear_app(token, automatico=True), host="127.0.0.1", port=puerto, log_level="warning")
     finally:
         temporizador.cancel()  # si el servidor no llega a arrancar, no se abre el navegador
+        if abierto.exists() and abierto.read_text(encoding="utf-8").strip() == url:
+            abierto.unlink()
