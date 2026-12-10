@@ -7,11 +7,17 @@
   const notificaciones = [];
   const respuestas = {};
   const nada = { addListener() {}, removeListener() {} };
+  const sesion = {};
+  const oyentesRed = [];
   window.chrome = {
     storage: { local: {
       get: async (clave) => ({ [clave]: almacen[clave] === undefined ? undefined : structuredClone(almacen[clave]) }),
       set: async (objeto) => { Object.assign(almacen, structuredClone(objeto)); },
+    }, session: {
+      get: async (clave) => ({ [clave]: sesion[clave] === undefined ? undefined : structuredClone(sesion[clave]) }),
+      set: async (objeto) => { Object.assign(sesion, structuredClone(objeto)); },
     } },
+    webRequest: { onCompleted: { addListener: (f) => oyentesRed.push(f) } },
     alarms: { create: async () => {}, clear: async () => true, get: async () => ({ name: "x" }), onAlarm: nada },
     notifications: { create: (opciones) => { notificaciones.push(opciones); } },
     runtime: { id: "prueba", onStartup: nada, onInstalled: nada, onMessage: nada },
@@ -37,5 +43,5 @@
   function terminar() {
     document.title = fallos ? "FALLAN" : "OK";
   }
-  window.SIMULADO = { almacen, peticiones, respuestas, notificaciones, prueba, terminar };
+  window.SIMULADO = { almacen, peticiones, respuestas, notificaciones, prueba, terminar, sesion, oyentesRed };
 })();

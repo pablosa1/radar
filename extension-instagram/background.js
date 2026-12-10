@@ -6,8 +6,8 @@
 // - buscar: abre instagram.com/explore/, escribe el nombre de la empresa en la barra de búsqueda y manda al panel
 //   las 3 primeras cuentas que salen; el panel se queda con las que encajan y devuelve la mejor, que se lee a
 //   continuación. Si ninguna encaja y la empresa tiene web, busca enseguida el nombre de su web.
-// Se para sola si Instagram pide iniciar sesión o verificar la cuenta (no intenta esquivarlo),
-// si el panel rechaza el token o tras 5 errores seguidos.
+// Se para sola si Instagram pide iniciar sesión o verificar la cuenta (no intenta esquivarlo), si responde
+// «demasiadas peticiones» (HTTP 429: espera 4 horas), si el panel rechaza el token o tras 5 errores seguidos.
 // Con el modo automático del panel arranca sola y, tras una parada, se reanuda sola pasado un rato (al final).
 "use strict";
 
@@ -163,6 +163,7 @@ async function siguiente() {
   const url = busqueda
     ? "https://www.instagram.com/explore/"
     : `https://www.instagram.com/${encodeURIComponent(tarea.usuario)}/`;
+  const inicioPaso = Date.now();
   let respuesta;
   try {
     const pestana = await abrir(estado, url);
@@ -171,6 +172,11 @@ async function siguiente() {
       : { tipo: "leer", usuario: tarea.usuario });
   } catch (error) {
     respuesta = { estado: "error", motivo: String(error.message || error) };
+  }
+  if (await limiteDesde(estado.pestana, inicioPaso)) {
+    estado.indice -= 1;
+    await parar(estado, "Instagram responde «demasiadas peticiones» (HTTP 429). No recargues la pestaña: hay que dejarlo descansar unas horas.", "limite");
+    return;
   }
   if (respuesta.estado === "login") {
     estado.indice -= 1;
@@ -338,7 +344,20 @@ function avisarEscritorio(titulo, texto) {
 
 // Minutos de espera antes de reanudar sola, según el motivo de la parada. Si Instagram pide iniciar sesión o
 // verificar la cuenta, se vuelve a probar pasado un rato largo: si sigue pidiéndolo, se para otra vez.
-const REANUDAR = { error: 15, panel: 2, sesion: 120, verificacion: 360 };
+const REANUDAR = { error: 15, panel: 2, sesion: 120, verificacion: 360, limite: 240 };
+
+// HTTP 429 («demasiadas peticiones»): Edge enseña su página de error, donde contenido.js no corre, así que se mira
+// la respuesta misma. Vale tanto la de la página como la de la barra de búsqueda.
+chrome.webRequest?.onCompleted.addListener((detalle) => {
+  if (detalle.statusCode === 429 && detalle.tabId >= 0) {
+    chrome.storage.session.set({ limite: { pestana: detalle.tabId, en: Date.now() } });
+  }
+}, { urls: ["https://www.instagram.com/*"] });
+
+async function limiteDesde(pestana, desde) {
+  const { limite } = await chrome.storage.session.get("limite");
+  return !!limite && limite.pestana === pestana && limite.en >= desde;
+}
 
 function puedeReanudar(estado, minutos) {
   return minutos >= (REANUDAR[estado.motivo] ?? REANUDAR.error);

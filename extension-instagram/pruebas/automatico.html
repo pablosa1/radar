@@ -41,6 +41,25 @@
   await revisarOrden();
   prueba("tras pedir verificar la cuenta espera 6 horas", colas() === 0);
 
+  con({ aviso: "429", motivo: "limite", paradaEn: minutos(120) });
+  await revisarOrden();
+  prueba("tras un HTTP 429 no insiste a las 2 horas", colas() === 0);
+  con({ aviso: "429", motivo: "limite", paradaEn: minutos(241) });
+  await revisarOrden();
+  prueba("tras un HTTP 429 lo vuelve a probar pasadas 4 horas", colas() === 1);
+  {
+    const { oyentesRed, sesion } = window.SIMULADO;
+    const antes = Date.now() - 1;
+    oyentesRed.forEach((f) => f({ statusCode: 200, tabId: 5 }));
+    prueba("una respuesta normal no cuenta como límite", !(await limiteDesde(5, antes)));
+    oyentesRed.forEach((f) => f({ statusCode: 429, tabId: 5 }));
+    await new Promise((ok) => setTimeout(ok, 0));
+    prueba("un 429 en la pestaña de Radar se ve", await limiteDesde(5, antes));
+    prueba("uno de otra pestaña no", !(await limiteDesde(6, antes)));
+    prueba("uno de antes de este paso no", !(await limiteDesde(5, Date.now() + 1000)));
+    delete sesion.limite;
+  }
+
   con({ aviso: "errores", motivo: "error", paradaEn: minutos(16) });
   await revisarOrden();
   prueba("tras errores seguidos se reanuda pasados 15 minutos", colas() === 1);

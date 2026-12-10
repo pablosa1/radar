@@ -71,13 +71,10 @@
   prueba("trabajando con su alarma pendiente: no la toca", alarmas.length === 0);
   chrome.alarms.create = crear;
 
-  con({ aviso: "tope", motivo: "tope", paradaEn: minutos(600), delDia: MAX_DIA });
+  con({ aviso: "tope", motivo: "tope", paradaEn: minutos(1), delDia: 600 });
   await revisarOrden();
-  prueba("con el tope del día gastado espera a mañana", colas() === 0);
-  con({ aviso: "tope", motivo: "tope", paradaEn: minutos(600), delDia: MAX_DIA, dia: "2000-01-01" });
-  await revisarOrden();
-  prueba("al día siguiente se reanuda sola", colas() === 1);
-  prueba("el tope del día es 600 páginas", MAX_DIA === 600);
+  prueba("una parada por el antiguo tope del día sigue enseguida (ya no hay tope)", colas() === 1);
+  prueba("no queda tope diario", typeof MAX_DIA === "undefined");
 
   {
     const { notificaciones } = window.SIMULADO;

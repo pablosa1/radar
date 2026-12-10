@@ -1,4 +1,4 @@
-// Radar · Maps — recorre la cola de Google Maps, una página cada 10 segundos y como mucho 600 al día.
+// Radar · Maps — recorre la cola de Google Maps, una página cada 10 segundos (sin tope diario desde el 2026-12-10).
 //
 // La cola (del panel de Radar, 127.0.0.1) tiene dos tipos de tarea:
 // - ficha: abre la ficha de Maps de una empresa del lote elegido y manda al panel su nombre, web, dirección,
@@ -6,13 +6,12 @@
 // - buscar: abre la búsqueda de un tipo de negocio en un punto de una ciudad, se desplaza por la lista y manda al
 //   panel los negocios que salen (el panel los añade a su base sin repetir).
 // Se para sola si Google pide un captcha, avisa de tráfico inusual, pide iniciar sesión o responder al aviso de
-// cookies (no intenta esquivarlo), si el panel rechaza el token, al llegar al tope del día o tras 5 errores seguidos.
+// cookies (no intenta esquivarlo), si el panel rechaza el token o tras 5 errores seguidos.
 // Con el modo automático del panel arranca sola y, tras una parada, se reanuda sola pasado un rato (al final).
 "use strict";
 
 const PAUSA_MIN = 10;   // segundos entre páginas
 const PAUSA_MAX = 10;   // 10 s justos desde el 2026-12-09 (decisión del usuario). Chrome solo acepta alarmas de menos de 30 s en extensiones cargadas sin empaquetar
-const MAX_DIA = 600;    // páginas al día (docs/05; 600 desde el 2026-12-09, decisión del usuario)
 const MAX_ERRORES_SEGUIDOS = 5;
 const ESPERA_CARGA = 30000;
 const ESPERA_FICHA = 30000;
@@ -23,7 +22,7 @@ const MAPS = /^https:\/\/www\.google\.com\/maps\/(place|search)\//;
 
 // --- Estado (en chrome.storage: el service worker se duerme entre páginas) ---------------------------
 
-function hoy() {  // el día de aquí, no el de UTC: el tope se pone a cero a medianoche
+function hoy() {  // el día de aquí, no el de UTC: la cuenta de «páginas hoy» se pone a cero a medianoche
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -182,10 +181,6 @@ async function siguiente() {
     await parar(estado, null);
     return;
   }
-  if (estado.delDia >= MAX_DIA) {
-    await parar(estado, `Ya van ${MAX_DIA} páginas hoy: sigue mañana (pulsa Empezar y retoma donde se quedó).`, "tope");
-    return;
-  }
   const tarea = estado.cola[estado.indice];
   estado.indice += 1;
   const busqueda = tarea.tipo === "buscar";
@@ -256,11 +251,6 @@ async function siguiente() {
 
 async function empezar(lote, sola = false) {
   const estado = await leerEstado();
-  if (estado.delDia >= MAX_DIA) {
-    if (!sola) anotar(estado, `Ya van ${MAX_DIA} páginas hoy: sigue mañana.`);
-    await guardarEstado(estado);
-    return estado;
-  }
   const { tareas } = await panel("/api/extension/maps/cola" + (lote ? `?lote=${encodeURIComponent(lote)}` : ""));
   Object.assign(estado, { corriendo: tareas.length > 0, lote: lote || null, cola: tareas, indice: 0, hechos: 0,
                           errores: 0, seguidos: 0, aviso: null, motivo: null, manual: false,
@@ -359,7 +349,6 @@ async function revisarOrden() {
 /** Cuándo se reanudará sola, en palabras («a las 18:40», «mañana a las 00:05»): el panel y la notificación lo
  * enseñan. */
 function cuandoReanuda(estado) {
-  if (estado.motivo === "tope") return "mañana";
   const minutos = REANUDAR[estado.motivo] ?? REANUDAR.error;
   // revisarOrden mira cada minuto: puede tardar uno más
   const hora = new Date(estado.paradaEn + (minutos + 1) * 60000);
@@ -378,6 +367,6 @@ function avisarEscritorio(titulo, texto) {
 const REANUDAR = { error: 15, panel: 2, captcha: 180, cookies: 120, sesion: 120 };
 
 function puedeReanudar(estado, minutos) {
-  if (estado.motivo === "tope") return estado.delDia < MAX_DIA;  // leerEstado lo pone a cero cada día
+  if (estado.motivo === "tope") return true;  // el tope diario de 600 se quitó el 2026-12-10: sigue ya
   return minutos >= (REANUDAR[estado.motivo] ?? REANUDAR.error);
 }
