@@ -59,6 +59,9 @@
     let antes = 0, quieta = 0;
     while (Date.now() - inicio < MAX_DESPLAZAR && !RadarMaps.finDeLista(document)) {
       feed.scrollTop = feed.scrollHeight;
+      // En una pestaña que no se ve el navegador no avisa del desplazamiento (va con los fotogramas, que se paran):
+      // se avisa a mano para que Maps cargue la tanda siguiente. Si aun así no llega al final, la rejilla se divide.
+      feed.dispatchEvent(new Event("scroll"));
       await espera(1800 + Math.random() * 1200);
       latido();
       const ahora = feed.querySelectorAll('[role="article"]').length;

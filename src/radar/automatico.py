@@ -272,7 +272,7 @@ class Motor:
         """Una vuelta del supervisor: reintentos de Maps, meter lo nuevo de Maps en el lote principal (cada `cada`
         negocios) y enriquecer el lote después de cada tanda."""
         from radar.fusion import fusionar
-        from radar.maps import crear_lote, negocios_nuevos
+        from radar.maps import crear_lote, negocios_nuevos, refinar
 
         c = config(con)
         if not c["activo"] or c["lote_id"] is None:
@@ -280,6 +280,8 @@ class Motor:
             return
         if (n := reintentar_maps(con)):
             self.avisar("maps", f"{n} búsquedas de Maps con error vuelven a la cola.")
+        if (n := refinar(con)):
+            self.avisar("maps", f"Rejilla más fina: {n} búsquedas nuevas donde la lista de Maps no llegó al final.")
         lote_id = c["lote_id"]
         lote = con.execute("SELECT * FROM lotes WHERE id = ?", (lote_id,)).fetchone()
         if c["barrido_id"]:  # lote de barrido de antes (hasta el 2026-12-09): lo que quede pasa al principal

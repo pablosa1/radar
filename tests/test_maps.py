@@ -275,3 +275,36 @@ def test_una_valoracion_no_es_una_direccion():
     assert _sin_valoracion("4.9 (380)") is None
     assert _sin_valoracion("C. Mayor, 3") == "C. Mayor, 3"
     assert _sin_valoracion(None) is None
+
+
+def test_una_busqueda_que_no_llega_al_final_se_divide_en_cuatro(con):
+    """Rejilla recursiva (2026-12-10): cuatro hijas con un zoom más, cada una en un cuarto de la vista."""
+    from radar.maps import MAX_NIVEL, crear_busquedas, guardar_busqueda, refinar, tareas, vista_km
+
+    crear_busquedas(con, ["inmobiliaria"], "Murcia", "Murcia", 1, 2)
+    [madre] = tareas(con, None)
+    lista = [{"nombre": f"Casa {i}", "url": f"https://www.google.com/maps/place/C{i}/data=!4m7!3m6!1s0x{i + 100}:0x{i}"}
+             for i in range(20)]
+    resumen = guardar_busqueda(con, madre["busqueda_id"], {"estado": "resultados", "completa": False, "negocios": lista})
+    assert "se divide en 4 búsquedas más pequeñas" in resumen
+    m = con.execute("SELECT * FROM maps_busquedas WHERE id = ?", (madre["busqueda_id"],)).fetchone()
+    hijas = con.execute("SELECT * FROM maps_busquedas WHERE padre_id = ? ORDER BY id", (m["id"],)).fetchall()
+    assert [h["zona"] for h in hijas] == ["centro › noreste", "centro › noroeste", "centro › suroeste", "centro › sureste"]
+    assert all(h["zoom"] == 16 and h["nivel"] == 1 and h["estado"] == "pendiente" for h in hijas)
+    ancho, alto = vista_km(m["lat"], 15)
+    assert abs((hijas[0]["lat"] - m["lat"]) * 111.32 - alto / 4) < 0.01  # un cuarto de la vista al norte
+    assert hijas[0]["lon"] > m["lon"] > hijas[1]["lon"]
+    # Completa, o con pocos negocios, no se divide; y no pasa de MAX_NIVEL.
+    h = hijas[0]
+    guardar_busqueda(con, h["id"], {"estado": "resultados", "completa": True, "negocios": lista})
+    assert con.execute("SELECT COUNT(*) FROM maps_busquedas WHERE padre_id = ?", (h["id"],)).fetchone()[0] == 0
+    guardar_busqueda(con, hijas[1]["id"], {"estado": "resultados", "completa": False, "negocios": lista[:5]})
+    assert con.execute("SELECT COUNT(*) FROM maps_busquedas WHERE padre_id = ?", (hijas[1]["id"],)).fetchone()[0] == 0
+    with con:
+        con.execute("UPDATE maps_busquedas SET nivel = ? WHERE id = ?", (MAX_NIVEL, hijas[2]["id"]))
+    guardar_busqueda(con, hijas[2]["id"], {"estado": "resultados", "completa": False, "negocios": lista})
+    assert con.execute("SELECT COUNT(*) FROM maps_busquedas WHERE padre_id = ?", (hijas[2]["id"],)).fetchone()[0] == 0
+    # Las hechas antes, sin hijas, se dividen con refinar (una sola vez).
+    with con:
+        con.execute("DELETE FROM maps_busquedas WHERE padre_id = ?", (m["id"],))
+    assert refinar(con) == 4 and refinar(con) == 0

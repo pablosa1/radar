@@ -36,6 +36,11 @@ MAX_CONSULTAS = 10            # tipos de negocio por tanda
 MAX_PUNTOS = 200              # puntos por ciudad y tipo
 MAX_RADIO_KM = 40
 MIN_PASO_KM = 0.5
+# Rejilla recursiva (migración 024): una búsqueda cuya lista no llegó al final se divide en cuatro con un zoom más.
+MAX_NIVEL = 3                 # zoom 15 → 18 como mucho (una vista de unos 700 × 400 m)
+MIN_PARA_DIVIDIR = 15         # con menos negocios en la lista, no hay más que buscar ahí
+VISTA_PX = (1500, 900)        # ancho y alto aproximados del mapa en la pestaña (sin la lista de la izquierda)
+_CUADRANTES = (("noreste", 1, 1), ("noroeste", 1, -1), ("suroeste", -1, -1), ("sureste", -1, 1))
 CAMPO_URL = "Google Maps URL"  # columna del CSV con el enlace a la ficha (también se busca en las demás)
 
 _ID_MAPS = re.compile(r"!1s(0x[0-9a-f]{1,16}:0x[0-9a-f]{1,16})", re.I)
@@ -354,6 +359,46 @@ def crear_busquedas(con: sqlite3.Connection, consultas: list[str], ciudad: str, 
     return nuevas, ya, municipio.nombre
 
 
+def vista_km(lat: float, zoom: int) -> tuple[float, float]:
+    """Ancho y alto aproximados, en km, de lo que enseña el mapa a ese zoom (Web Mercator)."""
+    metros_por_pixel = 156_543.03 * math.cos(math.radians(lat)) / 2 ** zoom
+    return VISTA_PX[0] * metros_por_pixel / 1000, VISTA_PX[1] * metros_por_pixel / 1000
+
+
+def dividir(con: sqlite3.Connection, b: sqlite3.Row) -> int:
+    """Si la lista de la búsqueda no llegó al final, crea sus cuatro hijas (un cuarto de su vista cada una, con un
+    zoom más). Devuelve cuántas son nuevas."""
+    if (b["detalle"] != SIN_FINAL or (b["encontrados"] or 0) < MIN_PARA_DIVIDIR
+            or (b["nivel"] or 0) >= MAX_NIVEL):
+        return 0
+    ancho, alto = vista_km(b["lat"], b["zoom"])
+    momento, nuevas = ahora(), 0
+    for nombre, norte, este in _CUADRANTES:
+        lat = round(b["lat"] + norte * alto / 4 / 111.32, 5)
+        lon = round(b["lon"] + este * ancho / 4 / (111.32 * math.cos(math.radians(b["lat"]))), 5)
+        nuevas += con.execute(
+            "INSERT OR IGNORE INTO maps_busquedas (consulta, ciudad, zona, lat, lon, zoom, creada_en, padre_id, nivel)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (b["consulta"], b["ciudad"], f"{b['zona']} › {nombre}"[:120], lat, lon, b["zoom"] + 1, momento,
+             b["id"], (b["nivel"] or 0) + 1)).rowcount
+    return nuevas
+
+
+def refinar(con: sqlite3.Connection) -> int:
+    """Divide las búsquedas ya hechas cuya lista no llegó al final y aún no tienen hijas (las de antes de la
+    rejilla recursiva). Devuelve cuántas búsquedas nuevas ha creado."""
+    nuevas = 0
+    with con:
+        for b in con.execute("SELECT * FROM maps_busquedas b WHERE estado = 'hecha' AND detalle = ? AND nivel < ?"
+                             " AND NOT EXISTS (SELECT 1 FROM maps_busquedas h WHERE h.padre_id = b.id)",
+                             (SIN_FINAL, MAX_NIVEL)).fetchall():
+            nuevas += dividir(con, b)
+    return nuevas
+
+
+SIN_FINAL = "la lista no llegó al final"
+
+
 def guardar_busqueda(con: sqlite3.Connection, busqueda_id: int, cuerpo: dict) -> str:
     """Los negocios de la lista de una búsqueda. Devuelve el resumen para el registro de la extensión."""
     b = con.execute("SELECT * FROM maps_busquedas WHERE id = ?", (busqueda_id,)).fetchone()
@@ -376,10 +421,12 @@ def guardar_busqueda(con: sqlite3.Connection, busqueda_id: int, cuerpo: dict) ->
         completa = bool(cuerpo.get("completa"))
         con.execute("UPDATE maps_busquedas SET estado = 'hecha', encontrados = ?, nuevos = ?, detalle = ?,"
                     " hecha_en = ? WHERE id = ?",
-                    (len(validos), nuevos, None if completa else "la lista no llegó al final", ahora(), busqueda_id))
+                    (len(validos), nuevos, None if completa else SIN_FINAL, ahora(), busqueda_id))
+        hijas = dividir(con, con.execute("SELECT * FROM maps_busquedas WHERE id = ?", (busqueda_id,)).fetchone())
     cerrados = sum(n["estado"] == "cerrado_definitivo" for n in validos)
     return (f"{len(validos)} negocios · {nuevos} nuevos en la base"
-            + (f" · {cerrados} cerrados definitivamente" if cerrados else ""))
+            + (f" · {cerrados} cerrados definitivamente" if cerrados else "")
+            + (f" · la lista no llegó al final: se divide en {hijas} búsquedas más pequeñas" if hijas else ""))
 
 
 # --- Cola de la extensión -----------------------------------------------------------------------------

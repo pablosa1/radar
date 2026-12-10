@@ -39,8 +39,11 @@
     if (tanda === 3) feed.insertAdjacentHTML("beforeend", "<div><span>Has llegado al final de la lista.</span></div>");
   }
   cargar();
+  let cargando = false;  // como Maps: un aviso de desplazamiento repetido no carga dos tandas
   feed.addEventListener("scroll", () => {
-    if (tanda < 3 && feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 5) setTimeout(cargar, 300);
+    if (cargando || tanda >= 3 || feed.scrollTop + feed.clientHeight < feed.scrollHeight - 5) return;
+    cargando = true;
+    setTimeout(() => { cargar(); cargando = false; }, 300);
   });
 </script>
 <script src="../lector.js"></script>
