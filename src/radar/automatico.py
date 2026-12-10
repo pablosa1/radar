@@ -359,6 +359,7 @@ class Motor:
     # --- Meta ---
 
     def _hilo_meta(self) -> None:
+        from radar import meta_extension
         from radar.anuncios_meta import Bloqueo, PideCuenta
 
         fallos = 0
@@ -369,6 +370,11 @@ class Motor:
                     c = config(con)
                     if not c["activo"] or c["lote_id"] is None:
                         self.meta.poner("parado")
+                        con.close()
+                        self.dormir(TICK)
+                        continue
+                    if meta_extension.activa():  # la extensión de Meta lo busca en el navegador: no van dos a la vez
+                        self.meta.poner("trabajando", "lo busca la extensión de Meta en tu navegador")
                         con.close()
                         self.dormir(TICK)
                         continue
@@ -398,6 +404,7 @@ class Motor:
         """Busca en la Biblioteca hasta META_POR_NAVEGADOR empresas pendientes del lote. Devuelve cuántas."""
         from playwright.async_api import async_playwright
 
+        from radar import meta_extension
         from radar.anuncios_meta import (TESTIGO_CADA, Bloqueo, PideCuenta, comprobar_testigo, pausa, pendientes,
                                          recoger_empresa)
         from radar.descarga.cliente import user_agent
@@ -414,7 +421,7 @@ class Motor:
             try:
                 contexto = await navegador.new_context(user_agent=identificador, locale="es-ES")
                 for i, (empresa_id, nombre, dominio) in enumerate(lista[:META_POR_NAVEGADOR]):
-                    if self._cerrar.is_set() or not config(con)["activo"]:
+                    if self._cerrar.is_set() or not config(con)["activo"] or meta_extension.activa():
                         break
                     if i:
                         await asyncio.sleep(pausa())

@@ -76,6 +76,8 @@ Con comandos, lo mismo:
 
 **Extensión de Instagram** (pendiente del abogado, docs/05): en Chrome o Edge, `chrome://extensions` (o `edge://extensions`) → Modo de desarrollador → Cargar descomprimida → carpeta `extension-instagram`. En su ventana pega la dirección del panel y el token de la página «Extensión» del panel, inicia sesión en instagram.com, elige el lote y pulsa Empezar (con `radar panel` abierto). Va a un perfil cada 10 segundos y se para si Instagram pide iniciar sesión o verificar la cuenta. Tras actualizarla, recárgala y vuelve a pulsar Empezar.
 
+**Extensión de Meta** (docs/05, desde el 2026-12-10): igual, con la carpeta `extension-meta` y el mismo token. Busca cada empresa del lote en la Biblioteca de anuncios desde tu navegador, con tu sesión de Facebook (en español), una cada 10–15 segundos, y lee el alcance en la UE de sus anuncios. Con el modo automático empieza sola y, mientras trabaja, el navegador invisible no busca. Se para si Facebook pide iniciar sesión, responde «demasiadas peticiones» o no enseña resultados ni a la empresa testigo.
+
 **Extensión de Google Maps** (visto bueno del abogado, docs/05): igual, con la carpeta `extension-maps` y el mismo token (página «Google Maps» del panel). Abre google.com/maps una vez en ese Chrome y responde al aviso de cookies. En el panel, «Google Maps» prepara las búsquedas de un tipo de negocio en una ciudad; en la extensión eliges un lote para completarlo (o ninguno) y pulsas Empezar. Va a una página cada 5 segundos, sin tope diario, y se para si Google pide un captcha (en el modo automático lo vuelve a probar a las 3 horas). Con lo encontrado, «Crear lote» importa los negocios abiertos que aún no están en Radar.
 
 ## Pendiente

@@ -33,8 +33,16 @@ tienen que estar instaladas en el navegador con su token; ellas solas preguntan 
 <h2>Meta (Biblioteca de anuncios)</h2>
 <dl class="datos">
   <dt>Estado</dt><dd id="meta-estado">{{ a.partes.meta.estado.replace('_', ' ') }}{% if a.partes.meta.detalle %}: {{ a.partes.meta.detalle }}{% endif %}</dd>
+  <dt>En tu navegador</dt><dd>{% set ext = a.ext_meta %}{% if not ext %}sin noticias de la extensión de Meta (si no está instalada, lo busca el navegador invisible){% elif ext.aviso %}<strong>Parada:</strong> {{ ext.aviso }}{% if ext.reanuda %} · <strong>sigue sola {{ ext.reanuda }}</strong>{% endif %}{% elif ext.callada %}sin noticias desde hace {{ ext.minutos }} min: ¿está abierto el navegador?{% elif ext.corriendo %}trabajando · {{ ext.hechos }} empresas · quedan {{ ext.total - ext.hechos }}{% else %}esperando trabajo{% endif %}</dd>
   {% if a.meta %}<dt>Lote principal</dt><dd id="meta-cifras">{{ a.meta.buscadas|num }} de {{ a.meta.total|num }} buscadas · {{ a.meta.con_anuncios|num }} con anuncios · {{ a.meta.pendientes|num }} pendientes{% if a.meta.errores %} · {{ a.meta.errores }} con error{% endif %}</dd>{% endif %}
 </dl>
+<details class="pequeno"><summary>Instalar la extensión de Meta (una vez)</summary>
+<p>Busca en la Biblioteca de anuncios desde tu navegador, con tu sesión, una empresa cada 10–15 s. Mientras trabaja,
+el navegador invisible no busca. En <code>edge://extensions</code> (o <code>chrome://extensions</code>), con el modo de
+desarrollador, pulsa <strong>Cargar descomprimida</strong> y elige <code>{{ carpeta_meta }}</code>. En su ventana pon el
+panel y el token de la página <a href="/extension">Extensión</a>. Con el modo automático empieza sola; Facebook tiene
+que estar en español.</p>
+</details>
 <h2>Instagram (extensión)</h2>
 <dl class="datos">
   <dt>Estado</dt><dd>{% set ext = a.ext_instagram %}{% if not ext %}sin noticias de la extensión desde que se abrió el panel{% elif ext.aviso %}<strong>Parada:</strong> {{ ext.aviso }}{% if ext.reanuda %} · <strong>sigue sola {{ ext.reanuda }}</strong>{% endif %}{% elif ext.callada %}sin noticias desde hace {{ ext.minutos }} min: ¿está abierto el navegador?{% elif ext.corriendo %}trabajando · {{ ext.indice }} de {{ ext.total }}{% else %}esperando trabajo{% endif %}</dd>
