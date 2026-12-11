@@ -99,11 +99,17 @@ El contacto va aparte: solo se exporta a quien ya se le puede escribir.
 <script src="/static/mapa.js" defer></script>
 <script src="/static/filtros.js" defer></script>
 
-<p class="pequeno">{{ t.filas|length }} de {{ t.total }} empresas.</p>
+{% macro paginacion() %}{% if paginas > 1 %}<p class="pequeno paginacion">
+  {% if pagina_tabla > 1 %}<a href="?{{ consulta_sin_pagina ~ '&' if consulta_sin_pagina }}pagina={{ pagina_tabla - 1 }}">← anteriores</a> · {% endif %}
+  página {{ pagina_tabla }} de {{ paginas }}
+  {% if pagina_tabla < paginas %} · <a href="?{{ consulta_sin_pagina ~ '&' if consulta_sin_pagina }}pagina={{ pagina_tabla + 1 }}">siguientes →</a>{% endif %}
+</p>{% endif %}{% endmacro %}
+<p class="pequeno">{{ t.filas|length }} de {{ t.total }} empresas{% if paginas > 1 %} · se ven de la {{ desde + 1 }} a la {{ [desde + por_pagina, t.filas|length]|min }}{% endif %}.</p>
+{{ paginacion() }}
 <table>
 <thead><tr><th>Empresa</th><th>Tipo</th><th>Grupo</th><th>Señales clave</th><th>Persona</th><th>Email</th><th>Estado</th></tr></thead>
 <tbody>
-{% for f in t.filas %}
+{% for f in t.filas[desde:desde + por_pagina] %}
 <tr>
   <td><a href="/empresas/{{ f.id }}?lote={{ t.lote.id }}"><strong>{{ f.nombre or f.dominio or '(sin nombre)' }}</strong></a>
     <div class="pequeno">{{ f.dominio or 'sin web' }}{% if f.municipio %} · {{ f.municipio }}{% endif %}{% if f.provincia and f.provincia != f.municipio %} ({{ f.provincia }}){% endif %}</div>
@@ -120,4 +126,5 @@ El contacto va aparte: solo se exporta a quien ya se le puede escribir.
 {% endfor %}
 </tbody>
 </table>
+{{ paginacion() }}
 {% endblock %}

@@ -47,6 +47,7 @@ MAX_JSON_EXTENSION = 1024 * 1024  # la página de la Biblioteca de anuncios (ext
 CARPETA_EXTENSION = CARPETA.parents[2] / "extension-instagram"
 CARPETA_EXTENSION_MAPS = CARPETA.parents[2] / "extension-maps"
 CARPETA_EXTENSION_META = CARPETA.parents[2] / "extension-meta"
+FILAS_POR_PAGINA = 200  # empresas por página en la tabla del lote
 COOKIE = "radar_panel"
 MAX_FORMULARIO = 2 * 1024 * 1024  # 2 MB: de sobra para pegar un CSV de exclusiones
 MAX_CSV = 30 * 1024 * 1024  # 30 MB: un CSV de empresas que se sube desde la página de lotes
@@ -244,7 +245,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
                  email: list[str] = Query([]), municipio: list[str] = Query([]), servicio: list[str] = Query([]),
                  provincia: list[str] = Query([]), zona: str = "", tipo: list[str] = Query([]),
                  contacto: list[str] = Query([]), plantilla: list[str] = Query([]), senal_modo: str = "alguna",
-                 buscar: str = ""):
+                 buscar: str = "", pagina_tabla: int = Query(1, alias="pagina")):
         # Cada filtro puede llevar varios valores (?grupo=A&grupo=B): basta con uno; entre filtros, todos.
         elegidos = {"grupo": grupo, "senal": senal, "email": email, "municipio": municipio, "servicio": servicio,
                     "provincia": provincia, "tipo": tipo, "contacto": contacto, "plantilla": plantilla}
@@ -253,7 +254,14 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
         with _bd() as con:
             tabla = datos.tabla_lote(con, lote_id, zona=zona, senal_modo=senal_modo, buscar=buscar, **elegidos)
             metricas = datos.metricas_lote(con, tabla)
-        return pagina(request, "lote.html", t=tabla, seccion="lotes", grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
+        # La tabla se enseña por páginas: con miles de empresas, la página entera pesa decenas de MB y el navegador no
+        # deja usar los filtros hasta leerla toda. Métricas, mapa y filtros cuentan todas las del filtro.
+        paginas = max(1, -(-len(tabla.filas) // FILAS_POR_PAGINA))
+        pagina_tabla = min(max(1, pagina_tabla), paginas)
+        sin_pagina = "&".join(p for p in request.url.query.split("&") if p and not p.startswith("pagina="))
+        return pagina(request, "lote.html", t=tabla, seccion="lotes",
+                      desde=(pagina_tabla - 1) * FILAS_POR_PAGINA, por_pagina=FILAS_POR_PAGINA,
+                      pagina_tabla=pagina_tabla, paginas=paginas, consulta_sin_pagina=sin_pagina, grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
                       mapa=datos.datos_mapa(tabla), metricas=metricas, consulta=request.url.query, contactos=datos.CONTACTOS, opciones=datos.opciones_filtros(tabla),
                       filtro=elegidos | {"zona": zona if tabla.zona else "", "senal_modo": senal_modo,
                                          "buscar": buscar.strip()})

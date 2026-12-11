@@ -115,6 +115,20 @@ def test_filtros_de_varios_valores_y_buscar(cliente, lote):  # noqa: F811
     assert 'value="C" checked' not in html
 
 
+def test_la_tabla_del_lote_va_por_paginas(cliente, lote, monkeypatch):  # noqa: F811
+    from radar.panel import app as app_panel
+
+    todas = _empresas_en(cliente.get(f"/lotes/{lote}").text)
+    monkeypatch.setattr(app_panel, "FILAS_POR_PAGINA", 2)
+    vistas = set()
+    html = cliente.get(f"/lotes/{lote}?grupo=A&grupo=B&grupo=C&grupo=descartada&grupo=sin_puntuar").text
+    assert "página 1 de" in html and "pagina=2" in html and "grupo=A&amp;grupo=B" in html  # mantiene el filtro
+    for n in range(1, len(todas) + 1):
+        vistas |= _empresas_en(cliente.get(f"/lotes/{lote}?pagina={n}").text)
+    assert vistas == todas and len(_empresas_en(cliente.get(f"/lotes/{lote}?pagina=1").text)) == 2
+    assert _empresas_en(cliente.get(f"/lotes/{lote}?pagina=999").text)  # una página que no existe enseña la última
+
+
 def test_lote_que_no_existe(cliente):
     r = cliente.get("/lotes/999")
     assert r.status_code == 404 and "No existe ese lote" in r.text
