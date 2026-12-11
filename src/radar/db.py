@@ -21,7 +21,9 @@ def ahora() -> str:
 def conectar(ruta: Path) -> sqlite3.Connection:
     """Abre (o crea) la base de datos y aplica las migraciones pendientes."""
     ruta.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(ruta)
+    # Varias partes escriben a la vez (modo automático, extensiones, panel): se espera hasta 30 s a que la base quede
+    # libre antes de dar «database is locked».
+    con = sqlite3.connect(ruta, timeout=30)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     migrar(con)

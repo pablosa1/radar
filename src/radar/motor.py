@@ -76,6 +76,11 @@ def al_dia(con: sqlite3.Connection, lote_id: int) -> bool:
 
 def guardar_si_vieja(con: sqlite3.Connection, lote_id: int, ficha: dict | None, cliente: str,
                      resultados: list["Puntuacion"], version_inicio: int) -> None:
-    """Para quien ya ha puntuado el lote entero (la tabla del panel): guarda solo si lo guardado era viejo."""
+    """Para quien ya ha puntuado el lote entero (la tabla del panel): guarda solo si lo guardado era viejo. Si la base
+    está ocupada por otra escritura, no guarda (la tabla se enseña igual y se guarda en la siguiente lectura)."""
     if ficha is not None and vieja(con, lote_id, ficha):
-        guardar(con, lote_id, ficha, cliente, resultados, version_inicio)
+        try:
+            guardar(con, lote_id, ficha, cliente, resultados, version_inicio)
+        except sqlite3.OperationalError as error:
+            if "locked" not in str(error):
+                raise
