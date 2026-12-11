@@ -30,7 +30,7 @@ radar/
 ├─ docs/                   # 00_pipeline.md (esquema) y 01–06
 ├─ clientes/
 │  └─ mafix.yaml           # ficha del cliente
-├─ datos/                  # radar.db, caché de páginas, token de la extensión (no se sube a git)
+├─ datos/                  # radar.db (en modo WAL: con radar.db-wal y radar.db-shm), caché de páginas, token de la extensión (no se sube a git)
 ├─ exportaciones/          # CSV de cada lote (no se sube a git)
 ├─ extension-instagram/    # extensión de Chrome/Edge que lee Instagram (ver más abajo)
 ├─ scripts/

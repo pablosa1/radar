@@ -70,7 +70,11 @@ def al_dia(con: sqlite3.Connection, lote_id: int) -> bool:
     if ficha is None:
         return False
     if vieja(con, lote_id, ficha):
-        puntuar(con, lote_id, ficha, lote["cliente"])
+        try:
+            puntuar(con, lote_id, ficha, lote["cliente"])
+        except sqlite3.OperationalError as error:  # base ocupada: se rehará en la siguiente lectura
+            if "locked" not in str(error):
+                raise
     return True
 
 
