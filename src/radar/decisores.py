@@ -44,6 +44,7 @@ from radar.nombres import Nombre, analizar_nombre, es_razon_social, misma_person
 from radar.navegador import CABECERA as CABECERA_NAVEGADOR
 from radar.perfil import EMPRESAS_EN_PARALELO, PaginaDescargada
 from radar.zonas import nombre_provincia
+from radar.senales.redes import redes_enlazadas
 from radar.senales.contexto import MARCA_INTERNAS, Contexto, PaginaGuardada, cargar_contexto, compactar, contiene_palabra, enlace_dice
 
 MAX_PAGINAS_INTERNAS = 6
@@ -209,6 +210,7 @@ class ResultadoDecisores:
     formato_evidencias: int = 0
     formato_fuente: str = "web"  # web, o hunter si se tomó el que da su búsqueda por dominio
     fuente_email: dict[str, str] = field(default_factory=dict)  # email → fuente, si no es la web
+    cuentas: list[str] = field(default_factory=list)  # sus redes enlazadas desde la portada (usuarios, en minúsculas)
     emails: list[dict] = field(default_factory=list)  # lo que se guarda en la tabla emails
     avisos: list[str] = field(default_factory=list)
 
@@ -483,6 +485,7 @@ def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS, externos: list[P
             resultado.formulario = pagina.url
         resultado.publicados += [e for e in em.extraer_emails(pagina.texto) if e not in resultado.publicados]
     resultado.principales = list(resultado.publicados)
+    resultado.cuentas = [r["usuario"].lstrip("@").lower() for r in redes_enlazadas(ctx) if r["red"] in _REDES_DE_MARCA]
     for pagina in ctx.internas_de("aviso_legal", "privacidad"):
         resultado.publicados += [e for e in em.extraer_emails(pagina.texto) if e not in resultado.publicados]
     for email in emails_csv:  # como los del aviso legal: cuentan como publicados, no como principales
@@ -613,8 +616,28 @@ def _buzon_util(email: str) -> bool:
             and not any(local.startswith(c) for c in datos["buzones_de_central"]))
 
 
+_REDES_DE_MARCA = ("instagram", "facebook", "tiktok", "youtube")
+
+
+def _cuentas_de(marca: str, cuentas: list[str] | tuple) -> list[str]:
+    """Las cuentas que son de esa marca: empiezan por ella o ella empieza por la cuenta (inmoterreros para
+    inmoterrerosmurcia). Marca y cuenta de 5 letras o más, nunca una palabra del sector sola."""
+    nucleos = _nucleos(marca, minimo=5)
+    juntas = {c: re.sub(r"[^a-z0-9]", "", c) for c in cuentas}
+    return [c for c, j in juntas.items() if len(j) >= 5 and any(j.startswith(n) or n.startswith(j) for n in nucleos)]
+
+
+def _marca_de_sus_redes(dominio_email: str, cuentas: list[str] | tuple, dominio: str) -> bool:
+    """El dominio del email es la marca de las redes que enlaza su web: info@alteart.es en la web de una
+    promoción que enlaza instagram.com/alteartdevelopments (la promotora es quien la vende). No vale si la
+    web enlaza también redes con su propia marca que no son de esa: entonces es un socio o un portal."""
+    de_la_otra = _cuentas_de(_marca(dominio_email), cuentas)
+    propias = _cuentas_de(_marca(dominio), cuentas)
+    return bool(de_la_otra) and all(c in de_la_otra for c in propias)
+
+
 def _buzon_de_la_empresa(validos: list[str], propios: list[str], dominio: str, nombre: str | None = None,
-                         principales: list[str] | None = None) -> str | None:
+                         principales: list[str] | None = None, cuentas: list[str] | tuple = ()) -> str | None:
     """Sin genérico conocido: el buzón con el nombre de la marca, en su dominio o en un correo gratuito
     (primero el que es la marca tal cual); el que es la marca tal cual en el dominio de su franquicia
     (lauraperez@ o laura.perez@franquicia.es para lauraperez.com); el de una de sus oficinas en su
@@ -641,7 +664,13 @@ def _buzon_de_la_empresa(validos: list[str], propios: list[str], dominio: str, n
         if primero:
             return primero
     del_dominio = [e for e in utiles if e in propios]
-    return del_dominio[0] if len(del_dominio) == 1 else None
+    if len(del_dominio) == 1:
+        return del_dominio[0]
+    # Si no hay ninguno suyo: el de la marca de sus redes, si sale en portada, equipo o contacto (decisión del
+    # usuario, 2026-12-12: la promoción que enlaza las redes de su promotora y publica su email).
+    de_sus_redes = [e for e in utiles if not del_dominio and e not in candidatos and e in (principales or [])
+                    and _marca_de_sus_redes(em.dominio_de(e), cuentas, dominio)]
+    return (em.mejor_generico(de_sus_redes) or de_sus_redes[0]) if de_sus_redes else None
 
 
 _SUFIJOS_DOBLES = {"com.es", "org.es", "nom.es", "gob.es", "edu.es", "co.uk", "org.uk", "com.mx", "com.ar", "com.co"}
@@ -656,14 +685,14 @@ def _marca(dominio: str) -> str:
 
 def elegir_generico(publicados: list[str], propios: list[str], dominio: str,
                     excluido: Callable[[str], bool] = lambda _e: False, nombre: str | None = None,
-                    principales: list[str] | None = None) -> str | None:
+                    principales: list[str] | None = None, cuentas: list[str] | tuple = ()) -> str | None:
     """El genérico, del dominio de la empresa; si no tiene, de un correo gratuito; si no, el buzón con el
     nombre de la marca (perez@inmobiliariaperez.net, casaclaramurcia@gmail.com). Nunca de
     terceros (plantillas de WordPress con info@<tema>.com, la agencia que hizo la web...)."""
     validos = [e for e in publicados if not excluido(e)]
     return (em.mejor_generico([e for e in validos if e in propios])
             or em.mejor_generico([e for e in validos if em.es_gratuito(e)])
-            or _buzon_de_la_empresa(validos, propios, dominio, nombre, principales))
+            or _buzon_de_la_empresa(validos, propios, dominio, nombre, principales, cuentas))
 
 
 def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidatos: int = 1,
@@ -751,7 +780,7 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
         resultado.avisos.append(f"{len(bajas)} persona(s) en la lista de exclusión: no se guardan")
 
     generico = elegir_generico([e for e in publicados if e not in set(publicado_de.values())], propios, dominio,
-                               excluido, nombre, resultado.principales)
+                               excluido, nombre, resultado.principales, resultado.cuentas)
     if generico:
         resultado.emails.append({"email": generico, "persona": None, "tipo": "generico", "origen": "publicado",
                                  "patron": None, "fuente": resultado.fuente_email.get(generico, "web")})

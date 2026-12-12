@@ -401,6 +401,27 @@ def test_buzon_con_el_nombre_de_la_marca_es_el_generico():
     assert not [e for e in r.emails if e["tipo"] == "generico"]
 
 
+def test_email_de_la_marca_de_sus_redes():
+    # Caso real (inventado aquí): la web de una promoción solo publica el email de su promotora, y sus botones
+    # de redes son los de la promotora. Ese es su contacto (decisión del usuario, 2026-12-12).
+    def generico(publicados, cuentas, principales=None):
+        r = ResultadoDecisores(publicados=publicados, cuentas=cuentas,
+                               principales=publicados if principales is None else principales)
+        deducir_emails(r, "villas-ejemplo.es")
+        return [e["email"] for e in r.emails if e["tipo"] == "generico"]
+
+    assert generico(["info@promoejem.es"], ["promoejemdevelopments"]) == ["info@promoejem.es"]
+    assert generico(["ventas@promoejem.es", "info@promoejem.es"], ["promoejem"]) == ["info@promoejem.es"]
+    # Sin sus redes, o con las de otra marca, sigue siendo de un tercero (la agencia que hizo la web).
+    assert generico(["info@promoejem.es"], []) == []
+    assert generico(["info@agenciaweb.es"], ["promoejemdevelopments"]) == []
+    # Si la web enlaza también sus propias redes, la otra marca es un socio o un portal: no es su email.
+    assert generico(["sales@socioextranjero.nl"], ["villasejemplo", "socioextranjero"]) == []
+    # Solo si sale en portada, equipo o contacto, y nunca antes que un email de su propio dominio.
+    assert generico(["info@promoejem.es"], ["promoejem"], principales=[]) == []
+    assert generico(["ana@villas-ejemplo.es", "info@promoejem.es"], ["promoejem"]) == ["ana@villas-ejemplo.es"]
+
+
 def test_buzon_de_una_oficina_y_de_la_marca_hermana():
     assert _generico(["albacete@abc-inmobiliaria.es"], "abc-inmobiliaria.es") == ["albacete@abc-inmobiliaria.es"]
     assert _generico(["inmobiliaria@norvia.es"], "norviainmobiliaria.com") == ["inmobiliaria@norvia.es"]
