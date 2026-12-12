@@ -393,8 +393,12 @@ def test_buzon_con_el_nombre_de_la_marca_es_el_generico():
                      "inmobiliariaeugeniya.es") == ["inmobiliariaeugeniya@gmail.com"]
     # Un genérico conocido manda sobre el buzón de la marca.
     assert _generico(["barejemplo@gmail.com", "info@bar-ejemplo.es"], "bar-ejemplo.es") == ["info@bar-ejemplo.es"]
-    # El Gmail de una persona o el email de un tercero no son de la empresa.
-    assert _generico(["rubendelbano@gmail.com", "info@consultora-lopd.com"], "bar-ejemplo.es") == []
+    # El email de un tercero no es de la empresa; el Gmail publicado en portada o contacto se da por bueno
+    # (decisión del usuario, 2026-12-12), pero no si solo sale en otras páginas.
+    assert _generico(["pedrogil@gmail.com", "info@consultora-lopd.com"], "bar-ejemplo.es") == ["pedrogil@gmail.com"]
+    r = ResultadoDecisores(publicados=["pedrogil@gmail.com", "info@consultora-lopd.com"], principales=[])
+    deducir_emails(r, "bar-ejemplo.es")
+    assert not [e for e in r.emails if e["tipo"] == "generico"]
 
 
 def test_buzon_de_una_oficina_y_de_la_marca_hermana():
@@ -475,22 +479,27 @@ def test_marca_con_sufijo_doble():
 def test_buzon_de_gmail_con_el_nombre_de_la_empresa_aunque_la_web_se_llame_distinto():
     # Caso real (inventado aquí): web pisos-ejemplo.com, nombre «LÓPEZ de inmuebles - centro», y el único email
     # de su página de contacto es lopezdeinmuebles@gmail.com.
-    r = ResultadoDecisores(publicados=["lopezdeinmuebles@gmail.com"], principales=["lopezdeinmuebles@gmail.com"])
+    # Si solo sale fuera de portada, equipo y contacto, hace falta el nombre para saber que es suyo.
+    r = ResultadoDecisores(publicados=["lopezdeinmuebles@gmail.com"], principales=[])
     deducir_emails(r, "pisos-ejemplo.com")
-    assert r.emails == []  # sin el nombre no se sabe que es suyo
+    assert r.emails == []
     deducir_emails(r, "pisos-ejemplo.com", nombre="LÓPEZ de inmuebles - centro")
     assert [(e["email"], e["tipo"]) for e in r.emails] == [("lopezdeinmuebles@gmail.com", "generico")]
-    # Un Gmail que no se parece ni a la web ni al nombre sigue sin valer.
-    r = ResultadoDecisores(publicados=["otracosa@gmail.com"], principales=["otracosa@gmail.com"])
+    # Un Gmail que no se parece ni a la web ni al nombre solo vale si sale en portada, equipo o contacto.
+    r = ResultadoDecisores(publicados=["otracosa@gmail.com"], principales=[])
     deducir_emails(r, "pisos-ejemplo.com", nombre="LÓPEZ de inmuebles - centro")
     assert r.emails == []
+    r = ResultadoDecisores(publicados=["otracosa@gmail.com"], principales=["otracosa@gmail.com"])
+    deducir_emails(r, "pisos-ejemplo.com", nombre="LÓPEZ de inmuebles - centro")
+    assert [e["email"] for e in r.emails] == ["otracosa@gmail.com"]
 
 
 def test_nombre_de_tabla_generico_no_hace_suyo_un_gmail():
     from radar.decisores import nombres_juntos
 
     assert nombres_juntos("Inmobiliaria") == set()
-    assert nombres_juntos("LÓPEZ de inmuebles - centro") == {"lopezdeinmuebles", "lopezdeinmueblescentro"}
+    assert {"lopezdeinmuebles", "lopezdeinmueblescentro"} <= nombres_juntos("LÓPEZ de inmuebles - centro")
+    assert "lunaclara" in nombres_juntos("Remax Lunaclara")  # sin la franquicia
 
 
 # --- Auditoría manual del 2026-12-12 (casos reales, con datos inventados) ---------------------
@@ -571,9 +580,41 @@ def test_email_de_la_franquicia_con_la_marca_y_unico_email_del_dominio():
     # El único email de su dominio, aunque sea de una persona sin apellido.
     assert _generico(["carmen@ejemplo-instalaciones.es"], "ejemplo-instalaciones.es") == [
         "carmen@ejemplo-instalaciones.es"]
-    # Con dos de personas en su dominio no se sabe cuál es el de la empresa.
+    # Con dos de personas en su dominio, el primero de portada, equipo o contacto; si no salen ahí, ninguno.
     assert _generico(["carmen@ejemplo-instalaciones.es", "luis@ejemplo-instalaciones.es"],
-                     "ejemplo-instalaciones.es") == []
+                     "ejemplo-instalaciones.es") == ["carmen@ejemplo-instalaciones.es"]
+    r = ResultadoDecisores(publicados=["carmen@ejemplo-instalaciones.es", "luis@ejemplo-instalaciones.es"],
+                           principales=[])
+    deducir_emails(r, "ejemplo-instalaciones.es")
+    assert not [e for e in r.emails if e["tipo"] == "generico"]
+
+
+def test_auditoria_de_emails_no_encontrados():
+    # Un genérico con la oficina detrás.
+    assert _generico(["infovalencia@casaluna.es", "pedro@casaluna.es"], "casaluna.es") == ["infovalencia@casaluna.es"]
+    # El buzón de la marca en el dominio de su franquicia.
+    assert _generico(["living@ejemplofranquicia.es"], "ejemplofranquicialiving.com") == ["living@ejemplofranquicia.es"]
+    # Dominio parecido sin la ciudad del final.
+    assert _generico(["info@casaluna.eu"], "casalunavalencia.com") == ["info@casaluna.eu"]
+    assert _generico(["info@fincasmurcia.es"], "fincasvalencia.com") == []  # «fincas» no es una marca
+    # Nunca un buzón que nadie lee ni el de la central de la franquicia.
+    assert _generico(["lopd@casaluna.es", "ana@casaluna.es", "luis@casaluna.es"], "casaluna.es") == ["ana@casaluna.es"]
+    assert _generico(["protecciondatos@casaluna.es"], "casaluna.es") == []
+    assert _generico(["numeroverde@franquiciaejemplo.es", "sede.madrid@franquiciaejemplo.es"],
+                     "franquiciaejemplo.es") == []
+    assert _generico(["numeroverde@franquiciaejemplo.es", "am000@franquiciaejemplo.es"],
+                     "oficina1.franquiciaejemplo.es") == ["am000@franquiciaejemplo.es"]
+
+
+def test_contacto_enlazado_como_trabaja_con_nosotros():
+    from radar.decisores import elegir_paginas
+    from radar.descarga.robots import Robots
+    from radar.senales.contexto import Contexto, PaginaGuardada
+
+    portada = '<html><body><a href="/contacto.html">Trabaja con nosotros</a></body></html>'
+    ctx = Contexto(D, "ok", paginas={"portada": PaginaGuardada("portada", f"{BASE}/", 200, portada.encode(), {})})
+    elegidas, _notas = elegir_paginas(ctx, Robots(url=None))
+    assert ("contacto", f"{BASE}/contacto.html") in elegidas
 
 
 @respx.mock

@@ -147,6 +147,18 @@ def detectar_aparcada(html: str) -> str | None:
     return None
 
 
+_NO_ENCONTRADA = r"(?:page\s+)?not\s+found|(?:p[áa]gina\s+)?no\s+encontrad[ao]|error"
+_TITULO_404 = re.compile(rf"^\W*(?:error\s*)?404(?:\s*[-–—|:]?\s*(?:{_NO_ENCONTRADA}))?\W*$"
+                         rf"|^\W*(?:page\s+not\s+found|not\s+found|p[áa]gina\s+no\s+encontrada)\W*$", re.IGNORECASE)
+
+
+def titulo_de_no_encontrada(html: str) -> str | None:
+    """El título si la portada es una página de error 404 servida con HTTP 200 («404 - Not Found»)."""
+    m = re.search(r"<title[^>]*>(.*?)</title>", html[:20_000], re.IGNORECASE | re.DOTALL)
+    titulo = " ".join(html_lib.unescape(m.group(1)).split()) if m else ""
+    return titulo if titulo and _TITULO_404.search(titulo) else None
+
+
 def dominio_de_parking(url: str) -> str | None:
     host = normalizar_dominio(urlsplit(url).hostname or "")
     if host is None:
@@ -245,6 +257,8 @@ class Perfilador:
         huella = detectar_aparcada(portada.texto)
         if huella:
             return ResultadoPerfil("aparcada", huella, paginas)
+        if titulo := titulo_de_no_encontrada(portada.texto):
+            return ResultadoPerfil("no_encontrada", f"la portada responde HTTP 200 con el título «{titulo}»", paginas)
 
         # 3. Sitemap: el que indique robots.txt o /sitemap.xml (y sus sub-sitemaps si es un índice).
         paginas.extend(await self._sitemaps(dominio, robots, portada, intervalo, notas))

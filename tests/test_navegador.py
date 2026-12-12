@@ -85,3 +85,14 @@ def test_si_su_javascript_lleva_a_otra_web_no_se_guarda(con, tmp_path, carpeta_d
     pintar, _ = pintor({"https://uno-ejemplo.es/": Pintada("https://otra-web-ejemplo.es/", 200, PINTADA)})
     r = asyncio.run(renderizar(con, cache, [uno], pintar, intervalo=0))
     assert r.fallidas == 1 and not renderizada(cargar_contexto(con, cache, uno))
+
+
+def test_si_pintada_es_una_pagina_404_queda_no_encontrada(con, tmp_path, carpeta_datos):
+    preparar(con, tmp_path)
+    cache = Cache(carpeta_datos)
+    uno = perfil_guardado(con, cache, "uno-ejemplo.es", JS.encode())
+    falsa = "<html><head><title>404 - Not Found</title></head><body>" + "<p>Nada por aquí.</p>" * 30 + "</body></html>"
+    pintar, _ = pintor({"https://uno-ejemplo.es/": Pintada("https://uno-ejemplo.es/", 200, falsa)})
+    r = asyncio.run(renderizar(con, cache, [uno], pintar, intervalo=0))
+    assert r.fallidas == 1 and not renderizada(cargar_contexto(con, cache, uno))
+    assert con.execute("SELECT estado_perfil FROM empresas WHERE id=?", (uno,)).fetchone()[0] == "no_encontrada"

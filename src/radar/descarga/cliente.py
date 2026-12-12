@@ -99,9 +99,16 @@ _MARCAS_DESAFIO = (b"challenge-platform", b"cf-chl", b"cf_chl_opt", b"_incapsula
                    b"captcha-delivery.com", b"px-captcha", b"/_guard/")
 
 
+# Desafíos que se sirven con HTTP 200 (la página «Security Check» de Paagees Shield, de un hosting de
+# inmobiliarias): se reconocen por su texto, sea cual sea el estado.
+_MARCAS_DESAFIO_200 = (b"powered by paagees shield",)
+
+
 def es_desafio_antibots(r: Respuesta) -> bool:
-    """True si la respuesta es un desafío antibots (Cloudflare, Imperva, DataDome...)."""
+    """True si la respuesta es un desafío antibots (Cloudflare, Imperva, DataDome, Paagees...)."""
     if "cf-mitigated" in r.cabeceras:
+        return True
+    if any(marca in r.cuerpo[:30_000].lower() for marca in _MARCAS_DESAFIO_200):
         return True
     if r.estado_http not in (403, 429, 503):
         return False

@@ -12,6 +12,14 @@ Estado del proyecto y decisiones tomadas. El detalle de cada cambio está en el 
 
 ## Decisiones tomadas
 
+- **Auditoría de emails no encontrados (2026-12-12, pedida por el usuario: ver dónde Radar no saca el email de una web).** De las 1.082 webs con perfil «ok» del lote principal sin ningún email, se miró por qué (notas en `exportaciones/`, fuera de git). Arreglado (rama `pablo/auditoria-senales`):
+  - Emails publicados que se descartaban: decisión del usuario, se da por bueno el primer email de su dominio en portada, equipo o contacto y, si no hay, el primer Gmail de esas páginas; también `infovalencia@`, el buzón de la marca en el dominio de su franquicia y la marca sin la ciudad del final o sin la franquicia. Nunca `lopd@`, `protecciondatos@` ni los de la central de una franquicia (`numeroverde@`, `sede.*@`).
+  - El cifrado en JavaScript de algunas plantillas (113 webs), el «mailto.» pegado y el identificador de RadarBot que algunas webs copian en la página.
+  - Un enlace «Trabaja con nosotros» que lleva a la página de contacto cuenta como contacto.
+  - Perfil: la página «Security Check» de Paagees Shield con HTTP 200 es antibots (75 webs salían «ok»), y una portada con título «404 - Not Found» con HTTP 200 es `no_encontrada`, también al pintarla con el navegador.
+  - Las que siguen sin email casi siempre no lo publican (comprobado a mano en una muestra).
+  - Medido con las páginas ya guardadas: unas 599 de las 1.082 tendrían email. Para aplicarlo: decisores y señales otra vez, y el perfil para las de Security Check y 404.
+
 - **Auditoría manual de las señales (2026-12-12, pedida por el usuario: saber si un dato falta porque la web no lo publica o porque falla Radar).** Se revisaron a mano 15 webs del lote principal elegidas al azar (notas en `exportaciones/`, fuera de git). La mayoría de señales cuadran; en decisores había 3 fallos en 15, y en 7 de las 10 sin decisor la web de verdad no nombra a nadie. Arreglado (rama `pablo/auditoria-senales`):
   - Decisores: el «Don» de una calle se tomaba por el titular; nombres de pila extranjeros y vascos que faltaban (Viktor, Iratxe, Perrine…); el cargo encima del nombre en las tarjetas y «Dirección general»; páginas de equipo y cargos en francés y alemán; la razón social sin etiqueta junto al CIF.
   - Emails: el de la franquicia con la marca de su web y el único email de su dominio.

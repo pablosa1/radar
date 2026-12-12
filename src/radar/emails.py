@@ -23,6 +23,12 @@ _ARROBA = re.compile(r"\s*[\[\(\{<]\s*(?:arroba|at)\s*[\]\)\}>]\s*|\s+arroba\s+"
 _PUNTO = re.compile(r"\s*[\[\(\{<]\s*(?:punto|dot)\s*[\]\)\}>]\s*", re.IGNORECASE)
 _CF_ATRIBUTO = re.compile(r"""data-cfemail=["']([0-9a-fA-F]+)["']""")
 _CF_ENLACE = re.compile(r"/cdn-cgi/l/email-protection#([0-9a-fA-F]+)")
+# Cifrado de letras en JavaScript de algunos programas de inmobiliarias: «var a="<alfabeto revuelto>";
+# var b=a.split("").sort().join("");var c="<email cifrado>";… d+=b.charAt(a.indexOf(c.charAt(e)))».
+_CIFRADO_JS = re.compile(r'var a=\\*"([^"\\]{20,200})\\*";var b=a\.split\(\\*"\\*"\)\.sort\(\)\.join\(\\*"\\*"\);'
+                         r'var c=\\*"([^"\\]{3,200})\\*"')
+# Algunas webs copian en la página el identificador del visitante (el de Radar lleva el email de contacto).
+_IDENTIFICADOR_RADAR = re.compile(r"RadarBot/[\w.]+\s*\(\+?(?:mailto:)?[^)]*\)", re.IGNORECASE)
 _EXTENSIONES_FALSAS = {"png", "jpg", "jpeg", "gif", "webp", "svg", "js", "css", "ico", "avif", "mp4", "pdf"}
 
 # Formatos de docs/03. {n}: nombre de pila; {a1}/{a2}: apellidos; {i}: inicial del nombre; {j}: inicial del apellido.
@@ -45,6 +51,11 @@ def _datos() -> dict:
     return yaml.safe_load(archivo.read_text(encoding="utf-8"))
 
 
+def datos() -> dict:
+    """Las listas de emails.yaml (genéricos, buzones inútiles, de la central…)."""
+    return _datos()
+
+
 def _cloudflare(codigo: str) -> str | None:
     """Decodifica el email ofuscado de Cloudflare (XOR con el primer byte)."""
     try:
@@ -55,6 +66,15 @@ def _cloudflare(codigo: str) -> str | None:
         return None
     clave = datos[0]
     return bytes(b ^ clave for b in datos[1:]).decode("utf-8", "replace")
+
+
+def _descifrar_js(alfabeto: str, cifrado: str) -> str | None:
+    """Deshace el cifrado: cada letra de `cifrado` está en `alfabeto` en la posición de la buena en el alfabeto ordenado."""
+    ordenado = "".join(sorted(alfabeto))
+    try:
+        return "".join(ordenado[alfabeto.index(letra)] for letra in cifrado)
+    except ValueError:
+        return None
 
 
 def _valido(email: str) -> bool:
@@ -77,12 +97,16 @@ def extraer_emails(html: str) -> list[str]:
         email = _cloudflare(codigo)
         if email:
             encontrados.append(email)
-    texto = unquote(html_lib.unescape(html))
+    for alfabeto, cifrado in _CIFRADO_JS.findall(html):
+        email = _descifrar_js(alfabeto, cifrado)
+        if email:
+            encontrados.append(email)
+    texto = unquote(html_lib.unescape(_IDENTIFICADOR_RADAR.sub(" ", html)))
     texto = _PUNTO.sub(".", _ARROBA.sub("@", texto))
     encontrados += _EMAIL.findall(texto)
     resultado = []
     for email in encontrados:
-        email = email.strip().strip(".").lower()
+        email = re.sub(r"^mailto[.:]", "", email.strip().strip(".").lower())  # «mailto.info@…»: errata del enlace
         if _EMAIL.fullmatch(email) and _valido(email) and email not in resultado:
             resultado.append(email)
     return resultado
