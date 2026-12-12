@@ -2,9 +2,9 @@
 
 Este documento es para quien escribe los textos de Smartlead.
 
-**Cómo funciona, en corto.** Radar mira la web y el Instagram de cada inmobiliaria, averigua a quién escribir y apunta lo que le falta o lo que ya hace. Con eso le asigna **un caso**. Tú escribes **un texto por caso**. En Smartlead, cada empresa llega con el nombre de su caso (por ejemplo `contenido_redes_paradas`) y así sabe qué texto le toca.
+**Cómo funciona, en corto.** Radar mira la web y el Instagram de cada inmobiliaria, averigua a quién escribir y apunta lo que le falta o lo que ya hace. Con eso le asigna **un caso**. Tú escribes **un texto por caso**. En Smartlead, cada empresa llega con el nombre de su caso (por ejemplo `redes_baja_presencia`) y así sabe qué texto le toca.
 
-Si a una empresa le encajan varios casos, gana el primero de la lista de abajo. Los demás te sirven para los seguimientos.
+Hay **tres casos** (decisión del usuario, 2026-12-12), cada uno con su oferta de Mafix. Si a una empresa le encajan varios, gana el primero de la lista de abajo; lo demás que sabemos de ella te sirve para los seguimientos.
 
 ## Una empresa de ejemplo: todo lo que sabemos de ella
 
@@ -17,10 +17,10 @@ Esta empresa es inventada, pero cada dato es de los que Radar puede llegar a ten
 | | |
 | --- | --- |
 | **Prioridad** | A: de las que más encajan del lote |
-| **Qué le ofrecemos** | Los dos servicios: contenido y anuncios en Meta |
-| **Su caso** | `anuncios_y_redes_paradas` (paga anuncios y sus redes están paradas) |
-| **Otros casos que le encajarían** | Capta propietarios, mucha cartera sin vídeo y pocas fotos. Radar solo marca uno; estos se ven en su ficha y sirven para los seguimientos |
-| **Oferta para la llamada** | La calculadora: en 20 minutos le enseñamos cuántos clientes le saldrían con su inversión |
+| **Qué le ofrecemos** | El Sistema de contenido (lo marca su caso) |
+| **Su caso** | `redes_baja_presencia` (poca presencia en redes: su Instagram lleva meses parado) |
+| **Otros datos para los seguimientos** | Píxel de Meta, capta propietarios, mucha cartera sin vídeo y pocas fotos. Se ven en su ficha |
+| **Oferta para la llamada** | La del Sistema de contenido: auditoría gratis de sus redes con el planning del próximo mes |
 | **Por qué esa prioridad** | Suma puntos por cada cosa que encaja: inmobiliaria (lo que buscamos), la lleva su dueña, sin vídeos, mucha cartera, varias oficinas… El motivo principal sale escrito en su ficha |
 | **Las dos cifras para el email** | `dato_1`: «última publicación en Instagram el 3 de agosto de 2026» · `dato_2`: «120 inmuebles publicados» |
 
@@ -79,7 +79,7 @@ Esta empresa es inventada, pero cada dato es de los que Radar puede llegar a ten
 
 **Por dónde podría ir el email** (solo para que se entienda la idea):
 
-> Hola Laura: he visto que en Las Palmeras tenéis la web preparada para anuncios en Meta, pero vuestro Instagram lleva desde agosto sin publicar. Si alguien ve un anuncio y entra a vuestro perfil, se encuentra eso. Nosotros llevamos las dos cosas: los anuncios y el contenido. ¿Te enseño en 20 minutos cuántos contactos os saldrían con lo que invertís ahora?
+> Hola Laura: he visto que el Instagram de Las Palmeras lleva desde agosto sin publicar, y tenéis 120 inmuebles que no salen en ningún vídeo. Nosotros nos encargamos de grabar, editar y publicar, por una cuota al mes y sin permanencia. Si quieres, te preparo gratis una revisión de vuestras redes con el planning del mes que viene.
 
 **Qué datos son seguros y cuáles no**
 - **Seguros:** lo que sale tal cual en su web (su página «Vende tu casa», el pie, sus inmuebles), sus cifras de Instagram y lo que alguien ha mirado a mano (sus anuncios activos).
@@ -92,88 +92,32 @@ Si no tenemos el email de la persona, escribimos al email general (info@…) **a
 
 ## Los casos
 
-Van en el orden en que Radar los elige. En cada uno: **qué hemos visto** y **por dónde entrar**. Las frases son ideas, no textos cerrados.
+Van en el orden en que Radar los elige. En cada uno: **qué hemos visto**, **qué le ofrecemos** y **por dónde entrar**. Las frases son ideas, no textos cerrados. Cada caso necesita dos versiones: la de la persona y la del email general a la atención de esa persona.
 
-### Anuncios (Meta Ads)
+Un caso solo se le pone a una empresa si su servicio le es posible: el Sistema de contenido se graba en persona y solo llega a Murcia, Alicante, Almería, Valencia y Albacete; el Sistema de captación, solo a los sectores objetivo. Si no, pasa al caso siguiente.
 
-**`anuncios_y_redes_paradas` · Paga anuncios y sus redes están paradas**
-- Visto: tiene el píxel de Meta o de Google Ads, y su Instagram está parado, sin vídeos o flojo.
-- Entrar por: invierte en traer gente, pero lo que encuentran al llegar no convence. Le ofrecemos las dos cosas juntas.
+### 1. `meta_anuncios` · Anuncios en Meta que no funcionan o que dejó
 
-**`captacion_anuncios_sin_video` · Anuncia ahora, pero solo con fotos**
-- Visto: alguien de Crece ha mirado la Biblioteca de anuncios de Meta: tiene anuncios activos y ninguno es un vídeo.
-- Entrar por: ya invierte en anuncios; con vídeo (un recorrido por el piso, la cara del agente) suelen costar menos los contactos. Aquí sí puedes decir que has visto sus anuncios.
+- **Visto** (en la Biblioteca de anuncios de Meta, que es pública), al menos una de estas:
+  - **Anunció y lo dejó:** tuvo anuncios y lleva más de 30 días sin ninguno.
+  - **Campañas cortas:** sus anuncios duran menos de dos semanas; prueba y los quita.
+  - **Poco alcance:** sus anuncios llegan a menos de la mitad de gente que los de las demás inmobiliarias del lote.
+- **Le ofrecemos:** el Sistema de captación, con su oferta: la calculadora de resultados (en 20 minutos le enseñamos cuántos clientes le saldrían con su inversión).
+- **Entrar por:** ya sabe que Meta puede traerle clientes, porque lo ha probado. El problema no es el canal, es cómo se llevó: campañas que no duran lo suficiente para aprender, anuncios sin vídeo o sin seguimiento de los contactos. Mafix lo lleva con previsión de resultados.
+- **Ojo:** di «he visto que habéis hecho anuncios en Facebook e Instagram» (es público), nunca «no os funcionaron». No sabemos cuánto gastó ni qué resultados tuvo.
 
-**`captacion_pixel_meta` · Ya tiene el píxel de Meta**
-- Visto: su web está preparada para anuncios en Facebook e Instagram.
-- Entrar por: «He visto que tenéis la web preparada para campañas en Meta…». Ofrecer una previsión de resultados en vez de prometer.
-- Ojo: no sabemos si anuncia ahora ni cuánto gasta. No lo afirmes.
+### 2. `redes_baja_presencia` · Poca presencia en redes
 
-**`captacion_google_ads` · Invierte en Google, no en Meta**
-- Visto: tiene instalada la etiqueta de Google Ads.
-- Entrar por: ya paga por captar clientes. Meta es un canal que no está probando, y en inmobiliarias suele salir más barato.
+- **Visto**, al menos una de estas: Instagram parado más de 3 meses, ningún reel en 3 meses, menos de 6 publicaciones en 3 meses, publica a rachas o cada vez menos, sus publicaciones enganchan menos que las de otras inmobiliarias, no tiene redes, o su web no enlaza ningún Instagram.
+- **Le ofrecemos:** el Sistema de contenido, con su oferta: una auditoría gratis de sus redes con el planning del mes que viene (guiones y referencias de fotos).
+- **Entrar por:** el dato concreto que lleva en `dato_1` («última publicación el 3 de agosto», «120 inmuebles publicados») y la falta de tiempo o de sistema, no de ganas. Con cartera grande, «un vídeo por inmueble ya es un mes de contenido».
+- **Ojo:** nunca digas que su contenido es malo. Si solo sabemos que su web no enlaza Instagram, no digas «no tenéis Instagram» (puede tenerlo).
 
-**`captacion_propietarios` · Busca propietarios en su web**
-- Visto: tiene una página «Vende tu casa», «Valoración gratuita» o parecida.
-- Entrar por: necesita propietarios, y esa página solo funciona si le llega gente. Con anuncios en Meta se le lleva gente de su zona.
+### 3. `generico` · Sin un motivo concreto
 
-**`captacion_general` · Anuncios, sin un motivo concreto**
-- Visto: le encaja Meta Ads, pero no hay una pista clara.
-- Entrar por: un texto general de captación para inmobiliarias de su zona.
-
-### Contenido (redes y vídeo)
-
-**`contenido_busca_cm` · Busca a alguien para redes**
-- Visto: tiene una oferta de empleo de community manager, marketing o fotógrafo.
-- Entrar por: «He visto que buscáis community manager…». Por lo que cuesta contratar a alguien, tiene un equipo entero (grabación, edición y publicación) sin permanencia.
-
-**`contenido_redes_paradas` · Redes paradas**
-- Visto: más de 3 meses sin publicar (la nota trae la fecha).
-- Entrar por: «Vi que vuestro Instagram lleva desde julio sin publicar…» y ofrecer el planning del mes que viene.
-
-**`contenido_sin_redes` · No tiene redes**
-- Visto: no tiene perfil en ninguna red.
-- Entrar por: la oportunidad, no la falta: «En vuestra zona, quien busca piso ya mira antes Instagram…».
-
-**`contenido_audiencia_parada` · Tiene seguidores pero no los mueve**
-- Visto: más seguidores que la mayoría, pero publica poco o lo que publica no engancha.
-- Entrar por: «Tenéis una comunidad grande que ahora mismo no está recibiendo contenido…».
-
-**`contenido_sin_video_redes` · Redes sin vídeo o que no enganchan**
-- Visto: ningún reel en 3 meses, o pocos «me gusta» y comentarios comparado con otras inmobiliarias.
-- Entrar por: «Casi todo lo que publicáis son fotos; los recorridos en vídeo corto son lo que más alcance da ahora…».
-- Ojo: nunca le digas que su contenido es malo.
-
-**`contenido_a_rachas` · Publica a rachas o cada vez menos**
-- Visto: semanas sin publicar, o la mitad que hace un mes y medio.
-- Entrar por: le falta tiempo o un sistema, no ganas. «Se nota que cuando publicáis lo hacéis bien, pero hay semanas sin nada…».
-
-**`contenido_premium` · Vende inmuebles caros**
-- Visto: el precio medio de lo que vende llega a 350.000 €.
-- Entrar por: una vivienda cara se vende por la imagen. Producción más cuidada: vídeo, dron, recorridos.
-
-**`contenido_cartera_sin_video` · Muchos inmuebles y ninguno con vídeo**
-- Visto: 50 inmuebles o más publicados, y ni sus inmuebles ni su web tienen vídeo.
-- Entrar por: «Tenéis más de 100 inmuebles publicados y ninguno con vídeo; un vídeo por inmueble ya es un mes entero de contenido…». Es el caso que mejor encaja con una cuota mensual.
-
-**`contenido_inmuebles_sin_video` · Sus inmuebles no tienen vídeo**
-- Visto: ninguno de los inmuebles que miramos tiene vídeo ni tour virtual.
-- Entrar por: el vídeo del inmueble como lo que hace que alguien pida visita.
-
-**`contenido_pocas_fotos` · Pocas fotos por inmueble**
-- Visto: menos de 10 fotos por inmueble de media.
-- Entrar por: la imagen vende y ahora mismo no la están cuidando. Sesión de fotos y vídeo de sus inmuebles.
-
-**`contenido_sin_instagram` · Su web no enlaza Instagram**
-- Visto: su web no enlaza ningún Instagram.
-- Ojo: puede que tenga cuenta aunque no la enlace. Mejor no decir «no tenéis Instagram». Entra por el contenido en general o por la web.
-
-**`contenido_sin_video_web` · Web sin vídeo**
-- Visto: su web no tiene ningún vídeo.
-- Entrar por: es flojo solo (casi ninguna web tiene vídeo). Úsalo como apoyo: vídeo de presentación de la agencia o de sus inmuebles.
-
-**`contenido_general` · Contenido, sin un motivo concreto**
-- Entrar por: un texto general de contenido para inmobiliarias.
+- **Visto:** nada de lo anterior, o no tenemos datos de sus redes ni de sus anuncios.
+- **Le ofrecemos:** el servicio que mejor le encaja por el resto de señales (sale en la columna `servicio`), con su oferta de entrada.
+- **Entrar por:** su sector y su zona («inmobiliarias de Valencia que…») y la oferta de entrada, sin afirmar nada de su empresa que no sepamos.
 
 ## Más datos para los seguimientos
 

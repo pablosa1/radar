@@ -167,6 +167,22 @@ def test_plantilla_de_cada_empresa(con, lote, tmp_path):
     assert resumen.sin_plantilla == 1
 
 
+def test_la_plantilla_propone_su_servicio(con, lote, tmp_path):
+    # Con `propone`, el caso del email manda sobre el servicio que eligen las señales, pero solo si ese servicio
+    # le es posible: Contenido no llega a Sevilla, así que la clínica de Sevilla pasa a la plantilla siguiente.
+    ficha = FICHA.replace("plantillas:\n", "plantillas:\n  - id: objetivo_contenido\n    nombre: x\n"
+                          "    senales: [SECTOR_OBJETIVO]\n    propone: Contenido\n"
+                          "  - id: video_primero\n    nombre: y\n    senales: [SIN_VIDEO]\n")
+    (tmp_path / "clientes" / "prueba.yaml").write_text(ficha, encoding="utf-8")
+    resultados = {r.empresa.fila["dominio"]: r for r in puntuar(con, lote, cargar_ficha("prueba"), "prueba")}
+    salon = resultados["salon.es"]  # Murcia y sector objetivo: Captación por las señales, Contenido por su caso
+    assert (salon.plantilla, salon.servicio, salon.oferta_entrada) == ("objetivo_contenido", "Contenido", "Auditoría")
+    assert "servicio: Contenido (también Captación)" in salon.motivo
+    assert resultados["dental-sevilla.es"].plantilla == "captacion_meta"
+    tienda = resultados["tienda-murcia.es"]  # su señal clave es el píxel, pero la nota tiene que ser de su caso
+    assert (tienda.plantilla, tienda.senal_principal.id) == ("video_primero", "SIN_VIDEO")
+
+
 def test_senales_de_sector():
     ficha = {"sectores_objetivo": {"clínica dental": ["clínica dental"], "hotel": ["hotel"]},
              "sectores_descartados": {"hostelería": ["restaurante"]}}
@@ -189,7 +205,8 @@ def test_ficha_de_mafix():
     assert ficha["servicios"][1]["provincias"] == ["Albacete", "Alicante", "Almería", "Murcia", "Valencia"]
     assert "hostelería" in ficha["sectores_descartados"] and ficha["requisitos_a"] == ["SECTOR_OBJETIVO"]
     ids = [p["id"] for p in ficha["plantillas"]]
-    assert ids[0] == "anuncios_y_redes_paradas" and ids[-1] == "contenido_general" and len(ids) == len(set(ids))
+    assert ids == ["meta_anuncios", "redes_baja_presencia", "generico"]  # decisión del usuario, 2026-12-12
+    assert [p.get("propone") for p in ficha["plantillas"]] == ["Sistema de captación", "Sistema de contenido", None]
 
 
 @pytest.mark.parametrize("cambio, error", [

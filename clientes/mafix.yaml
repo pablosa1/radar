@@ -155,84 +155,20 @@ aceptar_arriesgados: false
 alternativa_generico: true
 municipios: []            # sin filtro: la zona va por servicio (`servicios[].provincias`)
 
-# Plantillas de Smartlead (casos de docs/07_casos_de_email.md). Se prueban en orden y se queda la primera que
-# encaja; su id sale en la columna `plantilla` de smartlead.csv y smartlead_generico.csv para elegir la plantilla
-# en Smartlead. servicio: solo si es el servicio propuesto · senales: todas · alguna: al menos una (con listas de
-# listas, una de cada) · sin: ninguna · grupos: solo esos grupos. Las de reserva van al final de cada servicio.
+# Casos del primer email (docs/07_casos_de_email.md), decididos por el usuario el 2026-12-12: tres, en este orden
+# de prioridad, y cada uno con la oferta de Mafix que le toca. Se queda el primero que encaja; su id sale en la
+# columna `plantilla` de smartlead.csv y smartlead_generico.csv para elegir el texto en Smartlead.
+# alguna: al menos una de estas señales · propone: el servicio que se le ofrece (con su oferta de entrada), solo
+# si ese servicio le es posible (su zona y su sector); si no, pasa al caso siguiente.
 plantillas:
-  - id: anuncios_y_redes_paradas
-    nombre: Paga anuncios y sus redes están paradas
-    alguna: [[RUNNING_META_ADS, RUNNING_GOOGLE_ADS], [REDES_ABANDONADAS, SIN_REELS, CONTENIDO_POBRE]]
-  - id: captacion_anuncios_sin_video
-    nombre: Anuncia en Meta solo con imágenes
-    servicio: Sistema de captación
-    senales: ['revision_manual:anuncios_activos']
-    sin: ['revision_manual:anuncios_con_video']
-  - id: captacion_pixel_meta
-    nombre: Ya tiene el píxel de Meta
-    servicio: Sistema de captación
-    senales: [RUNNING_META_ADS]
-  - id: captacion_google_ads
-    nombre: Invierte en Google, no en Meta
-    servicio: Sistema de captación
-    senales: [RUNNING_GOOGLE_ADS]
-  - id: captacion_propietarios
-    nombre: Capta propietarios en su web
-    servicio: Sistema de captación
-    senales: [CAPTA_PROPIETARIOS]
-  - id: captacion_general
-    nombre: Captación (reserva)
-    servicio: Sistema de captación
-  - id: contenido_busca_cm
-    nombre: Busca a alguien para redes
-    servicio: Sistema de contenido
-    senales: [HIRING_ROLE]
-  - id: contenido_redes_paradas
-    nombre: Redes paradas
-    servicio: Sistema de contenido
-    senales: [REDES_ABANDONADAS]
-  - id: contenido_sin_redes
-    nombre: Sin redes
-    servicio: Sistema de contenido
-    senales: [SIN_REDES]
-  - id: contenido_audiencia_parada
-    nombre: Tiene audiencia pero no la mueve
-    servicio: Sistema de contenido
-    senales: [IG_AUDIENCIA]
-    alguna: [IG_A_RACHAS, IG_PUBLICA_MENOS, IG_INTERACCION_BAJA]
-  - id: contenido_sin_video_redes
-    nombre: Contenido sin vídeo o que no engancha
-    servicio: Sistema de contenido
-    alguna: [SIN_REELS, CONTENIDO_POBRE, IG_INTERACCION_BAJA]
-  - id: contenido_a_rachas
-    nombre: Publica a rachas o cada vez menos
-    servicio: Sistema de contenido
-    alguna: [IG_A_RACHAS, IG_PUBLICA_MENOS]
-  - id: contenido_premium
-    nombre: Vende inmuebles caros
-    servicio: Sistema de contenido
-    senales: [CARTERA_PREMIUM]
-  - id: contenido_cartera_sin_video
-    nombre: Mucha cartera y sin vídeo
-    servicio: Sistema de contenido
-    senales: [CARTERA_GRANDE]
-    alguna: [INMUEBLES_SIN_VIDEO, SIN_VIDEO]
-  - id: contenido_inmuebles_sin_video
-    nombre: Sus inmuebles no tienen vídeo
-    servicio: Sistema de contenido
-    senales: [INMUEBLES_SIN_VIDEO]
-  - id: contenido_pocas_fotos
-    nombre: Pocas fotos por inmueble
-    servicio: Sistema de contenido
-    senales: [POCAS_FOTOS]
-  - id: contenido_sin_instagram
-    nombre: Su web no enlaza Instagram
-    servicio: Sistema de contenido
-    senales: [SIN_INSTAGRAM]
-  - id: contenido_sin_video_web
-    nombre: Sin vídeo en la web
-    servicio: Sistema de contenido
-    senales: [SIN_VIDEO]
-  - id: contenido_general
-    nombre: Contenido (reserva)
-    servicio: Sistema de contenido
+  - id: meta_anuncios
+    nombre: Anuncios en Meta que no funcionan o que dejó
+    alguna: [[META_LO_DEJO, META_CAMPANAS_CORTAS, META_ALCANCE_BAJO]]
+    propone: Sistema de captación
+  - id: redes_baja_presencia
+    nombre: Poca presencia en redes
+    alguna: [[REDES_ABANDONADAS, SIN_REDES, CONTENIDO_POBRE, SIN_REELS, POCA_ACTIVIDAD_REDES, IG_INTERACCION_BAJA,
+              IG_PUBLICA_MENOS, IG_A_RACHAS, SIN_INSTAGRAM]]
+    propone: Sistema de contenido
+  - id: generico
+    nombre: Genérico (sin un motivo concreto)

@@ -252,14 +252,14 @@ exportar_grupos: [A, B]
 aceptar_arriesgados: false
 alternativa_generico: true       # plan B: genérico a la atención de quien decide (smartlead_generico.csv)
 plantillas:                      # qué plantilla de Smartlead lleva cada empresa: la primera que encaja (docs/07)
-  - id: captacion_pixel_meta     # sale en la columna `plantilla` de smartlead.csv
-    nombre: Ya tiene el píxel de Meta
-    servicio: Sistema de captación   # solo si es el servicio propuesto
-    senales: [RUNNING_META_ADS]      # todas; también `alguna` (una de cada lista), `sin` (ninguna) y `grupos`
+  - id: meta_anuncios            # sale en la columna `plantilla` de smartlead.csv
+    nombre: Anuncios en Meta que no funcionan o que dejó
+    alguna: [[META_LO_DEJO, META_CAMPANAS_CORTAS, META_ALCANCE_BAJO]]  # una de cada lista; también `senales`, `sin` y `grupos`
+    propone: Sistema de captación    # solo si ese servicio le es posible; entonces es el que se le propone
 municipios: []                   # filtro general; mejor la zona de cada servicio
 ```
 
-**Plantillas.** Se prueban en orden y se queda la primera que encaja, así que las concretas van primero y cada servicio acaba con una de reserva. Cada regla puede pedir `servicio` (el propuesto), `senales` (todas), `alguna` (al menos una; con varias listas, una de cada), `sin` (ninguna) y `grupos`; una señal de confianza baja no cuenta. El `id` sale en la columna `plantilla` de `smartlead.csv` y `smartlead_generico.csv` (el plan B usa el mismo `id` con su propia versión del texto). En el panel se filtra por plantilla y la ficha de la empresa dice cuál le toca; al exportar, Radar avisa de las filas sin plantilla. `ninguna` no puede ser un `id` (es el filtro de las que no tienen). Los casos, en palabras para quien escribe los textos, en docs/07.
+**Plantillas.** Se prueban en orden y se queda la primera que encaja, así que las concretas van primero y cada servicio acaba con una de reserva. Cada regla puede pedir `servicio` (el propuesto), `propone` (ese servicio tiene que serle posible por zona y sector y, si la plantilla se elige, pasa a ser el propuesto, con su oferta de entrada: el texto y la oferta van de la mano), `senales` (todas), `alguna` (al menos una; con varias listas, una de cada), `sin` (ninguna) y `grupos`; una señal de confianza baja no cuenta. El `id` sale en la columna `plantilla` de `smartlead.csv` y `smartlead_generico.csv` (el plan B usa el mismo `id` con su propia versión del texto). En el panel se filtra por plantilla y la ficha de la empresa dice cuál le toca; al exportar, Radar avisa de las filas sin plantilla. `ninguna` no puede ser un `id` (es el filtro de las que no tienen). Los casos, en palabras para quien escribe los textos, en docs/07.
 
 **Cifras para el email** (`dato_1`, `dato_2`, después de `plantilla`): dos frases listas para pegar, sacadas de la nota de las señales de la empresa con las frases de `src/radar/datos/datos_email.yaml` (src/radar/datos_email.py). Primero las señales de su plantilla, luego la principal y luego el resto por peso; las de confianza baja no se dicen. Vacías en las descartadas.
 
