@@ -111,7 +111,7 @@ Un caso solo se le pone a una empresa si su servicio le es posible: el Sistema d
 - **Visto**, al menos una de estas: Instagram parado más de 3 meses, ningún reel en 3 meses, menos de 6 publicaciones en 3 meses, publica a rachas o cada vez menos, sus publicaciones enganchan menos que las de otras inmobiliarias, no tiene redes, o su web no enlaza ningún Instagram.
 - **Le ofrecemos:** el Sistema de contenido, con su oferta: una auditoría gratis de sus redes con el planning del mes que viene (guiones y referencias de fotos).
 - **Entrar por:** el dato concreto que lleva en `dato_1` («última publicación el 3 de agosto», «120 inmuebles publicados») y la falta de tiempo o de sistema, no de ganas. Con cartera grande, «un vídeo por inmueble ya es un mes de contenido».
-- **Ojo:** nunca digas que su contenido es malo. Si solo sabemos que su web no enlaza Instagram, no digas «no tenéis Instagram» (puede tenerlo).
+- **Ojo:** nunca digas que su contenido es malo. Si solo sabemos que su web no enlaza Instagram, no digas «no tenéis Instagram» (puede tenerlo). Son la mayoría de este caso (unas 2 de cada 3 en el lote principal): el texto tiene que funcionar sin afirmar nada de sus redes, por ejemplo entrando por su cartera o por lo que se ve en su web.
 
 ### 3. `generico` · Sin un motivo concreto
 
