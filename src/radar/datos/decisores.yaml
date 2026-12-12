@@ -5,8 +5,11 @@
 paginas:
   - tipo: equipo
     textos: [equipo, nosotros, quiénes somos, quienes somos, sobre nosotros, conócenos, conocenos, about,
-             about us, team, historia, nuestra historia, el equipo]
-    rutas: [equipo, nosotros, quienes-somos, sobre-nosotros, conocenos, about, about-us, team, historia]
+             about us, team, historia, nuestra historia, el equipo, sobre mí, quién soy, quien soy,
+             à propos, a propos, qui sommes-nous, notre équipe, équipe, über uns, unser team, chi siamo,
+             over ons, om oss]
+    rutas: [equipo, nosotros, quienes-somos, sobre-nosotros, conocenos, about, about-us, team, historia,
+            sobre-mi, quien-soy, a-propos, qui-sommes-nous, equipe, notre-equipe, ueber-uns, uber-uns]
     ruta_directa: /quienes-somos/
     maximo: 2
   - tipo: contacto
@@ -33,7 +36,10 @@ cargos_por_defecto:
   - [propietario, propietaria, dueño, dueña, fundador, fundadora, cofundador, cofundadora, socio, socia,
      ceo, gerente, director general, directora general, administrador, administradora, titular,
      al frente del negocio, dirige el negocio, consejero delegado, consejera delegada, presidente, presidenta,
-     owner, founder, co-founder, cofounder, managing director, general manager]
+     owner, founder, co-founder, cofounder, managing director, general manager, dirección general,
+     fondateur, fondatrice, co-fondateur, co-fondatrice, cofondateur, cofondatrice, gérant, gérante,
+     directeur général, directrice générale, geschäftsführer, geschäftsführerin, inhaber, inhaberin,
+     gründer, gründerin, eigenaar, oprichter]
   - [director de marketing, directora de marketing, responsable de marketing, marketing, comunicación,
      redes sociales, community manager]
   - [director de operaciones, directora de operaciones, director de sala, directora de sala, chef ejecutivo,
@@ -43,4 +49,13 @@ cargos_por_defecto:
 # El administrador único o el socio único de una sociedad pequeña es casi siempre el dueño (BORME).
 cargos_dueno: [propietario, propietaria, dueño, dueña, fundador, fundadora, cofundador, cofundadora,
                socio fundador, socia fundadora, titular, administrador único, administradora única,
-               socio único, socia única, owner, founder, co-founder, cofounder]
+               socio único, socia única, owner, founder, co-founder, cofounder, fondateur, fondatrice,
+               co-fondateur, co-fondatrice, cofondateur, cofondatrice, inhaber, inhaberin, gründer, gründerin,
+               eigenaar, oprichter]
+
+# Palabras que tiene un aviso legal o una política de privacidad de verdad. Si la página descargada no
+# trae ninguna (se pinta con JavaScript, o la web devuelve la portada para esa ruta), no se pudo leer:
+# la razón social queda como desconocida en vez de «no tiene».
+marcas_texto_legal: [titular, responsable, lssi, 34/2002, rgpd, gdpr, datos personales, protección de datos,
+                     propiedad intelectual, registro mercantil, nif, cif, domicilio social, datenschutz,
+                     impressum, personal data, data controller, données personnelles, mentions légales]

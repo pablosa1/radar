@@ -491,3 +491,98 @@ def test_nombre_de_tabla_generico_no_hace_suyo_un_gmail():
 
     assert nombres_juntos("Inmobiliaria") == set()
     assert nombres_juntos("LÓPEZ de inmuebles - centro") == {"lopezdeinmuebles", "lopezdeinmueblescentro"}
+
+
+# --- Auditoría manual del 2026-12-12 (casos reales, con datos inventados) ---------------------
+
+def test_calle_con_don_no_es_el_titular():
+    texto = "Inicio\nC/ Don Pedro de Alba, 15\nVillanueva\nDenominación social:\n PEDRO SÁNCHEZ GÓMEZ\nNIF:\n X1234567Z"
+    personas, razon, cif = datos_legales(texto, "u")
+    assert {p.nombre.completo for p in personas} == {"Pedro Sánchez Gómez"}  # sin «Pedro de Alba»
+    assert datos_legales("Calle Don Ramón de la Cruz 4, Murcia", "u")[0] == []
+    assert datos_legales("Avda. Doña Berenguela, 3", "u")[0] == []
+    # Con el NIF detrás del nombre no es una calle.
+    assert {p.nombre.completo for p in datos_legales("Titular: D. Luis Pardo Ruiz, 12345678Z", "u")[0]} == {
+        "Luis Pardo Ruiz"}
+    # El tratamiento de una persona sigue valiendo.
+    assert {p.nombre.completo for p in datos_legales("Titular de la web: D. Juan García López", "u")[0]} == {
+        "Juan García López"}
+
+
+def test_nombres_de_pila_extranjeros_y_en_euskera():
+    assert analizar_nombre("VIKTOR PETRENKO").completo == "Viktor Petrenko"
+    assert analizar_nombre("Iratxe Etxeberria").completo == "Iratxe Etxeberria"
+    assert analizar_nombre("Perrine Saint Martin") is not None
+
+
+def test_razon_social_junto_al_cif_sin_etiqueta():
+    texto = "EJEMPLO Y ASOCIADOS ESTUDIO,CB.\u00a0está domiciliada en la AVENIDA MAYOR, 9, con CIF E98000000.\nInscrita…"
+    assert datos_legales(texto, "u")[1:] == ("EJEMPLO Y ASOCIADOS ESTUDIO,CB.", "E98000000")
+    texto = "Titular del sitio web\n\n\nEJEMPLO INSTALACIONES, S.L.\nCIF: B98000001\nDomicilio social: Valencia"
+    assert datos_legales(texto, "u")[1:] == ("EJEMPLO INSTALACIONES, S.L.", "B98000001")
+    texto = "1. Responsable\n\nEjemplo Inmo Consulting S.L., CIF B53000002, Plaza Mayor 1, Murcia"
+    assert datos_legales(texto, "u")[1] == "Ejemplo Inmo Consulting S.L."
+    texto = "Que sus datos identificativos son:\nEJEMPLOFLAT SL\nCIF: B40000003"
+    assert datos_legales(texto, "u")[1] == "EJEMPLOFLAT SL"
+    # Sin forma societaria al empezar la línea, no hay razón social (solo el CIF).
+    assert datos_legales("Contacte con nosotros, CIF B40000003", "u")[1:] == (None, "B40000003")
+    # Una línea larga cortada por la ventana no se toma por su principio.
+    larga = "texto " * 60 + "Murcia. Inmo Ejemplo S.L. presta sus servicios con CIF B40000004"
+    assert datos_legales(larga, "u")[1] is None
+
+
+def test_tarjetas_con_el_cargo_encima_y_el_nombre_en_mayusculas():
+    from bs4 import BeautifulSoup
+
+    from radar.decisores import personas_de_tarjetas
+
+    def tarjetas(html):
+        vistas = [(p.nombre.completo, p.cargo) for p in personas_de_tarjetas(BeautifulSoup(html, "lxml"), "u")]
+        return list(dict.fromkeys(vistas))  # el nombre en <h4> y en <strong>: la misma tarjeta
+
+    assert tarjetas("<h4><strong><span>IRATXE ETXEBERRIA</span></strong></h4><p><strong>Dirección general:</strong>"
+                    " <span>Iratxe es nuestra fundadora.</span></p>") == [("Iratxe Etxeberria", "Dirección general")]
+    assert tarjetas("<div><p>Co-fondatrice · Direction juridique</p><h3>Perrine Dubois</h3><p>Texte.</p></div>"
+                    "<div><p>Fondateur · Direction commerciale</p><h3>Tristan Martin</h3><p>Texte.</p></div>") == [
+        ("Perrine Dubois", "Co-fondatrice · Direction juridique"), ("Tristan Martin", "Fondateur · Direction commerciale")]
+    # El cargo de la tarjeta anterior no pasa a la siguiente.
+    assert tarjetas("<h3>Laura Gómez Ruiz</h3><p>Gerente</p><h3>Pedro Sanz Gil</h3><p>Le encanta el mar.</p>") == [
+        ("Laura Gómez Ruiz", "Gerente")]
+
+
+def test_pagina_de_equipo_en_frances():
+    from radar.decisores import elegir_paginas
+    from radar.descarga.robots import Robots
+    from radar.senales.contexto import Contexto, PaginaGuardada
+
+    portada = ('<html><body><a href="/agence-immobiliere-valence/">À propos</a>'
+               '<a href="/contact/">Contact</a></body></html>')
+    ctx = Contexto(D, "ok", paginas={"portada": PaginaGuardada("portada", f"{BASE}/", 200, portada.encode(), {})})
+    elegidas, _notas = elegir_paginas(ctx, Robots(url=None))
+    assert ("equipo", f"{BASE}/agence-immobiliere-valence/") in elegidas
+
+
+def test_email_de_la_franquicia_con_la_marca_y_unico_email_del_dominio():
+    # El agente de una franquicia publica su buzón de la franquicia con su marca (la de su web).
+    assert _generico(["laura.perez@franquicia-ejemplo.es", "perezlaura@gmail.com"], "lauraperez.com") == [
+        "laura.perez@franquicia-ejemplo.es"]
+    # El de otra persona en la franquicia, no.
+    assert _generico(["ana.gil@franquicia-ejemplo.es"], "lauraperez.com") == []
+    # El único email de su dominio, aunque sea de una persona sin apellido.
+    assert _generico(["carmen@ejemplo-instalaciones.es"], "ejemplo-instalaciones.es") == [
+        "carmen@ejemplo-instalaciones.es"]
+    # Con dos de personas en su dominio no se sabe cuál es el de la empresa.
+    assert _generico(["carmen@ejemplo-instalaciones.es", "luis@ejemplo-instalaciones.es"],
+                     "ejemplo-instalaciones.es") == []
+
+
+@respx.mock
+def test_razon_social_desconocida_si_el_aviso_legal_no_trae_texto_legal(con, tmp_path, carpeta_datos):
+    # La página se pinta con JavaScript, o la web devuelve la portada (con otro HTML) para esa ruta.
+    simular_web(respx.mock)
+    vacia = b'<html><head><title>Inicio</title></head><body><nav>Aviso legal</nav><div id="app"></div></body></html>'
+    respx.get(f"{BASE}/aviso-legal/").respond(200, content=vacia, headers={"content-type": "text/html"})
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    valor, fila = senal(con, "RAZON_SOCIAL")
+    assert valor is None and "texto legal" in fila["evidencia"]

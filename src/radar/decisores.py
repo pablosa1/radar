@@ -312,9 +312,27 @@ def personas_de_tarjetas(sopa: BeautifulSoup, url: str, cargos: tuple[str, ...] 
         siguiente = etiqueta.find_next(string=lambda s: s and s.strip() and s.strip() not in texto)
         if cargo is None and siguiente is not None:
             cargo = _cargo_en(str(siguiente), cargos)
+        if cargo is None:
+            cargo = _cargo_encima(etiqueta, cargos)
         if cargo:
             encontradas.append(Persona(nombre, cargo, "tarjeta", "alta", url))
     return encontradas
+
+
+def _cargo_encima(etiqueta, cargos: tuple[str, ...]) -> str | None:
+    """El cargo justo encima del nombre («Cofundadora · Dirección jurídica» y debajo el nombre), salvo que
+    sea el de la tarjeta anterior (nombre, cargo, nombre sin cargo: el cargo es del primero)."""
+    con_texto = lambda s: s and s.strip()  # noqa: E731
+    anterior = etiqueta.find_previous(string=con_texto)
+    if anterior is None or anterior.find_parent(["script", "style", "noscript", "template"]) is not None:
+        return None
+    cargo = _cargo_en(str(anterior), cargos)
+    if cargo is None:
+        return None
+    antes = anterior.find_previous(string=con_texto)
+    if antes is not None and analizar_nombre(compactar(str(antes))) is not None:
+        return None
+    return cargo
 
 
 @cache
@@ -350,6 +368,16 @@ _TITULAR = re.compile(
 _FIN_DEL_TITULAR = re.compile(
     r",?\s+(?i:con\s|provist|n\.?i\.?f|c\.?i\.?f|d\.?n\.?i|domicili|y\s+domicilio|inscrit|cuy[oa]s?\s)|\s*\(")
 _TRATAMIENTO = re.compile(rf"\b(?:D\.|Dña\.|Dª|D\.ª|Don|Doña)\s+{_NOMBRE}")
+# «C/ Don Pedro de Alba, 15»: el «Don» de una calle no es el titular.
+_ANTES_DE_CALLE = re.compile(
+    r"(?i:\b(?:c|cl|avda?|av|pza|pl|p[º°]|ctra|urb)\s*[/.]|\b(?:calle|carrer|avenida|avinguda|plaza|pla[çc]a"
+    r"|paseo|passeig|camino|carretera|ronda|traves[ií]a|glorieta|pasaje|urbanizaci[oó]n|v[ií]a|rambla|bulevar))\s*$")
+_DESPUES_DE_CALLE = re.compile(r"^\s*,?\s*(?:n[º°.]?\s*)?\d{1,4}(?![\d-])")  # el portal; un NIF tiene 8 cifras
+# La razón social sin etiqueta, al empezar la línea en la que va el CIF o en la de encima:
+# «EJEMPLO ESTUDIO, CB. está domiciliada… con CIF E…», «EJEMPLO INSTALACIONES, S.L.» y debajo «CIF: B…».
+_RAZON_AL_EMPEZAR = re.compile(
+    r"^\s*(?P<razon>[A-ZÁÉÍÓÚÑÜÇ0-9][^\n]{1,70}?[\s,.](?:S\.?\s?L\.?\s?[ULP]|S\.?\s?A\.?\s?U|S\.?\s?L"
+    r"|S\.?\s?A|C\.?\s?B|S\.?\s?C|S\.?\s?COOP)\.?)(?![\wÁÉÍÓÚÑÜÇáéíóúñüç])")
 _CON_NIF = re.compile(rf"{_NOMBRE}\s*,?\s+(?:con\s+)?(?i:N\.?I\.?F\.?|D\.?N\.?I\.?)\b")
 
 
@@ -367,12 +395,38 @@ def datos_legales(texto: str, url: str) -> tuple[list[Persona], str | None, str 
             personas.append(Persona(nombre, None, "aviso_legal", "media", url, dueno=True))
     for patron in (_TRATAMIENTO, _CON_NIF):
         for m in patron.finditer(texto):
+            if patron is _TRATAMIENTO and (_ANTES_DE_CALLE.search(texto[max(0, m.start() - 20):m.start()])
+                                           or _DESPUES_DE_CALLE.match(texto[m.end():m.end() + 8])):
+                continue
             nombre = mejor_nombre(m.group("nombre"))
             if nombre:
                 personas.append(Persona(nombre, None, "aviso_legal", "media", url, dueno=True))
     # Solo el CIF de una sociedad (empieza por letra de sociedad): el NIF de una persona no se guarda nunca.
-    cif = next(("".join(m.groups()) for m in _CIF.finditer(texto)), None)
+    primero = next(_CIF.finditer(texto), None)
+    cif = "".join(primero.groups()) if primero else None
+    if razon is None and primero is not None:
+        razon = _razon_junto_al_cif(texto, primero.start())
     return personas, razon, cif
+
+
+def _razon_junto_al_cif(texto: str, inicio_cif: int) -> str | None:
+    """La razón social que encabeza la línea del CIF o una de las dos líneas con texto de encima."""
+    inicio = max(0, inicio_cif - 300)
+    lineas = texto[inicio:inicio_cif].split("\n")
+    if inicio > 0 and texto[inicio - 1] != "\n":
+        lineas[0] = ""  # la ventana empieza a mitad de línea: ese trozo no es el principio de nada
+    candidatas = [lineas[-1]] + [x for x in reversed(lineas[:-1]) if x.strip()][:2]
+    for linea in candidatas:
+        m = _RAZON_AL_EMPEZAR.match(compactar(linea))
+        if m and es_razon_social(m.group("razon")):
+            return m.group("razon").strip(" ,")
+    return None
+
+
+def parece_texto_legal(pagina: PaginaGuardada) -> bool:
+    """La página tiene palabras de un aviso legal o una privacidad de verdad (no es la portada ni está vacía)."""
+    texto = _texto(_sopa(pagina))
+    return any(contiene_palabra(texto, marca) for marca in _datos()["marcas_texto_legal"])
 
 
 def formulario_de_contacto(sopa: BeautifulSoup) -> bool:
@@ -535,13 +589,22 @@ def _buzon_de_oficina(email: str) -> bool:
 
 def _buzon_de_la_empresa(validos: list[str], propios: list[str], dominio: str, nombre: str | None = None) -> str | None:
     """Sin genérico conocido: el buzón con el nombre de la marca, en su dominio o en un correo gratuito
-    (primero el que es la marca tal cual); si no, el de una de sus oficinas en su dominio."""
+    (primero el que es la marca tal cual); el que es la marca tal cual en el dominio de su franquicia
+    (lauraperez@ o laura.perez@franquicia.es para lauraperez.com); el de una de sus oficinas en su
+    dominio; y, si en su dominio solo publica un email, ese (carmen@ en la web de una empresa pequeña)."""
     candidatos = [e for e in validos if e in propios or em.es_gratuito(e)]
     for nivel in (2, 1):
         for email in candidatos:
             if _buzon_de_marca(email, dominio, nombre) == nivel:
                 return email
-    return next((e for e in validos if e in propios and _buzon_de_oficina(e)), None)
+    franquicia = next((e for e in validos if e not in candidatos and _buzon_de_marca(e, dominio, nombre) == 2), None)
+    if franquicia:
+        return franquicia
+    oficina = next((e for e in validos if e in propios and _buzon_de_oficina(e)), None)
+    if oficina:
+        return oficina
+    del_dominio = [e for e in validos if e in propios]
+    return del_dominio[0] if len(del_dominio) == 1 else None
 
 
 _SUFIJOS_DOBLES = {"com.es", "org.es", "nom.es", "gob.es", "edu.es", "co.uk", "org.uk", "com.mx", "com.ar", "com.co"}

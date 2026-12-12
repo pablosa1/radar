@@ -111,7 +111,14 @@ def razon_social(ctx: Contexto) -> Observacion:
     if r.razon_social or r.cif:
         valor = " · ".join(x for x in (r.razon_social, f"CIF {r.cif}" if r.cif else None) if x)
         return Observacion(valor, "aviso legal / privacidad", r.url_legal or legales[0].url, "media")
-    return Observacion(False, "sin sociedad como titular (puede ser un autónomo)", legales[0].url, "media")
+    from radar.decisores import parece_texto_legal
+
+    leidas = [p for p in legales if parece_texto_legal(p)]
+    if not leidas:
+        return desconocido("el aviso legal y la privacidad descargados no traen texto legal (se pintan con"
+                           " JavaScript o la web devuelve otra página, como la portada)")
+    return Observacion(False, "sin sociedad como titular (puede ser un autónomo)", leidas[0].url, "media")
+
 
 
 _ORDEN_ESTADOS = ("verificado", "arriesgado", "desconocido", "invalido")

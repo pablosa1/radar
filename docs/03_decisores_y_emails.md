@@ -6,7 +6,7 @@
 
 Como máximo **6 páginas internas por empresa**, además de las 3 del perfil. Se eligen en este orden:
 
-1. Enlaces del menú o del pie cuyo texto o ruta coincida con: `equipo`, `nosotros`, `quienes-somos`, `sobre-nosotros`, `conocenos`, `about`, `team`, `historia`.
+1. Enlaces del menú o del pie cuyo texto o ruta coincida con: `equipo`, `nosotros`, `quienes-somos`, `sobre-nosotros`, `conocenos`, `about`, `team`, `historia`, `sobre mí`, `quién soy` y, desde el 2026-12-12, también en francés y alemán (`à propos`, `qui sommes-nous`, `équipe`, `über uns`…).
 2. `contacto` / `contact`.
 3. **`aviso-legal`** y **`politica-de-privacidad`** *(propio de España)*. La LSSI obliga a publicar el titular de la web. En autónomos y negocios pequeños suele aparecer **el nombre del dueño**, y en la política de privacidad, el "responsable del tratamiento". En empresas con forma de sociedad aparece la razón social y el CIF, que también se guardan.
 4. Si no hay enlaces, se prueban esas rutas directamente, siempre que robots.txt lo permita.
@@ -16,17 +16,18 @@ Como máximo **6 páginas internas por empresa**, además de las 3 del perfil. S
 Por orden de fiabilidad:
 
 1. **Datos estructurados** (`schema.org`): `Person`, `founder`, `employee` con `name` y `jobTitle`. Confianza alta.
-2. **Tarjetas de equipo**: bloques repetidos con nombre + cargo (encabezado + párrafo corto). Confianza alta.
+2. **Tarjetas de equipo**: bloques repetidos con nombre + cargo (encabezado + párrafo corto). El cargo puede ir debajo del nombre o, desde el 2026-12-12, justo encima («Cofundadora · Dirección jurídica» y debajo el nombre), salvo que sea el de la tarjeta anterior. Confianza alta.
 3. **Frases**: "fundado por X", "X, fundadora", "gerente: X", "dirigido por X", "al frente está X", "X, chef y propietario". Confianza media.
-4. **Aviso legal / privacidad**: "titular: X", "responsable: X", "D./Dña. X", "X, con NIF…". Si es una persona física, se marca `LIKELY_OWNER`. Si es una sociedad (S.L., S.A., S.L.U.), se guarda como razón social, no como persona. Confianza media.
+4. **Aviso legal / privacidad**: "titular: X", "responsable: X", "D./Dña. X", "X, con NIF…". Si es una persona física, se marca `LIKELY_OWNER`. Si es una sociedad (S.L., S.A., S.L.U.), se guarda como razón social, no como persona. Sin etiqueta, la razón social que encabeza la línea del CIF o una de las dos de encima («EJEMPLO, S.L.» y debajo «CIF: B…»). El «Don» de una calle («C/ Don Pedro de Alba, 15») no es una persona. Confianza media.
+   Si el aviso legal y la privacidad descargados no traen ninguna palabra de un texto legal (titular, responsable, LSSI, RGPD, NIF…; lista `marcas_texto_legal` en `decisores.yaml`), no se pudieron leer: se pintan con JavaScript o la web devuelve la portada con otro HTML. `RAZON_SOCIAL` queda desconocida en vez de «sin sociedad».
 
-**Validación del nombre:** 2 a 4 palabras con mayúscula inicial. Debe incluir un nombre de pila de una lista de nombres españoles frecuentes (archivo de datos ampliable). No puede contener palabras de empresa (S.L., Restaurante, Grupo…).
+**Validación del nombre:** 2 a 4 palabras con mayúscula inicial. Debe incluir un nombre de pila de una lista de nombres españoles frecuentes (archivo de datos ampliable) o, desde el 2026-12-12, de otros países frecuentes en la costa (francés, inglés, alemán, nórdico, ruso, ucraniano…; lista `extranjeros` en `nombres.yaml`). No puede contener palabras de empresa (S.L., Restaurante, Grupo…).
 
 ### Cargos y prioridad
 
 La ficha del cliente define los cargos preferidos en orden. Por defecto:
 
-1. Propietario/a, dueño/a, fundador/a, socio/a, CEO, gerente, director/a general.
+1. Propietario/a, dueño/a, fundador/a, socio/a, CEO, gerente, director/a general, «Dirección general» y sus equivalentes en francés, alemán y neerlandés (fondateur, gérant, Geschäftsführer, Inhaber, eigenaar…).
 2. Director/a o responsable de marketing, comunicación o redes.
 3. Director/a de operaciones, de sala, chef ejecutivo (hostelería).
 
@@ -132,7 +133,9 @@ Si no hay persona, o no se puede verificar su email, se guarda el mejor genéric
 1. Un genérico conocido (`hola`, `info`, `contacto`, `gestion`, `central`…) de su dominio o de **su marca hermana**: la misma marca sin las palabras del sector (`inmobiliaria@norvia.es` para norviainmobiliaria.com, `ventas@inmoteral.com` para grupoteral.es; lista `palabras_sector` en `emails.yaml`).
 2. Un genérico conocido en un correo gratuito (`info.bar@gmail.com` no; `info@gmail.com` sí cuenta como genérico).
 3. El **buzón con el nombre de la marca**, en su dominio o en un correo gratuito: `casaclaramurcia@gmail.com`, `perez@inmobiliariaperez.net`, `holasolarea@gmail.com`. Primero el que es la marca tal cual. La marca es el nombre de su web o, desde el 2026-12-09, el nombre de la tabla sin la oficina: `lopezdeinmuebles@gmail.com` vale para «LÓPEZ de inmuebles - centro» aunque su web se llame pisos-ejemplo.com.
-4. El buzón de una de sus oficinas en su dominio: `albacete@`, `jumilla@` (un municipio o una provincia).
+4. El buzón que es la marca tal cual en el dominio de su franquicia (2026-12-12): `laura.perez@franquicia-ejemplo.es` para lauraperez.com.
+5. El buzón de una de sus oficinas en su dominio: `albacete@`, `jumilla@` (un municipio o una provincia).
+6. Si en su dominio solo publica un email, ese, aunque sea de una persona sin apellido (`carmen@` en la web de una empresa pequeña; 2026-12-12).
 
 **Columna Email del CSV** (el de Google Maps la trae: la herramienta que lo hizo los sacó de su web): sus emails cuentan como publicados, con los mismos filtros, y quedan con fuente `csv`. Para asignar uno a una persona tiene que ser del dominio de la empresa (o de su marca hermana) o de un correo gratuito: el de una agencia o una franquicia con el formato de su nombre no es el suyo. Si la web no se puede leer (antibots, caída, robots), de la columna solo se guarda el genérico, elegido con estas mismas reglas, sin tocar nada más de la empresa.
 
