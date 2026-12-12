@@ -22,6 +22,7 @@ _LOC = re.compile(rb"<loc>\s*(?:<!\[CDATA\[)?\s*(.*?)\s*(?:\]\]>)?\s*</loc>", re
 _LASTMOD = re.compile(rb"<lastmod>\s*(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
 _IDIOMA = re.compile(r"[a-z]{2}(?:[-_][a-z]{2})?")
 _NUMERO = re.compile(r"\d{2,}")
+_REFERENCIA = re.compile(r"\d{4,}")
 
 
 def _conf() -> dict:
@@ -43,10 +44,16 @@ def _idioma_y_tramos(url: str) -> tuple[str, list[str]]:
 
 
 def es_ficha_de_inmueble(url: str) -> bool:
-    """Ruta de inmueble seguida de algo con un número: `/propiedad/79/casa-en-venta/`, no `/inmuebles/aguilas`."""
+    """Ruta de inmueble seguida de algo con un número: `/propiedad/79/casa-en-venta/` o `/inmueble/?v=1234`,
+    no `/inmuebles/aguilas`; o una página con la forma de ficha de algunos programas de inmobiliarias
+    (`/es/casa-con-piscina-es1234567.html`)."""
     _idioma, tramos = _idioma_y_tramos(url)
-    return (len(tramos) > 1 and tramos[0] in _conf()["rutas"]
-            and _NUMERO.search("/".join(tramos[1:])) is not None)
+    if tramos and any(re.search(patron, tramos[-1]) for patron in _conf()["fichas_por_forma"]):
+        return True
+    if not tramos or tramos[0] not in _conf()["rutas"]:
+        return False
+    # En la consulta, una referencia larga (`?v=10756-31064328`), no una página de listado (`?page=12`).
+    return _NUMERO.search("/".join(tramos[1:])) is not None or _REFERENCIA.search(urlsplit(url).query) is not None
 
 
 def urls_con_fecha(cuerpo: bytes) -> list[tuple[str, date | None]]:
@@ -86,8 +93,8 @@ def _fichas(sitemap, subsitemaps: list) -> tuple[dict[str, tuple[date | None, st
         todo_inmuebles = pagina.tipo == "subsitemap" and es_subsitemap_de_inmuebles(pagina.url)
         for url, dia in urls_con_fecha(pagina.cuerpo):
             idioma, tramos = _idioma_y_tramos(url)
-            # En un sub-sitemap de inmuebles todo son fichas, menos el listado (`/property/`).
-            listado = len(tramos) == 1 and tramos[0] in rutas
+            # En un sub-sitemap de inmuebles todo son fichas, menos el listado (`/property/`, no `/inmueble/?v=12`).
+            listado = len(tramos) == 1 and tramos[0] in rutas and not es_ficha_de_inmueble(url)
             if (todo_inmuebles and tramos and not listado) or es_ficha_de_inmueble(url):
                 por_idioma.setdefault(idioma, {})[url.rstrip("/")] = (dia, url)
                 origen.setdefault(idioma, pagina.url)

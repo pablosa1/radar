@@ -415,6 +415,15 @@ def test_aparcada_por_contenido(archivo):
 
 
 @respx.mock
+def test_portada_vacia_es_aparcada():
+    # Auditoría del 2026-12-12: HTTP 200 con un solo carácter y nada de HTML.
+    respx.get(f"{BASE}/robots.txt").respond(404)
+    respx.get(f"{BASE}/").respond(200, content=b"-")
+    r = perfilar()
+    assert r.estado == "aparcada" and "vacía" in r.detalle
+
+
+@respx.mock
 def test_aparcada_por_redireccion_a_parking():
     respx.get(f"{BASE}/robots.txt").respond(404)
     respx.get(f"{BASE}/").respond(302, headers={"location": "https://sedoparking.com/bar-ejemplo.es"})

@@ -12,6 +12,14 @@ Estado del proyecto y decisiones tomadas. El detalle de cada cambio está en el 
 
 ## Decisiones tomadas
 
+- **Auditoría manual de las señales (2026-12-12, pedida por el usuario: saber si un dato falta porque la web no lo publica o porque falla Radar).** Se revisaron a mano 15 webs del lote principal elegidas al azar (notas en `exportaciones/`, fuera de git). La mayoría de señales cuadran; en decisores había 3 fallos en 15, y en 7 de las 10 sin decisor la web de verdad no nombra a nadie. Arreglado (rama `pablo/auditoria-senales`):
+  - Decisores: el «Don» de una calle se tomaba por el titular; nombres de pila extranjeros y vascos que faltaban (Viktor, Iratxe, Perrine…); el cargo encima del nombre en las tarjetas y «Dirección general»; páginas de equipo y cargos en francés y alemán; la razón social sin etiqueta junto al CIF.
+  - Emails: el de la franquicia con la marca de su web y el único email de su dominio.
+  - `RAZON_SOCIAL` desconocida, y no «no», si la página legal no trae texto legal (se pinta con JavaScript o devuelve la portada). `POCAS_FOTOS` no cuenta las fichas casi sin texto (pintadas con JavaScript).
+  - Copyright con el nombre antes del año, más frases de agencia, el botón de WhatsApp de los plugins de WordPress, fichas con el número en la consulta o con forma `…-es1234567.html`, y la portada vacía (un carácter, sin HTML) como `aparcada`.
+  - Las señales de Instagram, Meta y Maps no se revisaron a mano (solo las leen las extensiones o una persona).
+  - Para aplicarlo al lote: decisores y señales otra vez. La página de equipo nueva necesita volver a descargar las internas (`--forzar`), y la portada vacía y las fichas, repetir el perfil.
+
 - **Modo automático y análisis de Meta** (2026-12-09, pedido y decidido por el usuario). Rama `pablo/modo-automatico`, que sale de `pablo/anuncios-meta`.
   - **Servidor:** este ordenador. GitHub y Vercel no sirven: Instagram necesita la sesión del navegador, Maps y Facebook bloquean las IP de servidores, y la base tiene datos personales que no salen del equipo sin el abogado. `Abrir Radar.bat` vuelve a abrir el panel si se cae; `scripts/arranque_windows.ps1` lo abre al iniciar sesión.
   - **Qué hace:** con el panel abierto, Meta e Instagram recorren el lote principal mientras queden empresas sin analizar. Maps barre los municipios de 20.000 habitantes o más de la zona del cliente (decisión del usuario, en vez de todos los pueblos), con población del padrón vía Wikidata, porque el INE no respondía ese día. Lo nuevo entra directamente en el lote principal cada 200 negocios y después se enriquece el lote (decisión del usuario, el mismo día: al principio iba a un lote de barrido que se fusionaba cada 200). No entra nada que ya esté en Radar (misma web, teléfono o ficha de Maps), y dos fichas de Maps con el mismo teléfono son una sola empresa.

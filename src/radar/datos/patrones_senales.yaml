@@ -16,7 +16,10 @@ blog:
 agencia:
   frases: [diseñado por, diseñada por, desarrollado por, desarrollada por, diseño web, diseño y desarrollo,
            diseño y programación, web by, website by, made by, designed by, developed by, powered by,
-           creado por, creada por, realizado por, realizada por, web realizada por, hecho por, hecha por]
+           creado por, creada por, realizado por, realizada por, web realizada por, hecho por, hecha por,
+           diseño y maquetación, maquetación, maquetado por, impulsado por, impulsada por, desarrollo web,
+           creación web, página web por, création du site, site internet par, site réalisé par, réalisé par,
+           conçu par, webdesign, webdesign by, erstellt von, realizzato da]
   # Enlaces que no son agencias (plataformas, redes, el propio sistema de la web).
   no_es_agencia: [wordpress.org, wordpress.com, wix.com, shopify.com, squarespace.com, webflow.com,
                   prestashop.com, joomla.org, drupal.org, elementor.com, woocommerce.com, divi.com,
@@ -78,6 +81,9 @@ cartera:
           immobilien, ficha, vivienda, viviendas, listing, listings, realty, estate_property, piso, pisos,
           property-details, detalles-del-inmueble, promocion, promociones, detalles-de-la-promocion,
           development-details]
+  # Fichas reconocibles por la forma del último tramo, sin ruta de inmueble (expresiones regulares):
+  # `casa-chalet-con-piscina-es1234567.html` (idioma o país, y la referencia).
+  fichas_por_forma: ['-[a-z]{2}\d{5,}\.html?$']
   # Sub-sitemaps cuyas URLs son todas fichas de inmueble…
   subsitemaps: [property, properties, realty, estate_property, inmueble, propiedad, listing, vivienda]
   # …salvo las taxonomías (ciudades, tipos, zonas…) y los agentes.
@@ -96,6 +102,7 @@ fichas:
   precio_minimo_venta: 20000    # por debajo es un alquiler: no cuenta para el precio medio
   precio_premium: 350000        # CARTERA_PREMIUM: precio medio de venta desde aquí (400.000 hasta el 2026-12-10)
   minimo_fotos: 10              # POCAS_FOTOS: menos fotos por inmueble que esto
+  minimo_texto: 1500            # …salvo en fichas con menos caracteres de texto en el HTML (se pintan con JavaScript)
   no_son_fotos: [logo, icon, favicon, avatar, banner, flag, bandera, placeholder, sprite, loading, blank, pixel,
                  marker, whatsapp, facebook, instagram, twitter, youtube, linkedin, tiktok, google, apple, sello]
 

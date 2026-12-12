@@ -20,7 +20,8 @@ _URL = re.compile(rb"<url[\s>](.*?)</url>", re.IGNORECASE | re.DOTALL)
 _SITEMAP = re.compile(rb"<sitemap[\s>](.*?)</sitemap>", re.IGNORECASE | re.DOTALL)
 _LOC = re.compile(rb"<loc>\s*(.*?)\s*</loc>", re.IGNORECASE | re.DOTALL)
 _LASTMOD = re.compile(rb"<lastmod>\s*(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
-_COPYRIGHT = re.compile(r"(?:©|&copy;|\(c\)|copyright)\s*(?:[^\d\s]{0,12}\s*)?((?:19|20)\d{2})(?:\s*[-–—/]\s*((?:19|20)\d{2}))?",
+# El año puede ir detrás del nombre de la empresa: «© Inmo Ejemplo Costa S.L 2026».
+_COPYRIGHT = re.compile(r"(?:©|&copy;|\(c\)|copyright)\s*(?:[^\d|·\n]{0,60}?\s)?((?:19|20)\d{2})(?!\d)(?:\s*[-–—/]\s*((?:19|20)\d{2}))?",
                         re.IGNORECASE)
 
 
@@ -415,7 +416,8 @@ def _fichas_leidas(ctx: Contexto) -> list[dict]:
                 inicio = texto.find(compactar(titulo.get_text(" ")))
                 texto = texto[inicio:] if inicio >= 0 else texto
             fichas.append({"url": pagina.url, "precio": precio_de_ficha(html, texto),
-                           "fotos": fotos_de_ficha(html), "video": video_de_ficha(html.lower())})
+                           "fotos": fotos_de_ficha(html), "video": video_de_ficha(html.lower()),
+                           "caracteres": len(compactar(sopa.get_text(" ")))})
         ctx.memo["fichas"] = fichas
     return ctx.memo["fichas"]
 
@@ -453,11 +455,16 @@ def cartera_premium(ctx: Contexto) -> Observacion:
 def pocas_fotos(ctx: Contexto) -> Observacion:
     if motivo := _sin_fichas(ctx):
         return desconocido(motivo)
-    fichas = _fichas_leidas(ctx)
+    conf = patrones("patrones_senales")["fichas"]
+    minimo = conf["minimo_fotos"]
+    # Una ficha casi sin texto en el HTML se pinta con JavaScript, y su galería también: sus pocas fotos
+    # no cuentan (las muchas sí: ya se ven en el HTML).
+    fichas = [f for f in _fichas_leidas(ctx) if f["fotos"] >= minimo or f["caracteres"] >= conf["minimo_texto"]]
+    if not fichas:
+        return desconocido("las fichas casi no tienen texto en el HTML (se pintan con JavaScript, la galería también)")
     fotos = [f["fotos"] for f in fichas]
     if not any(fotos):
         return desconocido("las fichas no tienen fotos en el HTML (la galería se carga con JavaScript)")
-    minimo = patrones("patrones_senales")["fichas"]["minimo_fotos"]
     media = median(fotos)
     evidencia = f"{media:g} fotos de media en {len(fichas)} inmuebles (mínimo: {minimo})"
     # Algunas galerías cargan el resto de fotos al abrirlas: un «pocas» vale menos que un «muchas».

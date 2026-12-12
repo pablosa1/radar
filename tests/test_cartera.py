@@ -28,6 +28,20 @@ def test_fichas_de_inmueble():
     assert not es_ficha_de_inmueble(f"{BASE}/inmuebles/aguilas")  # un listado por zona, sin número
     assert not es_ficha_de_inmueble(f"{BASE}/propiedades/")
     assert not es_ficha_de_inmueble(f"{BASE}/blog/vender-tu-casa-en-2026/")
+    # El número en la consulta (auditoría del 2026-12-12): /inmueble/?v=… es una ficha; /inmueble/ no.
+    assert es_ficha_de_inmueble(f"{BASE}/inmueble/?v=10756-31064328")
+    assert not es_ficha_de_inmueble(f"{BASE}/inmueble/")
+    assert not es_ficha_de_inmueble(f"{BASE}/blog/?p=1234")
+    assert not es_ficha_de_inmueble(f"{BASE}/inmuebles/?pagina=12")  # un listado paginado
+    # La forma de ficha de algunos programas de inmobiliarias, sin ruta de inmueble.
+    assert es_ficha_de_inmueble(f"{BASE}/es/casa-chalet-con-piscina-es1234567.html")
+    assert not es_ficha_de_inmueble(f"{BASE}/es/apartamentos-en-venta-1-1.html")  # un listado
+
+
+def test_sub_sitemap_de_inmuebles_con_el_numero_en_la_consulta():
+    cuerpo = urlset(*[(f"/inmueble/?v=1075{i}-3106432{i}", None) for i in range(8)])
+    cartera = leer_cartera(None, [sub(f"{BASE}/sitemap-inmuebles.xml", cuerpo)], [f"{BASE}/sitemap-inmuebles.xml"], HOY)
+    assert cartera.inmuebles == 8
 
 
 def test_sub_sitemaps_de_inmuebles():
@@ -157,11 +171,15 @@ def test_perfil_abre_el_de_inmuebles_aunque_ya_haya_300_paginas():
 
 # --- fichas de inmueble (ampliación 18) ----------------------------------------------------------
 
-def ficha_html(precio="245.000 €", fotos=12, video=""):
+DESCRIPCION = "Piso luminoso y reformado, con terraza, ascensor y plaza de garaje, cerca de todo. " * 20
+
+
+def ficha_html(precio="245.000 €", fotos=12, video="", descripcion=DESCRIPCION):
     imagenes = "".join(f'<img src="/fotos/casa-{i}-800x600.jpg"><img src="/fotos/casa-{i}-150x150.jpg">'
                        for i in range(fotos))
     return (f'<html><body><nav>Desde 90.000 €</nav><img src="/img/logo.png"><h1>Piso en el centro</h1>'
-            f'<p class="precio">{precio}</p>{imagenes}{video}<aside>Similar: 1.200.000 €</aside></body></html>')
+            f'<p class="precio">{precio}</p>{imagenes}{video}<p>{descripcion}</p>'
+            f'<aside>Similar: 1.200.000 €</aside></body></html>')
 
 
 def con_fichas(*htmls):
@@ -207,6 +225,11 @@ def test_pocas_fotos_y_sin_video():
     assert (pocas.valor, pocas.confianza, pocas.evidencia) == (True, "media", "5 fotos de media en 2 inmuebles (mínimo: 10)")
     assert senal("POCAS_FOTOS", con_fichas(ficha_html(fotos=15))).valor is False
     assert senal("POCAS_FOTOS", con_fichas(ficha_html(fotos=0))).valor is None  # galería con JavaScript
+    # Fichas casi sin texto en el HTML (se pintan con JavaScript): sus pocas fotos no cuentan…
+    pintadas = senal("POCAS_FOTOS", con_fichas(ficha_html(fotos=4, descripcion=""), ficha_html(fotos=3, descripcion="")))
+    assert pintadas.valor is None and "JavaScript" in pintadas.evidencia
+    # …pero sus muchas fotos, sí.
+    assert senal("POCAS_FOTOS", con_fichas(ficha_html(fotos=14, descripcion=""))).valor is False
     sin = senal("INMUEBLES_SIN_VIDEO", con_fichas(ficha_html(), ficha_html()))
     assert (sin.valor, sin.evidencia) == (True, "ninguno de los 2 inmuebles leídos tiene vídeo ni tour virtual")
     tour = '<iframe src="https://kuula.co/share/abc"></iframe>'

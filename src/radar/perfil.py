@@ -132,7 +132,9 @@ def _huellas_aparcada() -> dict:
 
 
 def detectar_aparcada(html: str) -> str | None:
-    """Devuelve la huella encontrada si la portada es de un dominio en venta o del hosting."""
+    """Devuelve la huella encontrada si la portada es de un dominio en venta o del hosting, o está vacía."""
+    if "<" not in html and len(html.strip()) < 50:  # «-» con HTTP 200: ni HTML ni texto (una web pintada
+        return f"portada vacía ({len(html.strip())} caracteres, sin HTML)"  # con JavaScript trae etiquetas)
     huellas = _huellas_aparcada()
     sopa = BeautifulSoup(html[:300_000], "lxml")
     titulo = " ".join(sopa.title.get_text().split()).lower() if sopa.title else ""

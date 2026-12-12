@@ -249,6 +249,16 @@ def test_copyright_reciente_y_rango():
     assert senal("COPYRIGHT_ANTIGUO", contexto(rango)).valor is False
 
 
+def test_copyright_con_el_nombre_antes_del_anio():
+    # Auditoría del 2026-12-12: «© Nombre de la empresa S.L 2026» y «©Marca Homes 2026».
+    for pie in ("© Inmo Ejemplo Costa S.L 2019", "©Ejemplo Homes 2019"):
+        obs = senal("COPYRIGHT_ANTIGUO", contexto(f"<html><body><footer>{pie}</footer></body></html>"))
+        assert obs.valor is True and "2019" in obs.evidencia
+    # Un código postal no es un año.
+    postal = "<html><body><footer>© Inmo Ejemplo, 20001 Donostia</footer></body></html>"
+    assert senal("COPYRIGHT_ANTIGUO", contexto(postal)).valor is None
+
+
 def test_sin_copyright_es_desconocido():
     assert senal("COPYRIGHT_ANTIGUO", contexto("<html><body><p>Hola</p></body></html>")).valor is None
 
@@ -265,6 +275,12 @@ def test_sin_agencia_y_plataformas_que_no_son_agencias():
     assert senal("INCUMBENT_AGENCY", contexto(SENCILLA)).valor is False
     wp = '<html><body><footer>Powered by <a href="https://wordpress.org/">WordPress</a></footer></body></html>'
     assert senal("INCUMBENT_AGENCY", contexto(wp)).valor is False
+
+
+def test_agencia_con_otras_frases_y_en_frances():
+    for frase in ("Diseño y maquetación", "Impulsado por", "Création du site internet par"):
+        cuerpo = f'<html><body><footer><p>{frase} <a href="https://estudio-ejemplo.es/">Estudio Ejemplo</a></p></footer></body></html>'
+        assert senal("INCUMBENT_AGENCY", contexto(cuerpo)).valor == "Estudio Ejemplo (estudio-ejemplo.es)", frase
 
 
 def test_agencia_solo_en_el_pie():
@@ -358,6 +374,13 @@ def test_whatsapp_sin_guardar_el_numero():
     assert obs.valor is True
     assert "600000000" not in (obs.evidencia + (obs.url_origen or ""))
     assert senal("WHATSAPP_CONTACTO", contexto(SENCILLA)).valor is False
+
+
+def test_whatsapp_con_el_boton_de_un_plugin():
+    joinchat = ('<html><body><p>Hola</p><div class="joinchat joinchat--right" data-settings=\'{"telephone":"34600000000"}\'>'
+                '<div class="joinchat__button"></div></div></body></html>')
+    obs = senal("WHATSAPP_CONTACTO", contexto(joinchat))
+    assert obs.valor is True and "600000000" not in obs.evidencia
 
 
 # --- empleo -----------------------------------------------------------------------------------
