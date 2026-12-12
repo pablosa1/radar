@@ -35,6 +35,12 @@ palabras_sector: [inmobiliarias, inmobiliaria, inmobiliarios, inmobiliario, inmu
 palabras_corrientes: [pisos, casas, fincas, alquiler, alquileres, ventas, gestion, hogar, hogares, vivienda,
                       apartamentos, chalets, locales, solares, casa, piso, finca]
 
+# Palabras de un nombre de negocio que no lo identifican: un email con ellas no es por eso suyo (buscar-emails).
+palabras_no_marca: [administracion, administraciones, administrador, agencia, agente, asesoria, consulting,
+                    oficina, real, estate, house, spain, espana, valencia, alicante, murcia, costa, blanca, playa,
+                    servicios, gestiones, comunidad, propietarios, sociedad, limitada, mediterraneo, levante,
+                    villa, villas, sales, rent, rental, rentals, holiday, holidays, invest, alquila, vende]
+
 # Partes locales de los ejemplos de los formularios (ejemplo@gmail.com): no son de nadie.
 locales_de_ejemplo: [ejemplo, example, tuemail, tucorreo, youremail, yourname, usuario, nombre, name]
 

@@ -459,7 +459,8 @@ def _juntar(actual: Persona, otra: Persona) -> None:
 
 
 def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS, externos: list[Persona] | tuple = (),
-            formato_externo: str | None = None, emails_csv: list[str] | tuple = ()) -> ResultadoDecisores:
+            formato_externo: str | None = None, emails_csv: list[str] | tuple = (),
+            emails_buscador: list[str] | tuple = ()) -> ResultadoDecisores:
     """Personas, razón social y formulario a partir de la portada y las páginas internas, más las
     personas de otras fuentes (`externos`), el formato de email que dio Hunter (`formato_externo`) y los
     emails de la columna Email del CSV (`emails_csv`)."""
@@ -492,6 +493,10 @@ def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS, externos: list[P
         if email not in resultado.publicados:
             resultado.publicados.append(email)
             resultado.fuente_email[email] = "csv"
+    for email in emails_buscador:  # los de los resultados del buscador (radar buscar-emails), igual
+        if email not in resultado.publicados:
+            resultado.publicados.append(email)
+            resultado.fuente_email[email] = "buscador"
     candidatas += [replace(p) for p in externos]  # copias: el contexto de la empresa se puede reutilizar
     for p in externos:  # los emails de Hunter cuentan como publicados (no como principales)
         if p.email and p.email not in resultado.publicados:
@@ -873,6 +878,13 @@ def emails_del_csv(con: sqlite3.Connection, empresa_id: int) -> list[str]:
     return salida
 
 
+def emails_del_buscador(con: sqlite3.Connection, empresa_id: int) -> list[str]:
+    """Los emails suyos que salieron en los resultados del buscador (`radar buscar-emails`)."""
+    from radar.buscar_emails import emails_del_buscador as del_buscador
+
+    return del_buscador(con, empresa_id)
+
+
 def candidatos_de(con: sqlite3.Connection, empresa_id: int) -> tuple[list[Persona], str | None]:
     """Personas de otras fuentes (tabla candidatos) y el formato de email que dio Hunter, si lo dio."""
     personas = []
@@ -949,7 +961,8 @@ def ejecutar_decisores(con: sqlite3.Connection, lote_id: int, cliente: ClienteDe
 def genericos_sin_web(con: sqlite3.Connection, lote_id: int,
                       avisar: Callable[[str, str], None] = lambda *_: None) -> int:
     """Empresas con web que Radar no puede leer (antibots, caída, robots...) pero con emails en la columna
-    Email del CSV: se guarda su genérico, elegido con las mismas reglas, sin tocar personas ni otros emails.
+    Email del CSV o en los resultados del buscador (radar buscar-emails): se guarda su genérico, elegido con las
+    mismas reglas, sin tocar personas ni otros emails.
     Devuelve cuántos genéricos nuevos."""
     excluidas = set(empresas_excluidas(con, lote_id))
     nuevos = 0
@@ -960,7 +973,8 @@ def genericos_sin_web(con: sqlite3.Connection, lote_id: int,
     for f in filas:
         if f["id"] in excluidas:
             continue
-        publicados = emails_del_csv(con, f["id"])
+        del_csv = emails_del_csv(con, f["id"])
+        publicados = del_csv + [e for e in emails_del_buscador(con, f["id"]) if e not in del_csv]
         if not publicados:
             continue
         propios = [e for e in publicados if _misma_marca(em.dominio_de(e), f["dominio"])]
@@ -973,7 +987,8 @@ def genericos_sin_web(con: sqlite3.Connection, lote_id: int,
             continue
         with con:
             con.execute("INSERT INTO emails (empresa_id, persona_id, email, tipo, origen, patron, fuente)"
-                        " VALUES (?, NULL, ?, 'generico', 'publicado', NULL, 'csv')", (f["id"], generico))
+                        " VALUES (?, NULL, ?, 'generico', 'publicado', NULL, ?)",
+                        (f["id"], generico, "csv" if generico in del_csv else "buscador"))
         nuevos += 1
     return nuevos
 
@@ -1008,7 +1023,8 @@ def _procesar(con: sqlite3.Connection, empresas: list[int], cache_paginas: Cache
                 continue
             externos, formato_externo = candidatos_de(con, empresa_id)
             resultado = extraer(ctx, max_personas=max_personas, externos=externos, formato_externo=formato_externo,
-                                emails_csv=emails_del_csv(con, empresa_id))
+                                emails_csv=emails_del_csv(con, empresa_id),
+                                emails_buscador=emails_del_buscador(con, empresa_id))
             deducir_emails(resultado, ctx.dominio, max_candidatos=resumen.max_candidatos,
                            excluido=lambda e: email_excluido(con, e),
                            recibe_correo=lambda d: correo.recibe_correo(con, d),

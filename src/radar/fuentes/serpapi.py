@@ -30,7 +30,7 @@ MAX_RESULTADOS = 10
 
 @dataclass
 class ResultadoBusqueda:
-    enlaces: list[dict] = field(default_factory=list)  # [{link, title, origen}] en el orden de Google
+    enlaces: list[dict] = field(default_factory=list)  # [{link, title, origen, snippet}] en el orden de Google
     creditos: float = 1.0
 
 
@@ -64,7 +64,8 @@ class SerpApi(ClienteApi):
             enlaces.append({"link": web, "title": "ficha de Google", "origen": "knowledge_graph"})
         for o in datos.get("organic_results") or []:
             if isinstance(o, dict) and isinstance(o.get("link"), str):
-                enlaces.append({"link": o["link"], "title": str(o.get("title") or "")[:120], "origen": "organico"})
+                enlaces.append({"link": o["link"], "title": str(o.get("title") or "")[:120], "origen": "organico",
+                                "snippet": str(o.get("snippet") or "")[:500]})
         # Sin resultados también trae "error" ("Google hasn't returned any results..."): no es un fallo.
         return ResultadoBusqueda(enlaces[:MAX_RESULTADOS])
 

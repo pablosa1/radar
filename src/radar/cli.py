@@ -304,6 +304,71 @@ def buscar_web(
     typer.echo(f"Las webs asignadas quedan pendientes de perfil: radar perfil --lote {lote}")
 
 
+@app.command("buscar-emails")
+def buscar_emails(
+    lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
+    max_creditos: float = typer.Option(..., "--max-creditos", min=0, help="Búsquedas de pago como mucho."),
+    limite: int = typer.Option(None, "--limite", min=1, help="Buscar solo N empresas."),
+    si: bool = typer.Option(False, "--si", help="No pedir confirmación antes de gastar créditos."),
+) -> None:
+    """Busca con SerpApi el email de las empresas que no tienen ninguno (de pago: 1 búsqueda por empresa).
+
+    Por su dominio ("@dominio"), por su teléfono o por su nombre y municipio; de los resultados se guardan los
+    emails de su dominio o con su nombre, como genérico (docs/03)."""
+    from radar.buscar_emails import con_dominio_y_emails, ejecutar, genericos_sin_dominio, por_buscar
+    from radar.config import carpeta_datos
+    from radar.decisores import genericos_sin_web, reprocesar
+    from radar.descarga.cache import Cache
+    from radar.fuentes import crear_serpapi
+    from radar.fuentes.cliente import ErrorFuente
+    from radar.importar import id_de_lote
+
+    con = conectar(ruta_bd())
+    try:
+        lote_id = id_de_lote(con, lote)
+    except ErrorRadar as error:
+        _fallar(error)
+    empresas = por_buscar(con, lote_id)[:limite]
+    typer.echo(f"Lote {lote}: {len(empresas)} empresas sin email y sin buscar en el buscador.")
+    if not empresas:
+        typer.echo("Nada que buscar. No se ha gastado ningún crédito.")
+        return
+    typer.echo(f"Créditos estimados: {len(empresas)} (una búsqueda por empresa) · límite: {max_creditos:g}")
+    try:
+        api = crear_serpapi()
+    except ErrorRadar as error:
+        _fallar(error)
+    try:
+        try:
+            saldo = api.saldo()
+        except ErrorFuente as error:
+            _fallar(error)
+        if saldo is not None:
+            typer.echo(f"Saldo en SerpApi: {saldo:g} búsquedas.")
+        if not si and not typer.confirm("¿Buscar ahora? Gasta créditos reales", default=False):
+            typer.echo("Cancelado. No se ha gastado ningún crédito.")
+            return
+        r = ejecutar(con, lote_id, empresas, api, max_creditos=max_creditos,
+                     avisar=lambda e, emails: emails and typer.echo(f"  {e.nombre}: {', '.join(emails)}"))
+    finally:
+        api.cerrar()
+    metodos = " · ".join(f"{m} {n}" for m, n in sorted(r.por_metodo.items()))
+    typer.echo(f"Búsquedas: {r.consultas} ({metodos}) · créditos gastados: {r.creditos:g} · empresas con algún"
+               f" email suyo: {r.con_email} · webs propuestas: {r.webs_propuestas}.")
+    con_web, _sin_leer = con_dominio_y_emails(con, lote_id)  # estas, en genericos_sin_web
+    if con_web:
+        reprocesar(con, lote_id, con_web, Cache(carpeta_datos()))
+    nuevos = genericos_sin_web(con, lote_id) + genericos_sin_dominio(con, lote_id)
+    typer.echo(f"Emails guardados: {len(con_web)} empresas con web vuelven a pasar por decisores (sin descargar"
+               f" nada) y {nuevos} sin web legible ganan genérico. Verifícalos antes de exportar: radar verificar.")
+    if r.webs_propuestas:
+        typer.echo("Las webs propuestas se comprueban solas con: radar buscar-web --lote " + lote)
+    if r.parada:
+        typer.echo(f"Parada: {r.parada}. Quedan {r.sin_hacer} sin buscar.")
+        if r.errores or "sin créditos" in r.parada:
+            raise typer.Exit(code=1)
+
+
 @app.command("buscar-instagram")
 def buscar_instagram(
     lote: str = typer.Option(..., "--lote", help="Nombre del lote."),
