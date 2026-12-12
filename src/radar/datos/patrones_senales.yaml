@@ -137,3 +137,22 @@ empleo:
 
 # WEB_JS: si la portada tiene menos texto visible que esto, se considera que se pinta con JavaScript.
 web_js_min_caracteres: 200
+
+# Fichas de Google Maps que no son un negocio al que escribir (FICHA_SIN_DATOS, NO_ES_NEGOCIO): se descartan.
+ficha_maps:
+  # Tipos de Google Maps (columna de sector del CSV) de un edificio o una urbanización, no de una empresa.
+  no_es_negocio: [urbanización, edificio de apartamentos, complejo de viviendas, complejo de apartamentos,
+                  villa, condominio, bloque de pisos, apartamento, edificio, residencial]
+
+# El negocio es una persona (AGENTE_INDIVIDUAL): su nombre empieza por un nombre de pila y, quitada la
+# coletilla («Asesor inmobiliario», «Real Estate», « - Remax…»), es el nombre de una persona.
+agente_individual:
+  coletilla: ['[-–—|·(,/]', 'asesora?e?s?', 'agentes?', 'api', 'consultora?', 'gestora?', 'experta?',
+              'especialista', 'real\s*estate', 'inmobiliari[oa]s?', 'personal\s+shopper', 'broker', 'realtor',
+              'properties', 'property', 'soluciones', 'servicios', 'administrador[a]?', 'abogad[oa]', 're/?max',
+              'exp', 'keller', 'century', 'tecnocasa', 'y\s+asociados']
+  # Palabras que delatan que no es una persona aunque empiece por un nombre de pila («Elvira Home»).
+  no_persona: [home, homes, house, houses, casa, casas, villa, villas, apartamentos, apartment, apartments,
+               beach, playa, mar, sol, realty, staging, spain, españa, costa, management, suites, resort,
+               urbanización, residencial, chalets, s, a, y, '&']
+

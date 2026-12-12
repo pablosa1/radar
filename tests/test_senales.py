@@ -65,6 +65,7 @@ def test_catalogo_tiene_todas_las_senales_de_la_fase_3():
         "REDES_ENLAZADAS", "SIN_INSTAGRAM", "SIN_VIDEO", "NO_ONLINE_BOOKING", "WHATSAPP_CONTACTO",
         "OPEN_ROLES", "HIRING_ROLE", "TIPO_NEGOCIO", "SECTOR_OBJETIVO", "SECTOR_DESCARTADO", "SIN_WEB_MAPS",
         "CARTERA_GRANDE", "CARTERA_ACTIVA", "CAPTA_PROPIETARIOS", "CARTERA_PREMIUM", "POCAS_FOTOS", "INMUEBLES_SIN_VIDEO",
+        "FICHA_SIN_DATOS", "NO_ES_NEGOCIO", "AGENTE_INDIVIDUAL",
     }
     assert "ES_COMPETIDOR" not in catalogo()  # quitada el 2026-12-08 (falsos positivos)
     assert all(d.nombre and d.descripcion for d in catalogo().values())
@@ -79,8 +80,8 @@ def test_sin_web_analizable_todo_es_desconocido_salvo_no_website(estado):
             continue  # las del estudio de redes, la extensión y Meta no leen la web (test_estudio_redes, test_meta_analisis)
         if id_senal == "TIPO_NEGOCIO":
             continue  # sale también del nombre y del dominio (tests/test_tipo_negocio.py)
-        if id_senal == "SIN_WEB_MAPS":
-            continue  # sale del CSV, no de la web (tests/test_buscar_web.py)
+        if id_senal in ("SIN_WEB_MAPS", "FICHA_SIN_DATOS", "NO_ES_NEGOCIO", "AGENTE_INDIVIDUAL"):
+            continue  # salen de la fila del CSV y de su ficha de Maps, no de la web
         obs = definicion.funcion(ctx)
         if id_senal == "NO_WEBSITE" and estado is not None:
             assert obs.valor is not None
@@ -420,3 +421,49 @@ def test_ya_no_se_detecta_la_competencia():
     assert "ES_COMPETIDOR" not in catalogo()
     with pytest.raises(ErrorRadar, match="palabras_competidor"):
         validar_ficha({"palabras_competidor": ["social media"]}, "x", "x.yaml")
+
+
+# --- fichas de Google Maps sin negocio y agentes individuales ------------------------------------------
+
+def _ficha_maps(**campos):
+    base = dict(sin_web_origen="sin web", de_maps=True)
+    return Contexto(None, "sin_web", **(base | campos))
+
+
+def test_ficha_sin_datos():
+    from radar.senales.descarte import ficha_sin_datos
+
+    assert ficha_sin_datos(_ficha_maps(nombre="Inmo Ejemplo")).valor is True
+    assert ficha_sin_datos(_ficha_maps(telefono="600 000 000")).valor is False
+    assert ficha_sin_datos(_ficha_maps(direccion="Calle Mayor, 1")).valor is False
+    assert ficha_sin_datos(_ficha_maps(sin_web_origen="red social o directorio (instagram.com)")).valor is False
+    assert ficha_sin_datos(_ficha_maps(de_maps=False)).valor is False  # un CSV que no es de Maps: no se sabe
+    assert ficha_sin_datos(Contexto("ejemplo.es", "ok", de_maps=True)).valor is False
+
+
+def test_no_es_negocio_por_su_tipo_en_maps():
+    from radar.senales.descarte import no_es_negocio
+
+    assert no_es_negocio(_ficha_maps(sector="Urbanización", telefono="600 000 000")).valor is True
+    assert no_es_negocio(_ficha_maps(sector="Edificio de apartamentos")).valor is True
+    assert no_es_negocio(_ficha_maps(sector="Agencia inmobiliaria")).valor is False
+    assert no_es_negocio(Contexto("ejemplo.es", "ok", sector="Urbanización")).valor is False  # con web, sí cuenta
+
+
+@pytest.mark.parametrize("nombre, persona", [
+    ("Lucía Ferrándiz Asesora Inmobiliaria", "Lucía Ferrándiz"),
+    ("Tomás Ejemplar Rubio", "Tomás Ejemplar Rubio"),
+    ("MARTA INVENTADA - Agente inmobiliario Remax Playa", "Marta Inventada"),
+    ("Andrés Pruebas Real Estate", "Andrés Pruebas"),
+    ("Casa Carmen", None),
+    ("Villa Mercedes", None),
+    ("Elvira Home", None),
+    ("Inmobiliaria Ejemplo", None),
+    ("Mar y Sol", None),
+])
+def test_agente_individual(nombre, persona):
+    from radar.senales.descarte import agente_individual, nombre_de_agente
+
+    assert nombre_de_agente(nombre) == persona
+    assert agente_individual(Contexto(None, "sin_web", nombre=nombre)).valor is (persona is not None)
+

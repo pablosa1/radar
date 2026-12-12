@@ -288,6 +288,12 @@ def guardar_ficha(con: sqlite3.Connection, empresa_id: int, cuerpo: dict) -> str
     return estado + (" · " + ", ".join(hecho) if hecho else " · no le faltaba nada")
 
 
+def es_ficha_propia(negocio, extra_json: str | None) -> bool:
+    """La ficha es la de la empresa (leída para ella, o la del enlace de su CSV), no un negocio enlazado solo
+    por la web o el teléfono."""
+    return negocio["ficha_en"] is not None or negocio["id_maps"].lower() in (extra_json or "").lower()
+
+
 def cerradas(con: sqlite3.Connection, ids: list[int]) -> dict[int, str]:
     """Empresas cerradas definitivamente según Google Maps → motivo para descartarlas. Solo cuenta su propia
     ficha (la leída para ella o la del enlace de su CSV): un negocio enlazado solo por la web o el teléfono puede ser

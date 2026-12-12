@@ -12,6 +12,12 @@ Estado del proyecto y decisiones tomadas. El detalle de cada cambio está en el 
 
 ## Decisiones tomadas
 
+- **Empresas sin web (2026-12-12, decidido por el usuario: «es imposible que más de 3.000 no tengan web»).** De las 3.260 del lote principal, unas 1.200 son fichas de Google Maps vacías (sin web, teléfono ni dirección; a menudo negocios cerrados) o edificios y urbanizaciones; en una muestra de agencias reales con teléfono ninguna tenía web propia (muchas son agentes por su cuenta). Rama `pablo/buscar-webs`:
+  - Señales nuevas `FICHA_SIN_DATOS` y `NO_ES_NEGOCIO`: la ficha de Mafix las descarta y no se les busca web ni Instagram (ni con la extensión ni con SerpApi). `AGENTE_INDIVIDUAL`: el negocio es una persona (filtro en la tabla).
+  - Las webs propuestas se comprueban solas (el usuario no puede confirmarlas a mano): portada, contacto y aviso legal; con su teléfono, o su nombre y su código postal o su calle, se asigna sola; si se lee y no sale nada de su fila, deja de proponerse. Si la web es suya y la enlazaba su Instagram propuesto, la cuenta queda confirmada. La búsqueda por el nombre también mira contacto y aviso legal.
+  - Webs que ya estaban en la base y no se usaban: la de su propia ficha de Maps (se asigna) y la de otra ficha o empresa con su mismo teléfono (se propone y se comprueba; un teléfono en más de 3 webs es una centralita y no cuenta). Método nuevo `telefono` (migración 025).
+  - Buscar por teléfono con un buscador: no hay ninguna API oficial gratuita (la de Google no admite clientes nuevos; Brave da 5 $ al mes, unas 1.000 búsquedas, con tarjeta). Pendiente de decidir con el usuario.
+
 - **Auditoría de emails no encontrados (2026-12-12, pedida por el usuario: ver dónde Radar no saca el email de una web).** De las 1.082 webs con perfil «ok» del lote principal sin ningún email, se miró por qué (notas en `exportaciones/`, fuera de git). Arreglado (rama `pablo/auditoria-senales`):
   - Emails publicados que se descartaban: decisión del usuario, se da por bueno el primer email de su dominio en portada, equipo o contacto y, si no hay, el primer Gmail de esas páginas; también `infovalencia@`, el buzón de la marca en el dominio de su franquicia y la marca sin la ciudad del final o sin la franquicia. Nunca `lopd@`, `protecciondatos@` ni los de la central de una franquicia (`numeroverde@`, `sede.*@`).
   - El cifrado en JavaScript de algunas plantillas (113 webs), el «mailto.» pegado y el identificador de RadarBot que algunas webs copian en la página.

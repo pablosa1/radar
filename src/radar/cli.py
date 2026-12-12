@@ -238,7 +238,8 @@ def buscar_web(
 ) -> None:
     """Busca la web de las empresas que llegaron sin ella: dominios formados con su nombre (gratis) y, con
     --buscador serpapi, las webs que propone el buscador. Cada web se cruza con los datos de su fila."""
-    from radar.buscar_web import MAX_CANDIDATOS, ejecutar_busqueda, sin_web
+    from radar.buscar_web import (MAX_CANDIDATOS, comprobar_propuestas, ejecutar_busqueda, proponer_por_maps_y_telefono,
+                                  propuestas_por_comprobar, sin_web)
     from radar.descarga.cliente import ClienteDescarga
     from radar.importar import id_de_lote
 
@@ -270,6 +271,10 @@ def buscar_web(
         if r.errores:
             typer.echo(f"Aviso: {r.errores} empresas dieron un error interno de Radar. Revísalo.")
 
+    previas = proponer_por_maps_y_telefono(con, lote_id)
+    if previas["asignadas"] or previas["propuestas"]:
+        typer.echo(f"Lote {lote}: {previas['asignadas']} webs asignadas desde su ficha de Google Maps y"
+                   f" {previas['propuestas']} propuestas (de Maps o del mismo teléfono) para comprobar.")
     empresas = sin_web(con, lote_id, forzar=forzar)[:limite] if limite else sin_web(con, lote_id, forzar=forzar)
     if empresas:
         n = len(empresas)
@@ -282,6 +287,15 @@ def buscar_web(
 
     if buscador:
         _buscar_web_con_buscador(con, lote, lote_id, limite, forzar, max_creditos, si, avisar, informar)
+
+    if propuestas_por_comprobar(con, lote_id, limite):
+        typer.echo("Se comprueban solas las webs por confirmar (portada, contacto y aviso legal, gratis):")
+        c = comprobar_propuestas(con, lote_id, ClienteDescarga(contacto()),
+                                 avisar=lambda e, dominio, texto: typer.echo(f"  {e.nombre}: {dominio} {texto}"),
+                                 limite=limite)
+        typer.echo(f"Comprobadas {c['empresas']} empresas: {c['asignada']} webs asignadas, {c['marca']} webs de su"
+                   f" marca, {c['no coincide']} descartadas (no sale nada de su fila) y {c['por confirmar']} siguen"
+                   f" por confirmar. {c.get('peticiones', 0)} peticiones.")
 
     quedan = len(sin_web(con, lote_id, forzar=True))
     if quedan:

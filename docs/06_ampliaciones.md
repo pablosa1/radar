@@ -27,6 +27,7 @@ Ideas para después de la versión 1. Cada una se decide antes con el usuario. *
 | 19 | **Hecha.** Varias oficinas | Empresas en crecimiento | 0 € | Guardar más de una dirección por empresa | Medio |
 | 20 | **Primera versión hecha (2026-12-09), en pruebas.** Lector propio de Google Maps | Lotes completos por sector y ciudad (recorriendo sus pedanías y barrios) y saber qué negocios están cerrados | 0 € | Visto bueno del abogado (dado); la lista de núcleos del IGN; cambiar la regla de CLAUDE.md y docs/05 al hacerlo | Grande |
 | 21 | **Pedida (2026-12-09), sin hacer.** Fusionar lotes en el panel | Pasar todo el pipeline solo a las empresas nuevas de un CSV y, al terminar, juntarlas con el lote principal sin repetidas | 0 € | Decidir cómo se reconocen las repetidas (web, teléfono, enlace de Google Maps) | Pequeño |
+| 22 | **Propuesta (2026-12-12), sin decidir.** Buscar la web por el teléfono con una API de búsqueda oficial | La web de las agencias con teléfono que no se encuentran por el nombre (unas 1.700 en el lote principal) | Brave Search API: 5 $ de crédito al mes (unas 1.000 búsquedas), con tarjeta; SerpApi, 1 crédito por búsqueda | Decisión del usuario y, si es SerpApi, el abogado (lee Google); la API de Google ya no admite clientes nuevos | Pequeño |
 
 ## Detalle
 
