@@ -182,12 +182,17 @@ async function siguiente() {
     await parar(estado, null);
     return;
   }
-  if (estado.indice >= REFRESCAR && estado.cola[estado.indice].tipo === "buscar") {
-    // La rejilla cambia mientras se trabaja (divide unas, quita otras): se pide la cola de nuevo. Solo entre
-    // búsquedas: una ficha que falla seguiría en la cola y volvería a salir una y otra vez.
+  estado.desdeCola = (estado.desdeCola || 0) + 1;
+  if (estado.desdeCola > REFRESCAR) {
+    // La rejilla cambia mientras se trabaja (divide unas, quita otras, añade otras más finas): cada REFRESCAR
+    // páginas se pide la cola de nuevo. Entre búsquedas se toma entera; entre fichas, solo si el panel tiene
+    // búsquedas nuevas (que van primero en el modo automático): una ficha que falla seguiría en la cola y volvería
+    // a salir una y otra vez.
+    estado.desdeCola = 0;
     try {
       const { tareas } = await panel("/api/extension/maps/cola" + (estado.lote ? `?lote=${encodeURIComponent(estado.lote)}` : ""));
-      if (tareas.length) Object.assign(estado, { cola: tareas, indice: 0 });
+      const entreBusquedas = estado.cola[estado.indice].tipo === "buscar";
+      if (tareas.length && (entreBusquedas || tareas[0].tipo === "buscar")) Object.assign(estado, { cola: tareas, indice: 0 });
     } catch (_error) { /* sin panel ahora: se sigue con la lista que había */ }
   }
   const tarea = estado.cola[estado.indice];

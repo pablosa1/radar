@@ -98,6 +98,20 @@
     await parar(m, null);
     prueba("una parada a mano no avisa en el escritorio", notificaciones.length === 0 && !almacen.estado.reanuda);
   }
+  {
+    // Leyendo fichas, cada REFRESCAR páginas pregunta si hay búsquedas nuevas (la página nunca contesta: basta con
+    // ver si pide la cola).
+    const fichas = Array.from({ length: 60 }, (_, i) => ({ tipo: "ficha", empresa_id: i, nombre: `E${i}`, url: "https://www.google.com/maps/place/x" }));
+    respuestas["/api/extension/maps/cola?lote=2"] = { lote: 2, tareas: [{ tipo: "buscar", busqueda_id: 1, consulta: "x", zona: "z", url: "https://www.google.com/maps/search/x" }] };
+    con({ corriendo: true, cola: fichas, indice: 30, desdeCola: 3 });
+    siguiente();
+    await new Promise((ok) => setTimeout(ok, 50));
+    prueba("entre fichas no pide la cola en cada página", colas() === 0);
+    con({ corriendo: true, cola: fichas, indice: 30, desdeCola: REFRESCAR });
+    siguiente();
+    await new Promise((ok) => setTimeout(ok, 50));
+    prueba("leyendo fichas, cada REFRESCAR páginas mira si hay búsquedas nuevas", colas() === 1);
+  }
   terminar();
 })();
 </script>
