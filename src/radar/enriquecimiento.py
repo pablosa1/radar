@@ -411,15 +411,26 @@ def _ficha(con: sqlite3.Connection, lote_id: int) -> dict:
 
 
 def _fase_buscar_web(con: sqlite3.Connection, t: Trabajo, avisar: Avisar) -> str:
-    from radar.buscar_web import ejecutar_busqueda, sin_web
+    from radar.buscar_web import comprobar_propuestas, ejecutar_busqueda, proponer_por_maps_y_telefono, sin_web
 
     lote_id, limite = t.lote_id, t.limite
+    previas = proponer_por_maps_y_telefono(con, lote_id)
+    partes = []
+    if previas["asignadas"] or previas["propuestas"]:
+        partes.append(f"{previas['asignadas']} webs de su ficha de Maps · {previas['propuestas']} propuestas de Maps"
+                      " o del mismo teléfono")
     empresas = sin_web(con, lote_id)[:limite] if limite else sin_web(con, lote_id)
-    if not empresas:
-        return "ninguna empresa sin web por buscar con su nombre"
-    r = ejecutar_busqueda(con, lote_id, empresas, _cliente_descarga(), avisar=_web_buscada(avisar))
-    return (f"{r.procesadas} empresas · {r.encontradas} con web asignada · {r.marcas} con la web de su marca ·"
-            f" {r.por_confirmar} por confirmar · {r.peticiones} peticiones")
+    if empresas:
+        r = ejecutar_busqueda(con, lote_id, empresas, _cliente_descarga(), avisar=_web_buscada(avisar))
+        partes.append(f"{r.procesadas} empresas · {r.encontradas} con web asignada · {r.marcas} con la web de su"
+                      f" marca · {r.por_confirmar} por confirmar · {r.peticiones} peticiones")
+    c = comprobar_propuestas(con, lote_id, _cliente_descarga(),
+                             avisar=lambda e, dominio, texto: avisar(e.nombre or "", f"{dominio}: {texto}"),
+                             limite=limite)
+    if c["empresas"]:
+        partes.append(f"comprobadas solas {c['empresas']}: {c['asignada']} asignadas, {c['marca']} de su marca,"
+                      f" {c['no coincide']} descartadas, {c['por confirmar']} siguen por confirmar")
+    return " · ".join(partes) or "ninguna empresa sin web por buscar con su nombre"
 
 
 def _fase_perfil(con: sqlite3.Connection, t: Trabajo, avisar: Avisar) -> str:

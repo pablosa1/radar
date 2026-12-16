@@ -389,3 +389,105 @@ def test_importa_las_columnas_de_google_maps(con, tmp_path):
     assert (e["telefono"], e["sector"], e["sin_web_origen"]) == ("968 11 22 33", "Agencia inmobiliaria", "sin web")
     lote_id = con.execute("SELECT id FROM lotes WHERE nombre = 'l2'").fetchone()[0]
     assert sin_web(con, lote_id)[0].direccion == "Calle Mayor, 3, Murcia"
+
+
+# --- páginas de contacto, comprobación sola, Maps y teléfono (2026-12-12) ---------------------------
+
+def test_enlaces_de_datos_contacto_primero_y_del_mismo_dominio():
+    from radar.buscar_web import enlaces_de_datos
+
+    html = ('<a href="/quienes-somos">Nosotros</a> <a href="https://otra-web.es/contacto">Contacto</a>'
+            '<a href="/pisos">Pisos</a> <a href="contacto.html">Escríbenos: Contacto</a>'
+            '<a href="/aviso-legal">Aviso legal</a>')
+    assert enlaces_de_datos(html, "https://ejemplo.es/", "ejemplo.es") == [
+        "https://ejemplo.es/contacto.html", "https://ejemplo.es/quienes-somos"]
+
+
+@respx.mock
+def test_telefono_en_la_pagina_de_contacto(con, tmp_path):
+    lote_id = preparar(con, tmp_path)
+    respx.get("https://clinicadentalsonrisa.es/robots.txt").respond(404)
+    respx.get("https://clinicadentalsonrisa.es/").respond(
+        200, text='<h1>Clínica Dental Sonrisa</h1><a href="/contacto">Contacto</a>', headers={"content-type": HTML})
+    respx.get("https://clinicadentalsonrisa.es/contacto").respond(
+        200, text="<p>Llámanos: 968 12 34 56</p>", headers={"content-type": HTML})
+    respx.route().mock(side_effect=httpx.ConnectError("x"))
+
+    ejecutar_busqueda(con, lote_id, sin_web(con, lote_id)[:1], nuevo_cliente())
+    assert empresa(con, "Clínica Dental Sonrisa S.L.")["dominio"] == "clinicadentalsonrisa.es"
+
+
+def _proponer(con, empresa_id, dominio, metodo="instagram", detalle="la enlaza su Instagram @sonrisa_ejemplo "):
+    con.execute("INSERT INTO webs_buscadas (empresa_id, dominio, resultado, confianza, detalle, metodo, buscada_en)"
+                " VALUES (?, ?, 'por_confirmar', 'media', ?, ?, '2026-12-12')", (empresa_id, dominio, detalle, metodo))
+    con.commit()
+
+
+@respx.mock
+def test_comprueba_solas_las_webs_propuestas(con, tmp_path):
+    from radar.buscar_web import comprobar_propuestas, propuestas_por_comprobar
+
+    lote_id = preparar(con, tmp_path)
+    clinica = empresa(con, "Clínica Dental Sonrisa S.L.")["id"]
+    reformas = empresa(con, "Reformas Pérez")["id"]
+    con.execute("INSERT INTO instagram_candidatos (empresa_id, usuario, nombre, resultado, creado_en)"
+                " VALUES (?, 'sonrisa_ejemplo', 'Sonrisa', 'propuesta', '2026-12-12')", (clinica,))
+    _proponer(con, clinica, "sonrisa-ejemplo.es")
+    _proponer(con, reformas, "nautica-ejemplo.es", detalle="la enlaza su Instagram @nautica_ejemplo ")
+    respx.get("https://sonrisa-ejemplo.es/robots.txt").respond(404)
+    respx.get("https://sonrisa-ejemplo.es/").respond(
+        200, text='<a href="/aviso-legal">Aviso legal</a>', headers={"content-type": HTML})
+    respx.get("https://sonrisa-ejemplo.es/aviso-legal").respond(
+        200, text="Teléfono +34 968 123 456", headers={"content-type": HTML})
+    respx.get("https://nautica-ejemplo.es/robots.txt").respond(404)
+    respx.get("https://nautica-ejemplo.es/").respond(200, text="<h1>Barcos de alquiler</h1>",
+                                                    headers={"content-type": HTML})
+    respx.route().mock(side_effect=httpx.ConnectError("x"))
+
+    c = comprobar_propuestas(con, lote_id, nuevo_cliente())
+    assert (c["asignada"], c["no coincide"]) == (1, 1)
+    e = empresa(con, "Clínica Dental Sonrisa S.L.")
+    assert (e["dominio"], e["web_encontrada"]) == ("sonrisa-ejemplo.es", "instagram")
+    assert con.execute("SELECT resultado FROM instagram_candidatos WHERE empresa_id = ?",
+                       (clinica,)).fetchone()[0] == "confirmada"  # si la web es suya, su Instagram también
+    assert empresa(con, "Reformas Pérez")["dominio"] is None
+    assert [x.propuestas for x in cola(con, lote_id) if x.nombre == "Reformas Pérez"] == [[]]  # deja de proponerse
+    assert propuestas_por_comprobar(con, lote_id) == []  # no se vuelven a mirar
+
+
+def test_webs_de_su_ficha_de_maps_y_del_mismo_telefono(con, tmp_path):
+    from radar.buscar_web import proponer_por_maps_y_telefono
+
+    ruta = tmp_path / "maps.csv"
+    ruta.write_text("nombre;web;municipio;telefono;Google Maps URL\n"
+                    "Inmo Ejemplo;;Murcia;968 000 001;https://www.google.com/maps/place/x/data=!1s0xaa:0xbb\n"
+                    "Pisos Ejemplo Centro;;Murcia;968 000 002;\n"
+                    "Pisos Ejemplo;pisos-ejemplo.es;Murcia;968000002;\n", encoding="utf-8")
+    importar_csv(con, ruta, "mafix", "l1")
+    lote_id = con.execute("SELECT id FROM lotes WHERE nombre = 'l1'").fetchone()[0]
+    con.execute("UPDATE empresas SET estado_perfil = 'ok' WHERE dominio = 'pisos-ejemplo.es'")
+    con.execute("INSERT INTO maps_negocios (id_maps, nombre, url, web, telefono, empresa_id, visto_en, creado_en)"
+                " VALUES ('0xaa:0xbb', 'Inmo Ejemplo', 'https://www.google.com/maps/place/x', 'https://inmo-ejemplo.es/',"
+                " '968 000 001', ?, '2026-12-12', '2026-12-12')", (empresa(con, "Inmo Ejemplo")["id"],))
+    con.commit()
+
+    assert proponer_por_maps_y_telefono(con, lote_id) == {"asignadas": 1, "propuestas": 1}
+    assert (empresa(con, "Inmo Ejemplo")["dominio"], empresa(con, "Inmo Ejemplo")["web_encontrada"]) == (
+        "inmo-ejemplo.es", "maps")
+    propuesta = con.execute("SELECT dominio, metodo, resultado FROM webs_buscadas WHERE empresa_id = ?",
+                            (empresa(con, "Pisos Ejemplo Centro")["id"],)).fetchone()
+    assert tuple(propuesta) == ("pisos-ejemplo.es", "telefono", "por_confirmar")
+    assert proponer_por_maps_y_telefono(con, lote_id) == {"asignadas": 0, "propuestas": 0}  # no se repite
+
+
+def test_no_busca_la_web_de_fichas_vacias_ni_de_edificios(con, tmp_path):
+    ruta = tmp_path / "maps.csv"
+    ruta.write_text("nombre;web;municipio;telefono;Google Maps URL;sector\n"
+                    "Fantasma Ejemplo;;Murcia;;https://www.google.com/maps/place/a;Agencia inmobiliaria\n"
+                    "Residencial Ejemplo;;Murcia;968 000 003;https://www.google.com/maps/place/b;Urbanización\n"
+                    "Agencia Ejemplo;;Murcia;968 000 004;https://www.google.com/maps/place/c;Agencia inmobiliaria\n",
+                    encoding="utf-8")
+    importar_csv(con, ruta, "mafix", "l1")
+    lote_id = con.execute("SELECT id FROM lotes WHERE nombre = 'l1'").fetchone()[0]
+    assert [e.nombre for e in sin_web(con, lote_id)] == ["Agencia Ejemplo"]
+    assert [x.nombre for x in cola(con, lote_id)] == ["Agencia Ejemplo"]

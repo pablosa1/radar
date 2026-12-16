@@ -32,7 +32,7 @@ def sin_tildes(texto: str) -> str:
 
 @cache
 def nombres_de_pila() -> frozenset[str]:
-    return frozenset(sin_tildes(n) for n in _datos()["hombre"] + _datos()["mujer"])
+    return frozenset(sin_tildes(n) for n in _datos()["hombre"] + _datos()["mujer"] + _datos().get("extranjeros", []))
 
 
 @cache

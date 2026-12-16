@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Radar · Meta",
+  "version": "0.1.2",
+  "description": "Busca en la Biblioteca de anuncios de Meta los anuncios de las empresas de la cola de Radar (estado, fechas, identificador y alcance en la UE) y manda el texto de la página al panel local.",
+  "permissions": ["storage", "alarms", "tabs", "notifications", "webRequest"],
+  "host_permissions": ["https://www.facebook.com/ads/library/*", "http://127.0.0.1/*", "http://localhost/*"],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "browser_specific_settings": { "gecko": { "id": "radar-meta@radar.local", "strict_min_version": "128.0" } },
+  "action": { "default_title": "Radar · Meta", "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.facebook.com/ads/library/*"],
+      "js": ["contenido.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "minimum_chrome_version": "120"
+}

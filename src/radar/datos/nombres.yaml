@@ -28,14 +28,38 @@ mujer: [
   Daniela, Débora, Diana, Dolores, Lola, Dulce, Elena, Eli, Elisa, Elisabet, Elsa, Elvira, Emilia, Emma,
   Encarnación, Encarna, Esperanza, Estefanía, Estela, Ester, Esther, Eugenia, Eva, Fátima, Fernanda,
   Francisca, Gabriela, Gemma, Gema, Gloria, Graciela, Guadalupe, Helena, Inés, Inmaculada, Inma, Irene,
-  Isabel, Itziar, Ivonne, Jessica, Josefa, Josefina, Juana, Judit, Judith, Julia, Juliana, Laia, Lara,
+  Isabel, Iratxe, Itziar, Ivonne, Jessica, Josefa, Josefina, Juana, Judit, Judith, Julia, Juliana, Laia, Lara,
   Laura, Leire, Leticia, Lidia, Lorena, Lourdes, Lucía, Luisa, Luz, Macarena, Magdalena, Maite, Manuela,
   Mar, Marga, Margarita, María, Mari, Mariana, Marina, Marisa, Marisol, Marta, Matilde, Mercedes,
   Meritxell, Milagros, Mireia, Miriam, Mónica, Montserrat, Montse, Nadia, Natalia, Nerea, Nieves, Noelia,
   Nora, Núria, Nuria, Olga, Olivia, Paloma, Pamela, Paola, Patricia, Paula, Paz, Pilar, Purificación,
   Raquel, Rebeca, Remedios, Rocío, Rosa, Rosana, Rosario, Rut, Ruth, Sandra, Sara, Silvia, Sofía, Sonia,
   Soledad, Susana, Tamara, Teresa, Tere, Valentina, Valeria, Vanesa, Vanessa, Verónica, Victoria,
-  Virginia, Xènia, Yolanda, Zoe, Zuriñe
+  Virginia, Xènia, Yolanda, Zoe, Zuriñe, Edurne, Garazi, Idoia, Irati, Izaskun, Maialen, Nekane, Oihana
+]
+
+# Nombres de pila frecuentes de otros países (en la costa hay muchas inmobiliarias de extranjeros).
+# Cuentan como los de arriba; van aparte para que se vea de dónde salen.
+extranjeros: [
+  Aaron, Adam, Alan, Alexander, Alexandre, Alexey, Alain, Anders, Andreas, Andrew, Andriy, Anthony, Antoine,
+  Arne, Arthur, Benoit, Bernard, Bjorn, Björn, Boris, Brian, Christophe, Christopher, Claude, Daan, Dennis,
+  Dmitry, Dmytro, Edward, Erik, Eric, Etienne, Fabrice, Florian, Francois, François, Frank, Frederic,
+  Frédéric, Gary, George, Georges, Gerhard, Giovanni, Giuseppe, Gregory, Guillaume, Gunnar, Hans, Harry,
+  Heinz, Henrik, Henri, Ian, Igor, Ivan, Jack, Jacques, James, Jan, Jean, Jens, Jeroen, Johan, Johannes,
+  John, Jonas, Joseph, Juergen, Jürgen, Julien, Kevin, Klaus, Lars, Laurent, Lorenzo, Luca, Ludovic, Magnus,
+  Marco, Mark, Markus, Martin, Massimo, Matthew, Matteo, Maxime, Michael, Michel, Mikhail, Nicolas, Niels,
+  Nikolai, Oleg, Oleksandr, Olivier, Patrick, Paul, Peter, Philippe, Pierre, Pieter, Ralf, Richard,
+  Robert, Roman, Sascha, Sebastien, Sébastien, Sergey, Serhiy, Simon, Stefan, Stephen, Steve, Steven,
+  Sven, Thierry, Thomas, Tim, Tobias, Tom, Tristan, Uwe, Vincent, Viktor, Vladimir, Werner, William,
+  Wim, Wolfgang, Yann, Yannick, Yuri, Yves,
+  Agnes, Agnès, Alexandra, Alina, Amelie, Amélie, Anastasia, Anne, Annette, Astrid, Audrey, Birgit, Brigitte,
+  Camille, Caroline, Catherine, Charlotte, Chloe, Chloé, Christina, Christine, Claire, Corinne, Delphine,
+  Elisabeth, Emily, Emilie, Émilie, Francesca, Frederique, Gabrielle, Hanna, Hannah, Heidi, Ingrid, Isabelle,
+  Jana, Jane, Jennifer, Julie, Karen, Katarina, Katharina, Kathrin, Kerstin, Kristina, Lisa, Louise,
+  Lucie, Maria, Marie, Marion, Martina, Mathilde, Monika, Nadine, Nathalie, Natalia, Natasha, Nicole, Olena,
+  Oksana, Petra, Perrine, Rachel, Sabine, Sabrina, Sandrine, Sarah, Silke, Simone, Sophie, Stephanie,
+  Stéphanie, Susanne, Svetlana, Tatiana, Tetiana, Ulrike, Ursula, Valerie, Valérie, Veronique, Véronique,
+  Yulia
 ]
 
 # Nombres que también son apellidos frecuentes ("Ana Gil Ruiz"): solo cuentan como segundo nombre

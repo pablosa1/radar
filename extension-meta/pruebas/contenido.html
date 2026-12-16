@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pruebas de contenido.js (Meta)</title>
+</head>
+<body>
+<h1>Pruebas de contenido.js de Radar · Meta (con Chrome simulado; nada sale a internet)</h1>
+<ul id="salida"></ul>
+<script>
+  // Chrome simulado: contenido.js registra su oyente aquí. Las esperas van 100 veces más rápido.
+  const oyentes = [];
+  let latidos = 0;
+  window.chrome = { runtime: { onMessage: { addListener: (f) => oyentes.push(f) },
+                               sendMessage: (m) => {
+                                 if (m.tipo === "latido") latidos += 1;
+                                 if (m.tipo === "esperar") return new Promise((ok) => setTimeout(ok, m.ms / 100));
+                                 return Promise.resolve();
+                               } } };
+  const pedir = (mensaje) => new Promise((ok) => oyentes[0](mensaje, {}, ok));
+</script>
+<!-- Biblioteca simulada: 2 anuncios por tanda al bajar, 3 tandas. Cada anuncio con su botón de detalles. -->
+<div id="lista" style="min-height: 2000px"></div>
+<script>
+  const lista = document.getElementById("lista");
+  let tanda = 0;
+  const ids = [];
+  function cargar() {
+    if (tanda >= 3) return;
+    for (let i = 0; i < 2; i++) {
+      const id = String(1000 + tanda * 2 + i);
+      ids.push(id);
+      const tarjeta = document.createElement("div");
+      tarjeta.innerHTML = `<div>Activo</div><div>Identificador de la biblioteca: ${id}</div><div>Inmobiliaria Ejemplo</div>`
+        + `<div>Publicidad</div><div role="button">Ver detalles del anuncio</div>`;
+      tarjeta.querySelector('[role="button"]').addEventListener("click", () => abrirDetalle(id));
+      lista.append(tarjeta);
+    }
+    lista.style.minHeight = `${2000 + tanda * 1000}px`;
+    tanda += 1;
+  }
+  cargar();
+  window.addEventListener("scroll", () => setTimeout(cargar, 5));
+  function abrirDetalle(id) {
+    const d = document.createElement("div");
+    d.setAttribute("role", "dialog");
+    d.innerHTML = `<div>Detalles del anuncio</div><div>Identificador de la biblioteca: ${id}</div>`
+      + `<div>Alcance</div><div>${id}0</div><div role="button"><span>Transparencia por ubicación</span></div>`
+      + `<div aria-label="Cerrar" role="button">x</div>`;
+    d.querySelector('[role="button"]').addEventListener("click", () => {
+      d.insertAdjacentHTML("beforeend", "<div>Alcance por ubicación, edad y sexo</div><div>Ubicación</div>");
+    });
+    d.querySelector('[aria-label="Cerrar"]').addEventListener("click", () => d.remove());
+    document.body.append(d);
+  }
+</script>
+<script src="../contenido.js"></script>
+<script>
+(async function () {
+  let fallos = 0;
+  function prueba(nombre, bien) {
+    if (!bien) fallos += 1;
+    const li = document.createElement("li");
+    li.textContent = (bien ? "ok · " : "FALLO · ") + nombre;
+    document.getElementById("salida").append(li);
+  }
+  const vieja = await pedir({ tipo: "leer", q: "otra empresa" });
+  prueba("si la página no es la de la búsqueda pedida, lo dice y no la lee", vieja.estado === "otra");
+  const leido = await pedir({ tipo: "leer" });
+  const vistos = (leido.texto.match(/Identificador de la biblioteca/g) || []).length;
+  prueba("baja por la lista hasta que no cargan más → " + vistos + " anuncios", leido.estado === "pagina" && vistos >= 6);
+  prueba("avisa a background de que sigue trabajando", latidos > 0);
+  const c = await pedir({ tipo: "cifras", ids: ["1001", "1004"] });
+  prueba("lee solo los detalles pedidos → " + c.detalles.map((d) => d.id).join(","),
+    c.estado === "cifras" && c.detalles.map((d) => d.id).join(",") === "1001,1004");
+  prueba("cada detalle lleva su identificador y su desglose",
+    c.detalles.every((d) => d.texto.includes(`Identificador de la biblioteca: ${d.id}`)
+      && d.texto.includes("Alcance por ubicación, edad y sexo")));
+  prueba("cierra cada detalle al acabar", document.querySelectorAll('[role="dialog"]').length === 0);
+  prueba("no contesta a mensajes que no son suyos", oyentes[0]({ tipo: "otra" }, {}, () => {}) === false);
+  document.title = fallos ? "FALLAN" : "OK";
+})();
+</script>
+</body>
+</html>

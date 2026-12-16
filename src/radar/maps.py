@@ -39,6 +39,9 @@ MIN_PASO_KM = 0.5
 # Rejilla recursiva (migración 024): una búsqueda cuya lista no llegó al final se divide en cuatro con un zoom más.
 MAX_NIVEL = 3                 # zoom 15 → 18 como mucho (una vista de unos 700 × 400 m)
 MIN_PARA_DIVIDIR = 15         # con menos negocios en la lista, no hay más que buscar ahí
+# Con más zoom Maps no acota la lista a lo que se ve: el 2026-12-10 el nivel 1 daba 50 negocios por búsqueda pero
+# 0,5 nuevos (el nivel 0, 6,9) y el 97 % se volvía a dividir. Una búsqueda que trae menos nuevos no se divide.
+MIN_NUEVOS_PARA_DIVIDIR = 2
 VISTA_PX = (1500, 900)        # ancho y alto aproximados del mapa en la pestaña (sin la lista de la izquierda)
 _CUADRANTES = (("noreste", 1, 1), ("noroeste", 1, -1), ("suroeste", -1, -1), ("sureste", -1, 1))
 CAMPO_URL = "Google Maps URL"  # columna del CSV con el enlace a la ficha (también se busca en las demás)
@@ -285,6 +288,12 @@ def guardar_ficha(con: sqlite3.Connection, empresa_id: int, cuerpo: dict) -> str
     return estado + (" · " + ", ".join(hecho) if hecho else " · no le faltaba nada")
 
 
+def es_ficha_propia(negocio, extra_json: str | None) -> bool:
+    """La ficha es la de la empresa (leída para ella, o la del enlace de su CSV), no un negocio enlazado solo
+    por la web o el teléfono."""
+    return negocio["ficha_en"] is not None or negocio["id_maps"].lower() in (extra_json or "").lower()
+
+
 def cerradas(con: sqlite3.Connection, ids: list[int]) -> dict[int, str]:
     """Empresas cerradas definitivamente según Google Maps → motivo para descartarlas. Solo cuenta su propia
     ficha (la leída para ella o la del enlace de su CSV): un negocio enlazado solo por la web o el teléfono puede ser
@@ -366,10 +375,10 @@ def vista_km(lat: float, zoom: int) -> tuple[float, float]:
 
 
 def dividir(con: sqlite3.Connection, b: sqlite3.Row) -> int:
-    """Si la lista de la búsqueda no llegó al final, crea sus cuatro hijas (un cuarto de su vista cada una, con un
-    zoom más). Devuelve cuántas son nuevas."""
+    """Si la lista de la búsqueda no llegó al final y aún rinde (trajo MIN_NUEVOS_PARA_DIVIDIR negocios nuevos o
+    más), crea sus cuatro hijas (un cuarto de su vista cada una, con un zoom más). Devuelve cuántas son nuevas."""
     if (b["detalle"] != SIN_FINAL or (b["encontrados"] or 0) < MIN_PARA_DIVIDIR
-            or (b["nivel"] or 0) >= MAX_NIVEL):
+            or (b["nuevos"] or 0) < MIN_NUEVOS_PARA_DIVIDIR or (b["nivel"] or 0) >= MAX_NIVEL):
         return 0
     ancho, alto = vista_km(b["lat"], b["zoom"])
     momento, nuevas = ahora(), 0
@@ -382,6 +391,27 @@ def dividir(con: sqlite3.Connection, b: sqlite3.Row) -> int:
             (b["consulta"], b["ciudad"], f"{b['zona']} › {nombre}"[:120], lat, lon, b["zoom"] + 1, momento,
              b["id"], (b["nivel"] or 0) + 1)).rowcount
     return nuevas
+
+
+HERMANAS_PARA_PODAR = 2  # hermanas ya hechas que, sin traer nada nuevo entre todas, dejan fuera a las demás
+
+
+def podar(con: sqlite3.Connection) -> int:
+    """Quita de la cola las búsquedas pendientes que ya no van a rendir (una pendiente no tiene hijas):
+    - las de una madre que trajo menos de MIN_NUEVOS_PARA_DIVIDIR negocios nuevos (de antes de esa regla);
+    - las de una zona cuyas hermanas ya hechas (HERMANAS_PARA_PODAR o más) no trajeron, entre todas,
+      MIN_NUEVOS_PARA_DIVIDIR negocios nuevos: el resto de esa zona dará lo mismo.
+    Devuelve cuántas quita."""
+    with con:
+        madre = con.execute("DELETE FROM maps_busquedas WHERE estado = 'pendiente' AND padre_id IN (SELECT id FROM"
+                            " maps_busquedas WHERE estado = 'hecha' AND COALESCE(nuevos, 0) < ?)",
+                            (MIN_NUEVOS_PARA_DIVIDIR,)).rowcount
+        hermanas = con.execute(
+            "DELETE FROM maps_busquedas WHERE estado = 'pendiente' AND padre_id IN (SELECT padre_id FROM"
+            " maps_busquedas WHERE estado = 'hecha' AND padre_id IS NOT NULL GROUP BY padre_id"
+            " HAVING COUNT(*) >= ? AND COALESCE(SUM(nuevos), 0) < ?)",
+            (HERMANAS_PARA_PODAR, MIN_NUEVOS_PARA_DIVIDIR)).rowcount
+    return madre + hermanas
 
 
 def refinar(con: sqlite3.Connection) -> int:
@@ -402,8 +432,13 @@ SIN_FINAL = "la lista no llegó al final"
 def guardar_busqueda(con: sqlite3.Connection, busqueda_id: int, cuerpo: dict) -> str:
     """Los negocios de la lista de una búsqueda. Devuelve el resumen para el registro de la extensión."""
     b = con.execute("SELECT * FROM maps_busquedas WHERE id = ?", (busqueda_id,)).fetchone()
-    if b is None:
-        raise ErrorRadar("No existe esa búsqueda")
+    if b is None:  # la quitó podar mientras la extensión aún la tenía en su lista: lo leído se guarda igual
+        if cuerpo.get("estado") != "resultados" or not isinstance(cuerpo.get("negocios"), list) \
+                or len(cuerpo["negocios"]) > MAX_NEGOCIOS:
+            return "ya no estaba en la cola"
+        with con:
+            nuevos = sum(guardar_negocio(con, negocio_valido(n))[1] for n in cuerpo["negocios"])
+        return f"{len(cuerpo['negocios'])} negocios · {nuevos} nuevos en la base (ya no estaba en la cola)"
     if cuerpo.get("estado") == "error":
         with con:
             con.execute("UPDATE maps_busquedas SET estado = 'error', detalle = ?, hecha_en = ? WHERE id = ?",
@@ -433,8 +468,8 @@ def guardar_busqueda(con: sqlite3.Connection, busqueda_id: int, cuerpo: dict) ->
 
 def tareas(con: sqlite3.Connection, lote_id: int | None, busquedas_primero: bool = False) -> list[dict]:
     """Primero las fichas de las empresas del lote (sin leer, o leídas hace más de 90 días), después las
-    búsquedas pendientes, en el orden en que se crearon. Con `busquedas_primero` (el modo automático: lo que
-    importa es barrer la zona), al revés."""
+    búsquedas pendientes, por turnos entre zonas (la primera hija de cada una, luego la segunda...). Con
+    `busquedas_primero` (el modo automático: lo que importa es barrer la zona), al revés."""
     fichas, busquedas = [], []
     salida = fichas
     if lote_id is not None:
@@ -450,7 +485,10 @@ def tareas(con: sqlite3.Connection, lote_id: int | None, busquedas_primero: bool
             url = url_de_empresa(f["extra_json"])
             if url and f["id"] not in sin_ficha | empresas_leidas and id_de_url(url) not in leidas:
                 salida.append({"tipo": "ficha", "empresa_id": f["id"], "nombre": f["nombre"] or "", "url": url})
-    for b in con.execute("SELECT * FROM maps_busquedas WHERE estado = 'pendiente' ORDER BY id"):
+    # Por turnos entre zonas: primero la primera hija de cada zona, luego la segunda... Así, cuando una zona ya no
+    # rinde, podar quita sus hermanas antes de que les llegue el turno.
+    for b in con.execute("SELECT * FROM maps_busquedas b WHERE estado = 'pendiente' ORDER BY (SELECT COUNT(*) FROM"
+                         " maps_busquedas h WHERE h.padre_id = b.padre_id AND h.id < b.id), id"):
         busquedas.append({"tipo": "buscar", "busqueda_id": b["id"], "consulta": b["consulta"],
                        "zona": f"{b['ciudad']}, {b['zona']}", "url": url_busqueda(b["consulta"], b["lat"], b["lon"],
                                                                                   b["zoom"])})

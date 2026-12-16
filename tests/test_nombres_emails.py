@@ -101,6 +101,23 @@ def test_extrae_publicados_y_ofuscados():
     assert em.extraer_emails(html) == ["reservas@bar.es", "info@bar.es", "mgarcia@bar.es", "juan@bar.es"]
 
 
+def _cifrar_js(email: str, alfabeto: str) -> str:
+    ordenado = "".join(sorted(alfabeto))
+    return "".join(alfabeto[ordenado.index(letra)] for letra in email)
+
+
+def test_cifrado_js_identificador_radar_y_mailto_pegado():
+    alfabeto = "qwertyuiopasdfghjklzxcvbnm1234567890@._-"
+    cifrado = _cifrar_js("ana@casaluna.es", alfabeto)
+    html = (f'<script>var a="{alfabeto}";var b=a.split("").sort().join("");var c="{cifrado}";'
+            'var d="";for(var e=0;e<c.length;e++)d+=b.charAt(a.indexOf(c.charAt(e)));</script>')
+    assert em.extraer_emails(html) == ["ana@casaluna.es"]
+    # La web copia en la página el identificador de Radar con su email de contacto: no es de la empresa.
+    html = '<p>Tu navegador: RadarBot/0.1 (+mailto:contacto@radar-ejemplo.es)</p><p>hola@casaluna.es</p>'
+    assert em.extraer_emails(html) == ["hola@casaluna.es"]
+    assert em.extraer_emails('<a href="mailto:mailto.pedro@gmail.com">Email</a>') == ["pedro@gmail.com"]
+
+
 def test_ejemplos_de_formulario_no_son_emails():
     html = '<input placeholder="xxxxxx@xxxxxxx.es"> <p>ejemplo@gmail.com</p> <a href="mailto:hola@bar.es">'
     assert em.extraer_emails(html) == ["hola@bar.es"]

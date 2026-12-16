@@ -59,6 +59,7 @@ flowchart TD
 | 5b · LibreBOR | `radar borme --librebor --max-creditos N` | Enriquecimiento (con tope) | 1 crédito por empresa | Igual, por API |
 | 5b · Hunter | `radar hunter --max-creditos N` | Enriquecimiento (con tope) | 1 búsqueda por empresa | Personas y emails publicados del dominio |
 | 7 · Verificar | `radar verificar --max-creditos N` | Enriquecimiento (con tope) | 1 crédito por email | Estado de cada email: verificado, arriesgado, inválido… |
+| Emails con buscador | `radar buscar-emails --max-creditos N` | Línea de comandos (con tope) | 1 búsqueda por empresa | Emails de las empresas que no tienen ninguno: de su dominio o con su nombre, en los resultados (docs/03) |
 | Instagram con buscador | `radar buscar-instagram --max-creditos N` | Enriquecimiento (con tope) | 1 búsqueda por empresa | Cuentas propuestas para las empresas sin Instagram conocido; las lee la extensión |
 | Extensión | — (Chrome o Edge) | Extensión | Gratis (cuenta de Instagram) | Métricas de cada cuenta; cuentas encontradas por el nombre |
 | Estudio de redes | `radar redes` | Estudio de redes | Gratis (manual) | Señales de redes anotadas por una persona |

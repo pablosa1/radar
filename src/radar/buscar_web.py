@@ -41,6 +41,12 @@ from radar.perfil import _parece_html, detectar_aparcada, dominio_de_parking
 EXTENSIONES = ("es", "com")
 MAX_CANDIDATOS = 6
 EMPRESAS_EN_PARALELO = 4
+MAX_PAGINAS_EXTRA = 2  # contacto y aviso legal: donde suelen estar el teléfono y la dirección
+# Enlaces de la portada a las páginas donde una empresa pone su teléfono y su dirección (por la ruta o el texto).
+_PAGINA_DATOS = re.compile(r"contact|aviso.?legal|legal|impressum|nosotros|quienes.?somos|about|donde.?estamos"
+                           r"|localiza|oficina", re.IGNORECASE)
+_ENLACE = re.compile(r"""<a\b[^>]{0,500}?href=["']([^"'#>]+)["'][^>]{0,500}>(.{0,300}?)</a>""", re.IGNORECASE | re.DOTALL)
+MAX_WEBS_POR_TELEFONO = 3  # un teléfono en más webs es una centralita (franquicia, call center): no dice nada
 _FORMA_JURIDICA = re.compile(
     r"[,\s]+(s\.?\s?l\.?\s?u?\.?|s\.?\s?a\.?\s?u?\.?|s\.?\s?l\.?\s?l\.?|s\.?\s?coop\.?( and\.?| v\.?)?|c\.?\s?b\.?"
     r"|sociedad limitada( unipersonal)?|sociedad anonima)\s*$")
@@ -200,10 +206,49 @@ async def _probar_portada(cliente: ClienteDescarga, dominio: str,
     if huella := detectar_aparcada(html):
         return Prueba(dominio, "aparcada", detalle=huella), None, esquema
     encaje = coincide(html, e)
+    if encaje is None or encaje[0] != "alta":  # el teléfono o la calle suelen estar en contacto o el aviso legal
+        extra = await _paginas_de_datos(cliente, portada.url, html, dominio, robots)
+        if extra:
+            encaje = coincide(html + " " + extra, e) or encaje
     if encaje is None:
         return Prueba(dominio, "no_coincide", detalle="la portada no coincide con los datos de su fila"), robots, esquema
     confianza, motivo = encaje
     return Prueba(dominio, "encontrada" if confianza == "alta" else "por_confirmar", confianza, motivo), robots, esquema
+
+
+def enlaces_de_datos(html: str, url_portada: str, dominio: str) -> list[str]:
+    """Las páginas de contacto, aviso legal o «quiénes somos» que enlaza la portada (de su mismo dominio),
+    primero las de contacto; como mucho MAX_PAGINAS_EXTRA."""
+    from urllib.parse import urljoin
+
+    vistos, contacto, otras = {url_portada.split("#")[0].rstrip("/")}, [], []
+    for href, texto in _ENLACE.findall(html[:300_000]):
+        url = urljoin(url_portada, href.strip()).split("#")[0]
+        texto = " ".join(_ETIQUETAS.sub(" ", texto).split())[:80]
+        if (not url.lower().startswith(("http://", "https://")) or normalizar_dominio(url) != dominio
+                or url.rstrip("/") in vistos or not (_PAGINA_DATOS.search(urlsplit(url).path)
+                                                     or _PAGINA_DATOS.search(sin_tildes(texto)))):
+            continue
+        vistos.add(url.rstrip("/"))
+        (contacto if re.search(r"contact", url + texto, re.IGNORECASE) else otras).append(url)
+    return (contacto + otras)[:MAX_PAGINAS_EXTRA]
+
+
+async def _paginas_de_datos(cliente: ClienteDescarga, url_portada: str, html: str, dominio: str,
+                            robots: Robots) -> str:
+    """El HTML de las páginas de contacto y aviso legal que enlaza la portada (las que deja robots.txt)."""
+    textos = []
+    for url in enlaces_de_datos(html, url_portada, dominio):
+        if not robots.permite(url):
+            continue
+        try:
+            r = await cliente.obtener_siguiendo(url, sitio=dominio, intervalo=cliente.intervalo(robots.crawl_delay()),
+                                                permitido=robots.permite)
+        except (ErrorDescarga, Aplazado):
+            continue
+        if not r.redirige_a and 200 <= r.estado_http < 300 and not es_desafio_antibots(r):
+            textos.append(r.texto)
+    return " ".join(textos)
 
 
 def pagina_interna(enlace: str | None, dominio: str) -> str | None:
@@ -350,23 +395,18 @@ def recalcular_senales_web(con: sqlite3.Connection, empresa_id: int) -> None:
             guardar_observacion(con, empresa_id, senal, definiciones[senal].funcion(ctx), False)
 
 
-COLUMNAS_DIRECCION = ("direccion", "address", "domicilio", "calle", "direccion_completa", "full_address")
-
-
 def _direccion(extra_json: str | None) -> str | None:
-    from radar.csv_entrada import clave_columna
+    from radar.senales.contexto import direccion_del_csv
 
-    extra = json.loads(extra_json) if extra_json else {}
-    for columna, valor in extra.items():
-        if clave_columna(columna) in COLUMNAS_DIRECCION and isinstance(valor, str) and valor.strip():
-            return valor.strip()
-    return None
+    return direccion_del_csv(extra_json)
 
 
 def sin_web(con: sqlite3.Connection, lote_id: int, *, forzar: bool = False, metodo: str = "nombre") -> list[EmpresaSinWeb]:
     """Empresas del lote sin web, con nombre y no excluidas. Sin `forzar`, solo las que no se buscaron
     con ese método (nombre: dominios formados con el nombre; buscador: SerpApi)."""
-    excluidas = set(empresas_excluidas(con, lote_id))
+    from radar.senales.descarte import fichas_sin_negocio
+
+    excluidas = set(empresas_excluidas(con, lote_id)) | fichas_sin_negocio(con, lote_id)
     filas = con.execute(
         "SELECT e.id, e.nombre, e.municipio, e.telefono, e.codigo_postal, e.extra_json,"
         " EXISTS (SELECT 1 FROM webs_buscadas w WHERE w.empresa_id = e.id AND w.metodo = ?"
@@ -489,8 +529,11 @@ class PorBuscar:
 
 
 def cola(con: sqlite3.Connection, lote_id: int) -> list[PorBuscar]:
-    """Empresas del lote que llegaron sin web: primero las que tienen propuesta, luego sin buscar y sin encontrar."""
-    excluidas = set(empresas_excluidas(con, lote_id))
+    """Empresas del lote que llegaron sin web: primero las que tienen propuesta, luego sin buscar y sin encontrar.
+    Sin las fichas vacías ni las que no son un negocio (FICHA_SIN_DATOS, NO_ES_NEGOCIO)."""
+    from radar.senales.descarte import fichas_sin_negocio
+
+    excluidas = set(empresas_excluidas(con, lote_id)) | fichas_sin_negocio(con, lote_id)
     filas = con.execute(
         "SELECT e.id, e.nombre, e.municipio, e.telefono, e.sin_web_origen, e.dominio, e.web_encontrada, e.web_marca"
         " FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
@@ -646,3 +689,180 @@ async def _comprobar_propuestas(con, propuestas, cliente, avisar) -> ResumenBusq
         await asyncio.gather(*(una(*p) for p in propuestas))
         resumen.peticiones = cliente.peticiones
     return resumen
+
+
+# --- comprobar solas las webs propuestas (decisión del usuario, 2026-12-12) -------------------------
+# Las webs por confirmar (las que enlaza su Instagram, las del buscador, las del nombre con solo el municipio)
+# se vuelven a mirar: portada, contacto y aviso legal. Si sale su teléfono, o su nombre con su código postal o su
+# calle, se asigna sola (o como web de su marca, si ya es de otra empresa). Si la web se lee y no sale nada de su
+# fila, deja de proponerse. Si solo coinciden el nombre y el municipio, sigue por confirmar en el panel.
+
+COMPROBADA = "[comprobada]"
+
+
+@dataclass
+class PropuestaGuardada:
+    fila_id: int  # webs_buscadas.id
+    dominio: str
+    metodo: str
+    detalle: str
+    url: str | None
+
+
+def propuestas_por_comprobar(con: sqlite3.Connection, lote_id: int,
+                             limite: int | None = None) -> list[tuple[EmpresaSinWeb, list[PropuestaGuardada]]]:
+    """Empresas sin web del lote con webs por confirmar que Radar aún no ha comprobado (como mucho `limite`)."""
+    empresas = {e.id: e for e in sin_web(con, lote_id, forzar=True)}
+    salida: dict[int, list[PropuestaGuardada]] = {}
+    for f in con.execute("SELECT w.id, w.empresa_id, w.dominio, w.metodo, COALESCE(w.detalle, '') AS detalle, w.url"
+                         " FROM webs_buscadas w JOIN lote_empresas le ON le.empresa_id = w.empresa_id"
+                         " WHERE le.lote_id = ? AND w.resultado = 'por_confirmar' AND w.dominio != '-'"
+                         " ORDER BY w.id", (lote_id,)):
+        if f["empresa_id"] in empresas and COMPROBADA not in f["detalle"]:
+            salida.setdefault(f["empresa_id"], []).append(
+                PropuestaGuardada(f["id"], f["dominio"], f["metodo"], f["detalle"], f["url"]))
+    return [(empresas[i], p) for i, p in salida.items()][:limite]
+
+
+def _confirmar_instagram(con: sqlite3.Connection, empresa_id: int, detalle: str) -> None:
+    """Si la web la enlazaba su Instagram (propuesto por el nombre) y la web es suya, la cuenta también lo es."""
+    from radar.instagram_busqueda import confirmar, estado_candidata
+
+    m = re.search(r"@([\w.]+) ", detalle + " ")
+    if m and estado_candidata(con, empresa_id, m.group(1)) == "propuesta":
+        confirmar(con, empresa_id, m.group(1))
+
+
+def _guardar_comprobacion(con: sqlite3.Connection, e: EmpresaSinWeb, propuesta: PropuestaGuardada, prueba: Prueba) -> str:
+    """Asigna la web si se confirmó; si no, anota la comprobación en la propuesta. Devuelve qué se hizo."""
+    detalle = f"{propuesta.detalle} {COMPROBADA} {prueba.detalle or prueba.resultado}"[:300]
+    if prueba.resultado in ("encontrada", "marca"):
+        try:
+            if prueba.resultado == "marca":
+                asignar_marca(con, e.id, prueba.url or propuesta.url or f"https://{propuesta.dominio}/",
+                              propuesta.metodo, detalle)
+            else:
+                asignar_web(con, e.id, propuesta.dominio, propuesta.metodo, detalle)
+        except ErrorRadar:  # p. ej. otra empresa de la tanda se quedó antes esa web: quizá es la de su marca
+            return "por confirmar"
+        else:
+            with con:  # la asignación ya guardó su fila (encontrada o marca): la propuesta queda como comprobada
+                con.execute("UPDATE webs_buscadas SET resultado = 'comprobada', detalle = ? WHERE id = ?",
+                            (detalle, propuesta.fila_id))
+            if propuesta.metodo == "instagram":
+                _confirmar_instagram(con, e.id, propuesta.detalle)
+            return "asignada" if prueba.resultado == "encontrada" else "marca"
+    # Se leyó y no sale nada de su fila, o el dominio ya no existe: deja de proponerse. Si no se pudo leer (no
+    # responde, robots.txt), sigue por confirmar y sin marcar: se vuelve a probar la próxima vez.
+    if prueba.resultado not in ("no_coincide", "rechazada", "aparcada", "no_existe", "por_confirmar"):
+        return "por confirmar"
+    resultado = "por_confirmar" if prueba.resultado == "por_confirmar" else "no_coincide"
+    with con:
+        con.execute("UPDATE webs_buscadas SET resultado = ?, detalle = ? WHERE id = ?",
+                    (resultado, detalle, propuesta.fila_id))
+    return "por confirmar" if resultado == "por_confirmar" else "no coincide"
+
+
+def _digitos9(telefono: str | None) -> str | None:
+    d = _digitos(telefono or "")
+    return d[-9:] if len(d) >= 9 else None
+
+
+def proponer_por_maps_y_telefono(con: sqlite3.Connection, lote_id: int) -> dict[str, int]:
+    """Propone webs que ya están en la base de datos y no se usaban (gratis, sin internet):
+
+    - la de su propia ficha de Google Maps, si está libre: se asigna (como al leer la ficha);
+    - la de su ficha si ya es la web de otra empresa (franquicia u otra oficina), o la de otro negocio de Maps o
+      de otra empresa con su mismo teléfono: queda por confirmar y `comprobar_propuestas` la mira."""
+    from radar.maps import es_ficha_propia
+
+    cuenta = {"asignadas": 0, "propuestas": 0}
+    empresas = {e.id: e for e in sin_web(con, lote_id, forzar=True)}
+    if not empresas:
+        return cuenta
+    webs_por_telefono: dict[str, set[tuple[str, str]]] = {}
+    for f in con.execute("SELECT telefono, dominio, nombre FROM empresas WHERE dominio IS NOT NULL"
+                         " AND estado_perfil = 'ok'"):
+        if tel := _digitos9(f["telefono"]):
+            webs_por_telefono.setdefault(tel, set()).add((f["dominio"], f"la web de {f['nombre']}"))
+    for f in con.execute("SELECT telefono, web, nombre FROM maps_negocios WHERE web IS NOT NULL AND web != ''"):
+        if (tel := _digitos9(f["telefono"])) and (d := normalizar_dominio(f["web"])) and not plataforma_de(d):
+            webs_por_telefono.setdefault(tel, set()).add((d, f"la de «{f['nombre']}» en Google Maps"))
+    ya = {(f[0], f[1]) for f in con.execute("SELECT empresa_id, dominio FROM webs_buscadas")}
+
+    def proponer(e: EmpresaSinWeb, dominio: str, metodo: str, detalle: str, url: str | None = None) -> None:
+        if (e.id, dominio) in ya or motivo_no_valido(con, dominio, e.id, compartida=True):
+            return
+        ya.add((e.id, dominio))
+        with con:
+            con.execute("INSERT INTO webs_buscadas (empresa_id, dominio, resultado, confianza, detalle, metodo,"
+                        " buscada_en, url) VALUES (?, ?, 'por_confirmar', 'media', ?, ?, ?, ?)",
+                        (e.id, dominio, detalle[:300], metodo, ahora(), url))
+        cuenta["propuestas"] += 1
+
+    for f in con.execute("SELECT m.*, e.extra_json FROM maps_negocios m JOIN empresas e ON e.id = m.empresa_id"
+                         " WHERE m.web IS NOT NULL AND m.web != ''").fetchall():
+        e = empresas.get(f["empresa_id"])
+        dominio = normalizar_dominio(f["web"])
+        if e is None or not dominio or plataforma_de(dominio):
+            continue
+        if es_ficha_propia(f, f["extra_json"]):
+            if de_otra_empresa(con, dominio, e.id) is None and motivo_no_valido(con, dominio, e.id) is None:
+                asignar_web(con, e.id, f["web"], "maps", "la pone su ficha de Google Maps")
+                recalcular_senales_web(con, e.id)
+                empresas.pop(e.id)
+                cuenta["asignadas"] += 1
+            else:
+                proponer(e, dominio, "maps", "la pone su ficha de Google Maps (ya es la web de otra empresa:"
+                         " ¿la de su marca?)", f["web"][:500])
+        else:
+            proponer(e, dominio, "maps", f"la pone la ficha de Google Maps «{f['nombre']}», enlazada a esta empresa"
+                     " por la web o el teléfono", f["web"][:500])
+    for e in empresas.values():
+        webs = {}
+        for dominio, de_quien in sorted(webs_por_telefono.get(_digitos9(e.telefono) or "-", ())):
+            webs.setdefault(dominio, de_quien)
+        if len(webs) <= MAX_WEBS_POR_TELEFONO:
+            for dominio, de_quien in webs.items():
+                proponer(e, dominio, "telefono", f"mismo teléfono que {de_quien}")
+    return cuenta
+
+
+def comprobar_propuestas(con: sqlite3.Connection, lote_id: int, cliente: ClienteDescarga,
+                         avisar: Callable[[EmpresaSinWeb, str, str], None] = lambda *_: None,
+                         limite: int | None = None) -> dict[str, int]:
+    """Comprueba solas las webs por confirmar del lote (de `limite` empresas como mucho). Devuelve cuántas se
+    asignaron, etc."""
+    inicio = ahora()
+    pendientes = propuestas_por_comprobar(con, lote_id, limite)
+    cuenta = {"empresas": len(pendientes), "asignada": 0, "marca": 0, "por confirmar": 0, "no coincide": 0,
+              "errores": 0}
+
+    async def todas() -> None:
+        semaforo = asyncio.Semaphore(EMPRESAS_EN_PARALELO)
+        async with cliente:
+            async def una(e: EmpresaSinWeb, propuestas: list[PropuestaGuardada]) -> None:
+                for propuesta in propuestas:
+                    try:
+                        async with semaforo:
+                            otra = de_otra_empresa(con, propuesta.dominio, e.id)
+                            prueba = await _probar(cliente, propuesta.dominio, e, propuesta.url, otra)
+                        hecho = _guardar_comprobacion(con, e, propuesta, prueba)
+                    except Exception as error:  # una web rara no debe parar el lote
+                        cuenta["errores"] += 1
+                        avisar(e, propuesta.dominio, f"error interno: {type(error).__name__}: {error}")
+                        continue
+                    cuenta[hecho] += 1
+                    avisar(e, propuesta.dominio, f"{hecho} ({prueba.detalle or prueba.resultado})")
+                    if hecho in ("asignada", "marca"):
+                        break
+            await asyncio.gather(*(una(e, p) for e, p in pendientes))
+        cuenta["peticiones"] = cliente.peticiones
+
+    asyncio.run(todas())
+    with con:
+        con.execute("INSERT INTO ejecuciones (fase, lote_id, inicio, fin, procesadas, errores, resumen_json)"
+                    " VALUES ('comprobar_webs', ?, ?, ?, ?, ?, ?)",
+                    (lote_id, inicio, ahora(), cuenta["empresas"], cuenta["errores"],
+                     json.dumps(cuenta, ensure_ascii=False)))
+    return cuenta

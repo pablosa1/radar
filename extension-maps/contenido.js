@@ -9,7 +9,7 @@
   const ESPERA_LISTA = 20000;      // ms esperando a que salga la lista de resultados
   const MAX_DESPLAZAR = 120000;    // ms desplazándose por la lista como mucho
   const MAX_NEGOCIOS = 250;
-  const QUIETA = 4;                // vueltas seguidas sin resultados nuevos: la lista ya no crece
+  const QUIETA = 3;                // vueltas seguidas sin resultados nuevos: la lista ya no crece
 
   // La espera la cuenta background.js: en una pestaña que no se ve, Edge y Chrome retrasan los setTimeout de la
   // página hasta un minuto, y la lectura de una lista pasaba del plazo («no se pudo leer a tiempo»).
@@ -62,7 +62,7 @@
       // En una pestaña que no se ve el navegador no avisa del desplazamiento (va con los fotogramas, que se paran):
       // se avisa a mano para que Maps cargue la tanda siguiente. Si aun así no llega al final, la rejilla se divide.
       feed.dispatchEvent(new Event("scroll"));
-      await espera(1800 + Math.random() * 1200);
+      await espera(1200 + Math.random() * 800);  // 1,2–2 s por tanda (antes 1,8–3 s; 2026-12-10)
       latido();
       const ahora = feed.querySelectorAll('[role="article"]').length;
       quieta = ahora > antes ? 0 : quieta + 1;

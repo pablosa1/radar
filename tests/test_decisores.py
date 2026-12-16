@@ -393,8 +393,33 @@ def test_buzon_con_el_nombre_de_la_marca_es_el_generico():
                      "inmobiliariaeugeniya.es") == ["inmobiliariaeugeniya@gmail.com"]
     # Un genérico conocido manda sobre el buzón de la marca.
     assert _generico(["barejemplo@gmail.com", "info@bar-ejemplo.es"], "bar-ejemplo.es") == ["info@bar-ejemplo.es"]
-    # El Gmail de una persona o el email de un tercero no son de la empresa.
-    assert _generico(["rubendelbano@gmail.com", "info@consultora-lopd.com"], "bar-ejemplo.es") == []
+    # El email de un tercero no es de la empresa; el Gmail publicado en portada o contacto se da por bueno
+    # (decisión del usuario, 2026-12-12), pero no si solo sale en otras páginas.
+    assert _generico(["pedrogil@gmail.com", "info@consultora-lopd.com"], "bar-ejemplo.es") == ["pedrogil@gmail.com"]
+    r = ResultadoDecisores(publicados=["pedrogil@gmail.com", "info@consultora-lopd.com"], principales=[])
+    deducir_emails(r, "bar-ejemplo.es")
+    assert not [e for e in r.emails if e["tipo"] == "generico"]
+
+
+def test_email_de_la_marca_de_sus_redes():
+    # Caso real (inventado aquí): la web de una promoción solo publica el email de su promotora, y sus botones
+    # de redes son los de la promotora. Ese es su contacto (decisión del usuario, 2026-12-12).
+    def generico(publicados, cuentas, principales=None):
+        r = ResultadoDecisores(publicados=publicados, cuentas=cuentas,
+                               principales=publicados if principales is None else principales)
+        deducir_emails(r, "villas-ejemplo.es")
+        return [e["email"] for e in r.emails if e["tipo"] == "generico"]
+
+    assert generico(["info@promoejem.es"], ["promoejemdevelopments"]) == ["info@promoejem.es"]
+    assert generico(["ventas@promoejem.es", "info@promoejem.es"], ["promoejem"]) == ["info@promoejem.es"]
+    # Sin sus redes, o con las de otra marca, sigue siendo de un tercero (la agencia que hizo la web).
+    assert generico(["info@promoejem.es"], []) == []
+    assert generico(["info@agenciaweb.es"], ["promoejemdevelopments"]) == []
+    # Si la web enlaza también sus propias redes, la otra marca es un socio o un portal: no es su email.
+    assert generico(["sales@socioextranjero.nl"], ["villasejemplo", "socioextranjero"]) == []
+    # Solo si sale en portada, equipo o contacto, y nunca antes que un email de su propio dominio.
+    assert generico(["info@promoejem.es"], ["promoejem"], principales=[]) == []
+    assert generico(["ana@villas-ejemplo.es", "info@promoejem.es"], ["promoejem"]) == ["ana@villas-ejemplo.es"]
 
 
 def test_buzon_de_una_oficina_y_de_la_marca_hermana():
@@ -475,19 +500,151 @@ def test_marca_con_sufijo_doble():
 def test_buzon_de_gmail_con_el_nombre_de_la_empresa_aunque_la_web_se_llame_distinto():
     # Caso real (inventado aquí): web pisos-ejemplo.com, nombre «LÓPEZ de inmuebles - centro», y el único email
     # de su página de contacto es lopezdeinmuebles@gmail.com.
-    r = ResultadoDecisores(publicados=["lopezdeinmuebles@gmail.com"], principales=["lopezdeinmuebles@gmail.com"])
+    # Si solo sale fuera de portada, equipo y contacto, hace falta el nombre para saber que es suyo.
+    r = ResultadoDecisores(publicados=["lopezdeinmuebles@gmail.com"], principales=[])
     deducir_emails(r, "pisos-ejemplo.com")
-    assert r.emails == []  # sin el nombre no se sabe que es suyo
+    assert r.emails == []
     deducir_emails(r, "pisos-ejemplo.com", nombre="LÓPEZ de inmuebles - centro")
     assert [(e["email"], e["tipo"]) for e in r.emails] == [("lopezdeinmuebles@gmail.com", "generico")]
-    # Un Gmail que no se parece ni a la web ni al nombre sigue sin valer.
-    r = ResultadoDecisores(publicados=["otracosa@gmail.com"], principales=["otracosa@gmail.com"])
+    # Un Gmail que no se parece ni a la web ni al nombre solo vale si sale en portada, equipo o contacto.
+    r = ResultadoDecisores(publicados=["otracosa@gmail.com"], principales=[])
     deducir_emails(r, "pisos-ejemplo.com", nombre="LÓPEZ de inmuebles - centro")
     assert r.emails == []
+    r = ResultadoDecisores(publicados=["otracosa@gmail.com"], principales=["otracosa@gmail.com"])
+    deducir_emails(r, "pisos-ejemplo.com", nombre="LÓPEZ de inmuebles - centro")
+    assert [e["email"] for e in r.emails] == ["otracosa@gmail.com"]
 
 
 def test_nombre_de_tabla_generico_no_hace_suyo_un_gmail():
     from radar.decisores import nombres_juntos
 
     assert nombres_juntos("Inmobiliaria") == set()
-    assert nombres_juntos("LÓPEZ de inmuebles - centro") == {"lopezdeinmuebles", "lopezdeinmueblescentro"}
+    assert {"lopezdeinmuebles", "lopezdeinmueblescentro"} <= nombres_juntos("LÓPEZ de inmuebles - centro")
+    assert "lunaclara" in nombres_juntos("Remax Lunaclara")  # sin la franquicia
+
+
+# --- Auditoría manual del 2026-12-12 (casos reales, con datos inventados) ---------------------
+
+def test_calle_con_don_no_es_el_titular():
+    texto = "Inicio\nC/ Don Pedro de Alba, 15\nVillanueva\nDenominación social:\n PEDRO SÁNCHEZ GÓMEZ\nNIF:\n X1234567Z"
+    personas, razon, cif = datos_legales(texto, "u")
+    assert {p.nombre.completo for p in personas} == {"Pedro Sánchez Gómez"}  # sin «Pedro de Alba»
+    assert datos_legales("Calle Don Ramón de la Cruz 4, Murcia", "u")[0] == []
+    assert datos_legales("Avda. Doña Berenguela, 3", "u")[0] == []
+    # Con el NIF detrás del nombre no es una calle.
+    assert {p.nombre.completo for p in datos_legales("Titular: D. Luis Pardo Ruiz, 12345678Z", "u")[0]} == {
+        "Luis Pardo Ruiz"}
+    # El tratamiento de una persona sigue valiendo.
+    assert {p.nombre.completo for p in datos_legales("Titular de la web: D. Juan García López", "u")[0]} == {
+        "Juan García López"}
+
+
+def test_nombres_de_pila_extranjeros_y_en_euskera():
+    assert analizar_nombre("VIKTOR PETRENKO").completo == "Viktor Petrenko"
+    assert analizar_nombre("Iratxe Etxeberria").completo == "Iratxe Etxeberria"
+    assert analizar_nombre("Perrine Saint Martin") is not None
+
+
+def test_razon_social_junto_al_cif_sin_etiqueta():
+    texto = "EJEMPLO Y ASOCIADOS ESTUDIO,CB.\u00a0está domiciliada en la AVENIDA MAYOR, 9, con CIF E98000000.\nInscrita…"
+    assert datos_legales(texto, "u")[1:] == ("EJEMPLO Y ASOCIADOS ESTUDIO,CB.", "E98000000")
+    texto = "Titular del sitio web\n\n\nEJEMPLO INSTALACIONES, S.L.\nCIF: B98000001\nDomicilio social: Valencia"
+    assert datos_legales(texto, "u")[1:] == ("EJEMPLO INSTALACIONES, S.L.", "B98000001")
+    texto = "1. Responsable\n\nEjemplo Inmo Consulting S.L., CIF B53000002, Plaza Mayor 1, Murcia"
+    assert datos_legales(texto, "u")[1] == "Ejemplo Inmo Consulting S.L."
+    texto = "Que sus datos identificativos son:\nEJEMPLOFLAT SL\nCIF: B40000003"
+    assert datos_legales(texto, "u")[1] == "EJEMPLOFLAT SL"
+    # Sin forma societaria al empezar la línea, no hay razón social (solo el CIF).
+    assert datos_legales("Contacte con nosotros, CIF B40000003", "u")[1:] == (None, "B40000003")
+    # Una línea larga cortada por la ventana no se toma por su principio.
+    larga = "texto " * 60 + "Murcia. Inmo Ejemplo S.L. presta sus servicios con CIF B40000004"
+    assert datos_legales(larga, "u")[1] is None
+
+
+def test_tarjetas_con_el_cargo_encima_y_el_nombre_en_mayusculas():
+    from bs4 import BeautifulSoup
+
+    from radar.decisores import personas_de_tarjetas
+
+    def tarjetas(html):
+        vistas = [(p.nombre.completo, p.cargo) for p in personas_de_tarjetas(BeautifulSoup(html, "lxml"), "u")]
+        return list(dict.fromkeys(vistas))  # el nombre en <h4> y en <strong>: la misma tarjeta
+
+    assert tarjetas("<h4><strong><span>IRATXE ETXEBERRIA</span></strong></h4><p><strong>Dirección general:</strong>"
+                    " <span>Iratxe es nuestra fundadora.</span></p>") == [("Iratxe Etxeberria", "Dirección general")]
+    assert tarjetas("<div><p>Co-fondatrice · Direction juridique</p><h3>Perrine Dubois</h3><p>Texte.</p></div>"
+                    "<div><p>Fondateur · Direction commerciale</p><h3>Tristan Martin</h3><p>Texte.</p></div>") == [
+        ("Perrine Dubois", "Co-fondatrice · Direction juridique"), ("Tristan Martin", "Fondateur · Direction commerciale")]
+    # El cargo de la tarjeta anterior no pasa a la siguiente.
+    assert tarjetas("<h3>Laura Gómez Ruiz</h3><p>Gerente</p><h3>Pedro Sanz Gil</h3><p>Le encanta el mar.</p>") == [
+        ("Laura Gómez Ruiz", "Gerente")]
+
+
+def test_pagina_de_equipo_en_frances():
+    from radar.decisores import elegir_paginas
+    from radar.descarga.robots import Robots
+    from radar.senales.contexto import Contexto, PaginaGuardada
+
+    portada = ('<html><body><a href="/agence-immobiliere-valence/">À propos</a>'
+               '<a href="/contact/">Contact</a></body></html>')
+    ctx = Contexto(D, "ok", paginas={"portada": PaginaGuardada("portada", f"{BASE}/", 200, portada.encode(), {})})
+    elegidas, _notas = elegir_paginas(ctx, Robots(url=None))
+    assert ("equipo", f"{BASE}/agence-immobiliere-valence/") in elegidas
+
+
+def test_email_de_la_franquicia_con_la_marca_y_unico_email_del_dominio():
+    # El agente de una franquicia publica su buzón de la franquicia con su marca (la de su web).
+    assert _generico(["laura.perez@franquicia-ejemplo.es", "perezlaura@gmail.com"], "lauraperez.com") == [
+        "laura.perez@franquicia-ejemplo.es"]
+    # El de otra persona en la franquicia, no.
+    assert _generico(["ana.gil@franquicia-ejemplo.es"], "lauraperez.com") == []
+    # El único email de su dominio, aunque sea de una persona sin apellido.
+    assert _generico(["carmen@ejemplo-instalaciones.es"], "ejemplo-instalaciones.es") == [
+        "carmen@ejemplo-instalaciones.es"]
+    # Con dos de personas en su dominio, el primero de portada, equipo o contacto; si no salen ahí, ninguno.
+    assert _generico(["carmen@ejemplo-instalaciones.es", "luis@ejemplo-instalaciones.es"],
+                     "ejemplo-instalaciones.es") == ["carmen@ejemplo-instalaciones.es"]
+    r = ResultadoDecisores(publicados=["carmen@ejemplo-instalaciones.es", "luis@ejemplo-instalaciones.es"],
+                           principales=[])
+    deducir_emails(r, "ejemplo-instalaciones.es")
+    assert not [e for e in r.emails if e["tipo"] == "generico"]
+
+
+def test_auditoria_de_emails_no_encontrados():
+    # Un genérico con la oficina detrás.
+    assert _generico(["infovalencia@casaluna.es", "pedro@casaluna.es"], "casaluna.es") == ["infovalencia@casaluna.es"]
+    # El buzón de la marca en el dominio de su franquicia.
+    assert _generico(["living@ejemplofranquicia.es"], "ejemplofranquicialiving.com") == ["living@ejemplofranquicia.es"]
+    # Dominio parecido sin la ciudad del final.
+    assert _generico(["info@casaluna.eu"], "casalunavalencia.com") == ["info@casaluna.eu"]
+    assert _generico(["info@fincasmurcia.es"], "fincasvalencia.com") == []  # «fincas» no es una marca
+    # Nunca un buzón que nadie lee ni el de la central de la franquicia.
+    assert _generico(["lopd@casaluna.es", "ana@casaluna.es", "luis@casaluna.es"], "casaluna.es") == ["ana@casaluna.es"]
+    assert _generico(["protecciondatos@casaluna.es"], "casaluna.es") == []
+    assert _generico(["numeroverde@franquiciaejemplo.es", "sede.madrid@franquiciaejemplo.es"],
+                     "franquiciaejemplo.es") == []
+    assert _generico(["numeroverde@franquiciaejemplo.es", "am000@franquiciaejemplo.es"],
+                     "oficina1.franquiciaejemplo.es") == ["am000@franquiciaejemplo.es"]
+
+
+def test_contacto_enlazado_como_trabaja_con_nosotros():
+    from radar.decisores import elegir_paginas
+    from radar.descarga.robots import Robots
+    from radar.senales.contexto import Contexto, PaginaGuardada
+
+    portada = '<html><body><a href="/contacto.html">Trabaja con nosotros</a></body></html>'
+    ctx = Contexto(D, "ok", paginas={"portada": PaginaGuardada("portada", f"{BASE}/", 200, portada.encode(), {})})
+    elegidas, _notas = elegir_paginas(ctx, Robots(url=None))
+    assert ("contacto", f"{BASE}/contacto.html") in elegidas
+
+
+@respx.mock
+def test_razon_social_desconocida_si_el_aviso_legal_no_trae_texto_legal(con, tmp_path, carpeta_datos):
+    # La página se pinta con JavaScript, o la web devuelve la portada (con otro HTML) para esa ruta.
+    simular_web(respx.mock)
+    vacia = b'<html><head><title>Inicio</title></head><body><nav>Aviso legal</nav><div id="app"></div></body></html>'
+    respx.get(f"{BASE}/aviso-legal/").respond(200, content=vacia, headers={"content-type": "text/html"})
+    lote_id = preparar(con, tmp_path)
+    decisores(con, lote_id)
+    valor, fila = senal(con, "RAZON_SOCIAL")
+    assert valor is None and "texto legal" in fila["evidencia"]

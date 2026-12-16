@@ -275,7 +275,7 @@ class Motor:
         """Una vuelta del supervisor: reintentos de Maps, meter lo nuevo de Maps en el lote principal (cada `cada`
         negocios) y enriquecer el lote después de cada tanda."""
         from radar.fusion import fusionar
-        from radar.maps import crear_lote, negocios_nuevos, refinar
+        from radar.maps import crear_lote, negocios_nuevos, podar, refinar
 
         c = config(con)
         if not c["activo"] or c["lote_id"] is None:
@@ -283,6 +283,8 @@ class Motor:
             return
         if (n := reintentar_maps(con)):
             self.avisar("maps", f"{n} búsquedas de Maps con error vuelven a la cola.")
+        if (n := podar(con)):
+            self.avisar("maps", f"Rejilla: {n} búsquedas pendientes fuera de la cola (donde Maps ya no traía nada nuevo).")
         if (n := refinar(con)):
             self.avisar("maps", f"Rejilla más fina: {n} búsquedas nuevas donde la lista de Maps no llegó al final.")
         lote_id = c["lote_id"]
@@ -357,6 +359,7 @@ class Motor:
     # --- Meta ---
 
     def _hilo_meta(self) -> None:
+        from radar import meta_extension
         from radar.anuncios_meta import Bloqueo, PideCuenta
 
         fallos = 0
@@ -367,6 +370,11 @@ class Motor:
                     c = config(con)
                     if not c["activo"] or c["lote_id"] is None:
                         self.meta.poner("parado")
+                        con.close()
+                        self.dormir(TICK)
+                        continue
+                    if meta_extension.activa():  # la extensión de Meta lo busca en el navegador: no van dos a la vez
+                        self.meta.poner("trabajando", "lo busca la extensión de Meta en tu navegador")
                         con.close()
                         self.dormir(TICK)
                         continue
@@ -396,6 +404,7 @@ class Motor:
         """Busca en la Biblioteca hasta META_POR_NAVEGADOR empresas pendientes del lote. Devuelve cuántas."""
         from playwright.async_api import async_playwright
 
+        from radar import meta_extension
         from radar.anuncios_meta import (TESTIGO_CADA, Bloqueo, PideCuenta, comprobar_testigo, pausa, pendientes,
                                          recoger_empresa)
         from radar.descarga.cliente import user_agent
@@ -412,7 +421,7 @@ class Motor:
             try:
                 contexto = await navegador.new_context(user_agent=identificador, locale="es-ES")
                 for i, (empresa_id, nombre, dominio) in enumerate(lista[:META_POR_NAVEGADOR]):
-                    if self._cerrar.is_set() or not config(con)["activo"]:
+                    if self._cerrar.is_set() or not config(con)["activo"] or meta_extension.activa():
                         break
                     if i:
                         await asyncio.sleep(pausa())
@@ -442,6 +451,16 @@ class Motor:
             finally:
                 await navegador.close()
         return hechas
+
+
+def esperando(con: sqlite3.Connection) -> list[dict]:
+    """Los negocios nuevos de Maps que esperan a la siguiente tanda del lote principal (los mismos que cuenta el
+    barrido), los más recientes primero: nombre, tipo, municipio, web, teléfono y enlace a su ficha."""
+    from radar.maps import negocios_nuevos
+
+    sin_enlazar = motor()._sin_enlazar
+    return [f for f in reversed(negocios_nuevos(con, config(con)["consulta"]))
+            if f["Google Maps URL"] not in sin_enlazar]
 
 
 _motor: Motor | None = None

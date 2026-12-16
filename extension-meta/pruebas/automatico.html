@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Pruebas de background.js (Meta)</title></head>
+<body>
+<h1>background.js de Radar · Meta (con Chrome y panel simulados; nada sale a internet)</h1>
+<ul id="salida"></ul>
+<script>
+  // Un «chrome» y un «fetch» de mentira. Las respuestas del panel salen de `respuestas` (por ruta, una lista que se
+  // va gastando) y las de la página, de `pagina`.
+  const almacen = { config: { panel: "http://127.0.0.1:8765", token: "prueba" } };
+  const sesion = {};
+  const peticiones = [];
+  const notificaciones = [];
+  const respuestas = {};
+  const pagina = { url: "https://www.facebook.com/ads/library/?q=x", leer: null, cifras: null, viejas: 0,
+                  preguntas: [], fija: false };
+  const nada = { addListener() {}, removeListener() {} };
+  let alCargar = null;
+  window.chrome = {
+    storage: {
+      local: {
+        get: async (clave) => ({ [clave]: almacen[clave] === undefined ? undefined : structuredClone(almacen[clave]) }),
+        set: async (objeto) => { Object.assign(almacen, structuredClone(objeto)); },
+      },
+      session: {
+        get: async (clave) => ({ [clave]: sesion[clave] }),
+        set: async (objeto) => { Object.assign(sesion, objeto); },
+      },
+    },
+    alarms: { create: async () => {}, clear: async () => true, get: async () => ({ name: "x" }), onAlarm: nada },
+    notifications: { create: (opciones) => { notificaciones.push(opciones); } },
+    runtime: { id: "prueba", onStartup: nada, onInstalled: nada, onMessage: nada },
+    action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
+    webRequest: { onCompleted: nada },
+    tabs: {
+      get: async () => ({ url: pagina.url }), create: async () => ({ id: 1 }),
+      update: async (_id, { url }) => {
+        // Primero avisa la página anterior de que acabó (como hace Facebook a veces) y luego la pedida.
+        const antes = pagina.url;
+        if (!pagina.fija) pagina.url = url;
+        setTimeout(() => alCargar && alCargar(1, { status: "complete" }, { url: antes }), 1);
+        setTimeout(() => alCargar && alCargar(1, { status: "complete" }, { url: pagina.url }), 3);
+      },
+      onUpdated: { addListener: (f) => { alCargar = f; }, removeListener: () => { alCargar = null; } },
+      sendMessage: async (_id, m) => {
+        pagina.preguntas.push(m);
+        if (m.tipo !== "leer") return pagina.cifras;
+        return pagina.viejas-- > 0 ? { estado: "otra" } : pagina.leer;  // la página anterior aún contesta
+      },
+    },
+  };
+  window.fetch = async (url, opciones = {}) => {
+    const ruta = String(url).replace(/^http:\/\/127\.0\.0\.1:8765/, "");
+    peticiones.push({ ruta, cuerpo: opciones.body ? JSON.parse(opciones.body) : null });
+    const lista = respuestas[ruta.split("?")[0]];
+    const cuerpo = Array.isArray(lista) ? (lista.length > 1 ? lista.shift() : lista[0]) : (lista || {});
+    return { status: 200, ok: true, json: async () => structuredClone(cuerpo) };
+  };
+</script>
+<script src="../background.js"></script>
+<script>
+(async function () {
+  let fallos = 0;
+  function prueba(nombre, bien) {
+    if (!bien) fallos += 1;
+    const li = document.createElement("li");
+    li.textContent = (bien ? "ok · " : "FALLO · ") + nombre;
+    document.getElementById("salida").append(li);
+  }
+  const minutos = (n) => Date.now() - n * 60000;
+  const base = { corriendo: false, lote: 2, hechos: 0, errores: 0, seguidos: 0, pestana: null, registro: [],
+                 aviso: null, quedan: 0 };
+  const con = (extra) => { almacen.estado = { ...base, ...extra }; peticiones.length = 0; };
+  const rutas = () => peticiones.map((p) => p.ruta.split("?")[0]).filter((r) => r !== "/api/extension/estado");
+  const tarea = { tipo: "empresa", empresa_id: 7, nombre: "Pisos Ejemplo",
+                  urls: ["https://www.facebook.com/ads/library/?q=Pisos", "https://www.facebook.com/ads/library/?q=pisos-ejemplo"] };
+
+  respuestas["/api/extension/orden"] = { automatico: false, lote: null };
+  con({});
+  await revisarOrden();
+  prueba("sin modo automático no busca nada", !rutas().includes("/api/extension/meta/siguiente"));
+
+  // Una empresa entera: la primera búsqueda no es suya, la segunda sí y tiene cifras.
+  respuestas["/api/extension/meta/siguiente"] = { tarea, quedan: 5 };
+  respuestas["/api/extension/meta/busqueda"] = [{ siguiente: "otra", resumen: "ninguno suyo" },
+                                                 { siguiente: "cifras", ids: ["11"], resumen: "2 anuncios suyos" }];
+  respuestas["/api/extension/meta/cifras"] = { resumen: "cifras de 1 anuncios" };
+  pagina.leer = { estado: "pagina", texto: "Identificador de la biblioteca: 11" };
+  pagina.cifras = { estado: "cifras", detalles: [{ id: "11", texto: "Identificador de la biblioteca: 11\nAlcance\n5" }] };
+  pagina.viejas = 1;
+  con({ corriendo: true });
+  await siguiente();
+  prueba("pregunta a la página por la búsqueda pedida y espera a que conteste la nueva",
+    pagina.preguntas.filter((m) => m.tipo === "leer").map((m) => m.q).join(",") === "Pisos,Pisos,pisos-ejemplo");
+  const busquedas = peticiones.filter((p) => p.ruta === "/api/extension/meta/busqueda").map((p) => p.cuerpo.intento);
+  prueba("prueba la segunda búsqueda si la primera no es suya", busquedas.join(",") === "0,1");
+  prueba("lee las cifras y las manda al panel", rutas().includes("/api/extension/meta/cifras")
+    && peticiones.find((p) => p.ruta === "/api/extension/meta/cifras").cuerpo.detalles[0].id === "11");
+  prueba("cuenta la empresa como hecha", almacen.estado.hechos === 1 && almacen.estado.quedan === 5);
+
+  // Ni el testigo sale con anuncios: se para 4 horas.
+  respuestas["/api/extension/meta/siguiente"] = { tarea: { ...tarea, tipo: "testigo" }, quedan: 5 };
+  respuestas["/api/extension/meta/busqueda"] = [{ bloqueo: "la Biblioteca no enseña ni los anuncios de X" }];
+  con({ corriendo: true });
+  await siguiente();
+  prueba("si ni el testigo sale, se para por bloqueo", almacen.estado.motivo === "bloqueo" && !almacen.estado.corriendo);
+  prueba("al parar avisa en el escritorio con la hora", notificaciones.length === 1
+    && /sigue sola (a las|mañana a las) \d\d:\d\d/.test(notificaciones[0].message));
+  respuestas["/api/extension/orden"] = { automatico: true, lote: 2 };
+  con({ aviso: "x", motivo: "bloqueo", paradaEn: minutos(60) });
+  await revisarOrden();
+  prueba("tras el bloqueo no sigue enseguida", !almacen.estado.corriendo);
+  con({ aviso: "x", motivo: "bloqueo", paradaEn: minutos(241) });
+  await revisarOrden();
+  await new Promise((ok) => setTimeout(ok, 50));  // empezar lanza la primera búsqueda sin esperarla
+  prueba("tras el bloqueo sigue sola pasadas 4 horas", rutas().includes("/api/extension/meta/siguiente"));
+
+  // Facebook lleva a iniciar sesión.
+  respuestas["/api/extension/meta/siguiente"] = { tarea, quedan: 5 };
+  pagina.url = "https://www.facebook.com/login/?next=x";
+  pagina.fija = true;
+  con({ corriendo: true });
+  await siguiente();
+  prueba("si Facebook pide iniciar sesión, se para", almacen.estado.motivo === "sesion"
+    && !rutas().includes("/api/extension/meta/busqueda"));
+  pagina.url = "https://www.facebook.com/ads/library/?q=x";
+  pagina.fija = false;
+
+  // HTTP 429 en la pestaña.
+  sesion.limite = { pestana: 1, en: Date.now() + 60000 };
+  con({ corriendo: true });
+  await siguiente();
+  prueba("ante un HTTP 429 se para por el límite", almacen.estado.motivo === "limite");
+  delete sesion.limite;
+
+  // Cola vacía y parada a mano.
+  respuestas["/api/extension/meta/siguiente"] = { tarea: null, quedan: 0 };
+  con({ corriendo: true });
+  await siguiente();
+  prueba("cola vacía: se para sin aviso y lo anota", !almacen.estado.corriendo && !almacen.estado.aviso
+    && typeof almacen.estado.vaciaEn === "number");
+  con({ manual: true });
+  await revisarOrden();
+  prueba("una parada a mano no sigue sola", !rutas().includes("/api/extension/meta/siguiente"));
+
+  // Errores: se anotan en el panel para reintentarlos y, tras 5 seguidos, se para.
+  respuestas["/api/extension/meta/siguiente"] = { tarea, quedan: 5 };
+  pagina.leer = { estado: "error", motivo: "no salió la lista" };
+  con({ corriendo: true, seguidos: 4 });
+  await siguiente();
+  const error = peticiones.find((p) => p.ruta === "/api/extension/meta/busqueda");
+  prueba("un error se anota en el panel", error && error.cuerpo.estado === "error");
+  prueba("tras 5 errores seguidos se para", !almacen.estado.corriendo && almacen.estado.motivo === "error");
+
+  document.title = fallos ? "FALLAN" : "OK";
+})();
+</script>
+</body>
+</html>

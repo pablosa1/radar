@@ -475,13 +475,6 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
     # Servicio que proponer: el posible con más señales a favor (a igualdad, el primero de la ficha).
     servicio = max(posibles, key=lambda sv: (sum(cuenta(senal_presente(empresa, k)) for k in sv["senales"]),
                                              -posibles.index(sv)), default=None)
-    detalle_servicio = ""
-    if servicio is not None:
-        detalle_servicio = f" · servicio: {servicio['nombre']}"
-        if len(posibles) > 1:
-            detalle_servicio += f" (también {', '.join(sv['nombre'] for sv in posibles if sv is not servicio)})"
-        if provincia is None and any(sv["provincias"] for sv in posibles):
-            detalle_servicio += " · zona sin confirmar (ni el CSV ni su web dan una provincia o un código postal reconocible)"
     resultado = Puntuacion(empresa, "C", "", PUNTOS_CLAVE * len(claves) + puntos_encaje,
                            [s.id for s in claves], [(s.id, p) for s, p in encaje], principal,
                            servicio=servicio["nombre"] if servicio else "",
@@ -504,20 +497,42 @@ def puntuar_empresa(empresa: Empresa, ficha: dict) -> Puntuacion:
     if contacto == "plan_b" and resultado.grupo in ("A", "B") and (alternativa := plan_b(empresa, ficha)):
         resultado.alternativa = resultado.grupo
         resultado.alternativa_persona, resultado.alternativa_email = alternativa
-    resultado.motivo += detalle_servicio
-    resultado.plantilla = elegir_plantilla(empresa, ficha, resultado.servicio, resultado.grupo)
+    # El caso del email (plantilla): si dice qué servicio propone, manda sobre el elegido por las señales.
+    resultado.plantilla = elegir_plantilla(empresa, ficha, resultado.servicio, resultado.grupo,
+                                           [sv["nombre"] for sv in posibles])
+    regla = next((p for p in ficha.get("plantillas") or [] if p["id"] == resultado.plantilla), {})
+    # La nota del email (señal principal) tiene que ser del caso: la primera señal suya que tiene la empresa.
+    del_caso = list(regla.get("senales") or []) + [k for lista in regla.get("alguna") or [] for k in lista]
+    resultado.senal_principal = next((s for s in (senal_presente(empresa, k) for k in del_caso) if cuenta(s)),
+                                     resultado.senal_principal)
+    propone = regla.get("propone")
+    if propone:
+        servicio = next(sv for sv in posibles if sv["nombre"] == propone)
+        resultado.servicio, resultado.oferta_entrada = servicio["nombre"], servicio.get("oferta_entrada") or ""
+    if servicio is not None:
+        resultado.motivo += f" · servicio: {servicio['nombre']}"
+        if len(posibles) > 1:
+            resultado.motivo += f" (también {', '.join(sv['nombre'] for sv in posibles if sv is not servicio)})"
+        if provincia is None and any(sv["provincias"] for sv in posibles):
+            resultado.motivo += (" · zona sin confirmar (ni el CSV ni su web dan una provincia o un código postal"
+                                 " reconocible)")
     return resultado
 
 
-def elegir_plantilla(empresa: Empresa, ficha: dict, servicio: str, grupo: str) -> str:
+def elegir_plantilla(empresa: Empresa, ficha: dict, servicio: str, grupo: str,
+                     posibles: list[str] | None = None) -> str:
     """La primera plantilla de la ficha que encaja (docs/07): su servicio y sus grupos, todas sus `senales`, al
-    menos una de cada lista de `alguna` y ninguna de `sin`. Las señales de confianza baja no cuentan."""
+    menos una de cada lista de `alguna` y ninguna de `sin`. Las señales de confianza baja no cuentan.
+    `propone`: ese servicio tiene que estar entre los `posibles` para la empresa (si no se dan, ser el
+    propuesto)."""
     def esta(id_senal: str) -> bool:
         s = senal_presente(empresa, id_senal)
         return s is not None and s.confianza != "baja"
 
     for p in ficha.get("plantillas") or []:
         if (p.get("servicio") and p["servicio"] != servicio) or (p.get("grupos") and grupo not in p["grupos"]):
+            continue
+        if p.get("propone") and p["propone"] not in (posibles if posibles is not None else [servicio]):
             continue
         if (all(esta(k) for k in p.get("senales") or []) and all(any(esta(k) for k in lista)
                                                                  for lista in p.get("alguna") or [])

@@ -17,7 +17,9 @@ Campos propios de Radar, además de los de docs/04 (puntuación, ver src/radar/p
 - `empleados`: rango (`min`, `max`); fuera de él, descartada (solo si el CSV trae los empleados).
 - `plantillas`: qué plantilla de Smartlead lleva cada empresa (docs/07). Se prueban en orden y se queda la primera
   que encaja: `servicio` (el propuesto), `grupos`, `senales` (todas), `alguna` (al menos una; con listas de listas,
-  al menos una de cada lista) y `sin` (ninguna). Su `id` sale en la columna `plantilla` de los CSV.
+  al menos una de cada lista) y `sin` (ninguna). Su `id` sale en la columna `plantilla` de los CSV. Con `propone`,
+  la plantilla solo vale si ese servicio es posible para la empresa (su zona y su sector) y, si se elige, es el
+  servicio que se le propone, con su oferta de entrada: así el texto y la oferta van de la mano.
 - `alternativa_generico` (plan B): si una empresa tiene a quien decide pero ningún email suyo utilizable,
   se verifica su email genérico y, si sale bien, va a smartlead_generico.csv a la atención de esa persona
   (con el grupo que tendría con su email). Desactivado por defecto.
@@ -54,6 +56,7 @@ class Plantilla(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9_]+$")  # lo que sale en la columna `plantilla` de smartlead.csv
     nombre: str
     servicio: str | None = None  # solo si el servicio propuesto es este
+    propone: str | None = None  # solo si este servicio es posible, y entonces se propone este (con su oferta)
     grupos: list[str] = Field(default_factory=list)  # vacío = cualquiera
     senales: list[str] = Field(default_factory=list)  # todas presentes
     alguna: list[list[str]] = Field(default_factory=list)  # al menos una de cada lista
@@ -165,9 +168,10 @@ def validar_ficha(datos: dict, cliente: str, ruta) -> dict:
         if pl.id == "ninguna":  # el panel usa «ninguna» para filtrar las empresas sin plantilla
             raise ErrorRadar(f"La ficha {ruta}: «ninguna» no puede ser el id de una plantilla")
         vistos.add(pl.id)
-        if pl.servicio is not None and pl.servicio not in nombres_servicio:
-            raise ErrorRadar(f"La ficha {ruta}: la plantilla {pl.id} pide el servicio «{pl.servicio}», que no está"
-                             " en `servicios`")
+        for servicio in (pl.servicio, pl.propone):
+            if servicio is not None and servicio not in nombres_servicio:
+                raise ErrorRadar(f"La ficha {ruta}: la plantilla {pl.id} pide el servicio «{servicio}», que no está"
+                                 " en `servicios`")
         listas[f"plantillas ({pl.id})"] = pl.todas_las_senales()
     for campo, senales in listas.items():
         for senal in senales:

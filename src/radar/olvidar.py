@@ -104,6 +104,7 @@ def olvidar(con: sqlite3.Connection, cache: Cache, email: str) -> ResumenOlvido:
     nombres: list[str] = []
     with con:
         resumen.candidatos = con.execute("DELETE FROM candidatos WHERE email = ?", (email,)).rowcount
+        con.execute("DELETE FROM emails_buscador WHERE email = ?", (email,))  # radar buscar-emails
         if fila is not None:
             resumen.encontrado = True
             empresa_id = fila["empresa_id"]

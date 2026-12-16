@@ -100,7 +100,9 @@ Uber Eats:
 # --- Chat ---
 WhatsApp:
   categoria: chat
-  html: [wa.me/, api.whatsapp.com/send, web.whatsapp.com/send]
+  # Además del enlace, los botones de los plugins de WordPress: Joinchat, Click to Chat y WP Social Chat.
+  html: [wa.me/, api.whatsapp.com/send, web.whatsapp.com/send, 'class="joinchat', joinchat__, ht-ctc-chat,
+         ht_ctc_chat, qlwapp]
 Tidio:
   categoria: chat
   html: [code.tidio.co]

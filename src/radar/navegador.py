@@ -22,6 +22,7 @@ from radar.descarga.cliente import mismo_sitio
 from radar.descarga.robots import Robots, interpretar
 from radar.errores import ErrorRadar
 from radar.exclusion import empresas_excluidas
+from radar.perfil import titulo_de_no_encontrada
 from radar.senales.contexto import Contexto, cargar_contexto
 
 CABECERA = "x-radar-navegador"  # marca la portada pintada con el navegador (se guarda con las cabeceras)
@@ -167,6 +168,13 @@ async def renderizar(con: sqlite3.Connection, cache: Cache, empresas: list[int],
         if not mismo_sitio(urlsplit(pintada.url).hostname, ctx.dominio):  # su JavaScript lleva a otra web
             resumen.fallidas += 1
             avisar(ctx.dominio, f"lleva a otro sitio: {pintada.url}")
+            continue
+        if titulo := titulo_de_no_encontrada(pintada.html):  # su JavaScript pinta un «404 - Not Found»
+            with con:
+                con.execute("UPDATE empresas SET estado_perfil = 'no_encontrada', perfil_detalle = ? WHERE id = ?",
+                            (f"pintada con el navegador, la portada es una página de error («{titulo}»)", empresa_id))
+            resumen.fallidas += 1
+            avisar(ctx.dominio, f"la portada pintada es una página de error («{titulo}»)")
             continue
         with con:
             cache.guardar(con, empresa_id, pintada.url, "portada", pintada.estado_http,

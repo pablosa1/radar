@@ -132,7 +132,9 @@ def _huellas_aparcada() -> dict:
 
 
 def detectar_aparcada(html: str) -> str | None:
-    """Devuelve la huella encontrada si la portada es de un dominio en venta o del hosting."""
+    """Devuelve la huella encontrada si la portada es de un dominio en venta o del hosting, o está vacía."""
+    if "<" not in html and len(html.strip()) < 50:  # «-» con HTTP 200: ni HTML ni texto (una web pintada
+        return f"portada vacía ({len(html.strip())} caracteres, sin HTML)"  # con JavaScript trae etiquetas)
     huellas = _huellas_aparcada()
     sopa = BeautifulSoup(html[:300_000], "lxml")
     titulo = " ".join(sopa.title.get_text().split()).lower() if sopa.title else ""
@@ -143,6 +145,18 @@ def detectar_aparcada(html: str) -> str | None:
         if frase in texto:
             return f"«{frase}»"
     return None
+
+
+_NO_ENCONTRADA = r"(?:page\s+)?not\s+found|(?:p[áa]gina\s+)?no\s+encontrad[ao]|error"
+_TITULO_404 = re.compile(rf"^\W*(?:error\s*)?404(?:\s*[-–—|:]?\s*(?:{_NO_ENCONTRADA}))?\W*$"
+                         rf"|^\W*(?:page\s+not\s+found|not\s+found|p[áa]gina\s+no\s+encontrada)\W*$", re.IGNORECASE)
+
+
+def titulo_de_no_encontrada(html: str) -> str | None:
+    """El título si la portada es una página de error 404 servida con HTTP 200 («404 - Not Found»)."""
+    m = re.search(r"<title[^>]*>(.*?)</title>", html[:20_000], re.IGNORECASE | re.DOTALL)
+    titulo = " ".join(html_lib.unescape(m.group(1)).split()) if m else ""
+    return titulo if titulo and _TITULO_404.search(titulo) else None
 
 
 def dominio_de_parking(url: str) -> str | None:
@@ -243,6 +257,8 @@ class Perfilador:
         huella = detectar_aparcada(portada.texto)
         if huella:
             return ResultadoPerfil("aparcada", huella, paginas)
+        if titulo := titulo_de_no_encontrada(portada.texto):
+            return ResultadoPerfil("no_encontrada", f"la portada responde HTTP 200 con el título «{titulo}»", paginas)
 
         # 3. Sitemap: el que indique robots.txt o /sitemap.xml (y sus sub-sitemaps si es un índice).
         paginas.extend(await self._sitemaps(dominio, robots, portada, intervalo, notas))

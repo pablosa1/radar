@@ -87,6 +87,9 @@ class Contexto:
     web_marca: str | None = None  # sin web propia: la página de su oficina en la web de su marca (franquicia)
     nombre: str | None = None  # nombre de la empresa (del CSV)
     sector: str | None = None  # columna de sector o categoría del CSV
+    telefono: str | None = None  # del CSV o, si no trae, de su ficha de Google Maps
+    direccion: str | None = None  # la calle: del CSV, de su ficha de Google Maps o de las direcciones de Radar
+    de_maps: bool = False  # la fila es una ficha de Google Maps (su enlace en el CSV o leída por la extensión)
 
     # --- disponibilidad -------------------------------------------------------------
 
@@ -176,16 +179,59 @@ class Contexto:
         return self.paginas.get("sitemap")
 
 
+COLUMNAS_DIRECCION = ("direccion", "address", "domicilio", "calle", "direccion_completa", "full_address")
+
+
+def _con_letras(texto: str | None) -> str | None:
+    """El texto si tiene letras («5,0(1)» es la valoración que a veces cae en la columna de la dirección)."""
+    return texto.strip() if texto and re.search(r"[^\W\d_]", texto) else None
+
+
+def direccion_del_csv(extra_json: str | None) -> str | None:
+    from radar.csv_entrada import clave_columna
+
+    extra = json.loads(extra_json) if extra_json else {}
+    for columna, valor in extra.items():
+        if clave_columna(columna) in COLUMNAS_DIRECCION and isinstance(valor, str) and _con_letras(valor):
+            return valor.strip()
+    return None
+
+
+def telefono_y_direccion(con: sqlite3.Connection, empresa_id: int, telefono: str | None,
+                         extra_json: str | None) -> tuple[str | None, str | None]:
+    """El teléfono y la calle de la empresa: los del CSV y, si faltan, los de su ficha de Google Maps (o la
+    calle que encontró Radar)."""
+    direccion = direccion_del_csv(extra_json)
+    if not (telefono or "").strip() or not direccion:
+        for f in con.execute("SELECT telefono, direccion FROM maps_negocios WHERE empresa_id = ?", (empresa_id,)):
+            telefono = telefono if (telefono or "").strip() else f["telefono"]
+            direccion = direccion or _con_letras(f["direccion"])
+    if not direccion:
+        f = con.execute("SELECT calle FROM direcciones WHERE empresa_id = ? AND calle IS NOT NULL LIMIT 1",
+                        (empresa_id,)).fetchone()
+        direccion = f["calle"] if f else None
+    return (telefono or "").strip() or None, direccion
+
+
+def es_de_maps(con: sqlite3.Connection, empresa_id: int, extra_json: str | None) -> bool:
+    """La fila es una ficha de Google Maps: el CSV trae su enlace o la extensión de Maps la enlazó."""
+    if "google.com/maps" in (extra_json or "").lower() or "maps.app.goo.gl" in (extra_json or "").lower():
+        return True
+    return con.execute("SELECT 1 FROM maps_negocios WHERE empresa_id = ? LIMIT 1", (empresa_id,)).fetchone() is not None
+
+
 def cargar_contexto(con: sqlite3.Connection, cache_paginas: Cache, empresa_id: int, *,
                     ficha: dict | None = None, cliente: str | None = None, hoy: date | None = None) -> Contexto:
     empresa = con.execute(
-        "SELECT dominio, estado_perfil, perfil_detalle, sin_web_origen, web_encontrada, web_marca, nombre, sector"
-        " FROM empresas WHERE id = ?",
+        "SELECT dominio, estado_perfil, perfil_detalle, sin_web_origen, web_encontrada, web_marca, nombre, sector,"
+        " telefono, extra_json FROM empresas WHERE id = ?",
         (empresa_id,)).fetchone()
+    telefono, direccion = telefono_y_direccion(con, empresa_id, empresa["telefono"], empresa["extra_json"])
     ctx = Contexto(empresa["dominio"], empresa["estado_perfil"], empresa["perfil_detalle"],
                    sin_web_origen=empresa["sin_web_origen"], web_encontrada=empresa["web_encontrada"],
                    web_marca=empresa["web_marca"], nombre=empresa["nombre"], sector=empresa["sector"],
-                   ficha=ficha, cliente=cliente, hoy=hoy or date.today())
+                   telefono=telefono, direccion=direccion,
+                   de_maps=es_de_maps(con, empresa_id, empresa["extra_json"]), ficha=ficha, cliente=cliente, hoy=hoy or date.today())
     filas = con.execute(
         "SELECT id, tipo, url, estado_http, ruta_cache, cabeceras_json FROM paginas"
         " WHERE empresa_id = ? ORDER BY id", (empresa_id,)

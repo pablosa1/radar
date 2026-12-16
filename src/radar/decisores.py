@@ -44,6 +44,7 @@ from radar.nombres import Nombre, analizar_nombre, es_razon_social, misma_person
 from radar.navegador import CABECERA as CABECERA_NAVEGADOR
 from radar.perfil import EMPRESAS_EN_PARALELO, PaginaDescargada
 from radar.zonas import nombre_provincia
+from radar.senales.redes import redes_enlazadas
 from radar.senales.contexto import MARCA_INTERNAS, Contexto, PaginaGuardada, cargar_contexto, compactar, contiene_palabra, enlace_dice
 
 MAX_PAGINAS_INTERNAS = 6
@@ -114,9 +115,12 @@ def elegir_paginas(ctx: Contexto, robots: Robots) -> tuple[list[tuple[str, str]]
             partes = urlsplit(url)
             if partes.scheme not in ("http", "https") or ctx.es_externo(url) or _NO_HTML.search(partes.path):
                 continue
-            if _sin_fragmento(url) == empleo:
+            # «contacto.html» cuenta como la ruta «contacto».
+            tramos = [re.sub(r"\.(?:html?|php|aspx?)$", "", t) for t in partes.path.lower().split("/") if t]
+            # El enlace de empleo no es la página de equipo, salvo que lleve a la de contacto
+            # («Trabaja con nosotros» → contacto.html).
+            if _sin_fragmento(url) == empleo and not (tipo == "contacto" and any(t in conf["rutas"] for t in tramos)):
                 continue
-            tramos = [t for t in partes.path.lower().split("/") if t]
             if enlace_dice(texto, conf["textos"], margen=15) or any(t in conf["rutas"] for t in tramos):
                 if anadir(tipo, url):
                     cuantas += 1
@@ -206,6 +210,7 @@ class ResultadoDecisores:
     formato_evidencias: int = 0
     formato_fuente: str = "web"  # web, o hunter si se tomó el que da su búsqueda por dominio
     fuente_email: dict[str, str] = field(default_factory=dict)  # email → fuente, si no es la web
+    cuentas: list[str] = field(default_factory=list)  # sus redes enlazadas desde la portada (usuarios, en minúsculas)
     emails: list[dict] = field(default_factory=list)  # lo que se guarda en la tabla emails
     avisos: list[str] = field(default_factory=list)
 
@@ -312,9 +317,27 @@ def personas_de_tarjetas(sopa: BeautifulSoup, url: str, cargos: tuple[str, ...] 
         siguiente = etiqueta.find_next(string=lambda s: s and s.strip() and s.strip() not in texto)
         if cargo is None and siguiente is not None:
             cargo = _cargo_en(str(siguiente), cargos)
+        if cargo is None:
+            cargo = _cargo_encima(etiqueta, cargos)
         if cargo:
             encontradas.append(Persona(nombre, cargo, "tarjeta", "alta", url))
     return encontradas
+
+
+def _cargo_encima(etiqueta, cargos: tuple[str, ...]) -> str | None:
+    """El cargo justo encima del nombre («Cofundadora · Dirección jurídica» y debajo el nombre), salvo que
+    sea el de la tarjeta anterior (nombre, cargo, nombre sin cargo: el cargo es del primero)."""
+    con_texto = lambda s: s and s.strip()  # noqa: E731
+    anterior = etiqueta.find_previous(string=con_texto)
+    if anterior is None or anterior.find_parent(["script", "style", "noscript", "template"]) is not None:
+        return None
+    cargo = _cargo_en(str(anterior), cargos)
+    if cargo is None:
+        return None
+    antes = anterior.find_previous(string=con_texto)
+    if antes is not None and analizar_nombre(compactar(str(antes))) is not None:
+        return None
+    return cargo
 
 
 @cache
@@ -350,6 +373,16 @@ _TITULAR = re.compile(
 _FIN_DEL_TITULAR = re.compile(
     r",?\s+(?i:con\s|provist|n\.?i\.?f|c\.?i\.?f|d\.?n\.?i|domicili|y\s+domicilio|inscrit|cuy[oa]s?\s)|\s*\(")
 _TRATAMIENTO = re.compile(rf"\b(?:D\.|Dña\.|Dª|D\.ª|Don|Doña)\s+{_NOMBRE}")
+# «C/ Don Pedro de Alba, 15»: el «Don» de una calle no es el titular.
+_ANTES_DE_CALLE = re.compile(
+    r"(?i:\b(?:c|cl|avda?|av|pza|pl|p[º°]|ctra|urb)\s*[/.]|\b(?:calle|carrer|avenida|avinguda|plaza|pla[çc]a"
+    r"|paseo|passeig|camino|carretera|ronda|traves[ií]a|glorieta|pasaje|urbanizaci[oó]n|v[ií]a|rambla|bulevar))\s*$")
+_DESPUES_DE_CALLE = re.compile(r"^\s*,?\s*(?:n[º°.]?\s*)?\d{1,4}(?![\d-])")  # el portal; un NIF tiene 8 cifras
+# La razón social sin etiqueta, al empezar la línea en la que va el CIF o en la de encima:
+# «EJEMPLO ESTUDIO, CB. está domiciliada… con CIF E…», «EJEMPLO INSTALACIONES, S.L.» y debajo «CIF: B…».
+_RAZON_AL_EMPEZAR = re.compile(
+    r"^\s*(?P<razon>[A-ZÁÉÍÓÚÑÜÇ0-9][^\n]{1,70}?[\s,.](?:S\.?\s?L\.?\s?[ULP]|S\.?\s?A\.?\s?U|S\.?\s?L"
+    r"|S\.?\s?A|C\.?\s?B|S\.?\s?C|S\.?\s?COOP)\.?)(?![\wÁÉÍÓÚÑÜÇáéíóúñüç])")
 _CON_NIF = re.compile(rf"{_NOMBRE}\s*,?\s+(?:con\s+)?(?i:N\.?I\.?F\.?|D\.?N\.?I\.?)\b")
 
 
@@ -367,12 +400,38 @@ def datos_legales(texto: str, url: str) -> tuple[list[Persona], str | None, str 
             personas.append(Persona(nombre, None, "aviso_legal", "media", url, dueno=True))
     for patron in (_TRATAMIENTO, _CON_NIF):
         for m in patron.finditer(texto):
+            if patron is _TRATAMIENTO and (_ANTES_DE_CALLE.search(texto[max(0, m.start() - 20):m.start()])
+                                           or _DESPUES_DE_CALLE.match(texto[m.end():m.end() + 8])):
+                continue
             nombre = mejor_nombre(m.group("nombre"))
             if nombre:
                 personas.append(Persona(nombre, None, "aviso_legal", "media", url, dueno=True))
     # Solo el CIF de una sociedad (empieza por letra de sociedad): el NIF de una persona no se guarda nunca.
-    cif = next(("".join(m.groups()) for m in _CIF.finditer(texto)), None)
+    primero = next(_CIF.finditer(texto), None)
+    cif = "".join(primero.groups()) if primero else None
+    if razon is None and primero is not None:
+        razon = _razon_junto_al_cif(texto, primero.start())
     return personas, razon, cif
+
+
+def _razon_junto_al_cif(texto: str, inicio_cif: int) -> str | None:
+    """La razón social que encabeza la línea del CIF o una de las dos líneas con texto de encima."""
+    inicio = max(0, inicio_cif - 300)
+    lineas = texto[inicio:inicio_cif].split("\n")
+    if inicio > 0 and texto[inicio - 1] != "\n":
+        lineas[0] = ""  # la ventana empieza a mitad de línea: ese trozo no es el principio de nada
+    candidatas = [lineas[-1]] + [x for x in reversed(lineas[:-1]) if x.strip()][:2]
+    for linea in candidatas:
+        m = _RAZON_AL_EMPEZAR.match(compactar(linea))
+        if m and es_razon_social(m.group("razon")):
+            return m.group("razon").strip(" ,")
+    return None
+
+
+def parece_texto_legal(pagina: PaginaGuardada) -> bool:
+    """La página tiene palabras de un aviso legal o una privacidad de verdad (no es la portada ni está vacía)."""
+    texto = _texto(_sopa(pagina))
+    return any(contiene_palabra(texto, marca) for marca in _datos()["marcas_texto_legal"])
 
 
 def formulario_de_contacto(sopa: BeautifulSoup) -> bool:
@@ -400,7 +459,8 @@ def _juntar(actual: Persona, otra: Persona) -> None:
 
 
 def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS, externos: list[Persona] | tuple = (),
-            formato_externo: str | None = None, emails_csv: list[str] | tuple = ()) -> ResultadoDecisores:
+            formato_externo: str | None = None, emails_csv: list[str] | tuple = (),
+            emails_buscador: list[str] | tuple = ()) -> ResultadoDecisores:
     """Personas, razón social y formulario a partir de la portada y las páginas internas, más las
     personas de otras fuentes (`externos`), el formato de email que dio Hunter (`formato_externo`) y los
     emails de la columna Email del CSV (`emails_csv`)."""
@@ -426,12 +486,17 @@ def extraer(ctx: Contexto, *, max_personas: int = MAX_PERSONAS, externos: list[P
             resultado.formulario = pagina.url
         resultado.publicados += [e for e in em.extraer_emails(pagina.texto) if e not in resultado.publicados]
     resultado.principales = list(resultado.publicados)
+    resultado.cuentas = [r["usuario"].lstrip("@").lower() for r in redes_enlazadas(ctx) if r["red"] in _REDES_DE_MARCA]
     for pagina in ctx.internas_de("aviso_legal", "privacidad"):
         resultado.publicados += [e for e in em.extraer_emails(pagina.texto) if e not in resultado.publicados]
     for email in emails_csv:  # como los del aviso legal: cuentan como publicados, no como principales
         if email not in resultado.publicados:
             resultado.publicados.append(email)
             resultado.fuente_email[email] = "csv"
+    for email in emails_buscador:  # los de los resultados del buscador (radar buscar-emails), igual
+        if email not in resultado.publicados:
+            resultado.publicados.append(email)
+            resultado.fuente_email[email] = "buscador"
     candidatas += [replace(p) for p in externos]  # copias: el contexto de la empresa se puede reutilizar
     for p in externos:  # los emails de Hunter cuentan como publicados (no como principales)
         if p.email and p.email not in resultado.publicados:
@@ -478,9 +543,11 @@ def _misma_marca(dominio_email: str, dominio: str) -> bool:
     return bool(a & b) or any(_contiene(x, y) for x in a for y in b)
 
 
-def _nucleos(marca: str, minimo: int = 3) -> set[str]:
-    """La marca sin guiones, con y sin los números del final, y su núcleo sin palabras del sector:
-    "inmobiliaria-casamayor" → {inmobiliariacasamayor, casamayor}. Nunca una palabra del sector sola
+@cache
+def _nucleos(marca: str, minimo: int = 3) -> frozenset[str]:
+    """La marca sin guiones, con y sin los números del final, y su núcleo sin palabras del sector ni el
+    municipio o la provincia del final: "inmobiliaria-casamayor" → {inmobiliariacasamayor, casamayor};
+    "bonniesvalencia" → {bonniesvalencia, bonnies}. Nunca una palabra del sector sola
     (inmobiliaria10.es no hace suyos los emails de inmobiliaria.es)."""
     entera = re.sub(r"[^a-z0-9]", "", sin_tildes(marca).lower())
     sin_numeros = re.sub(r"\d+$", "", entera)
@@ -493,7 +560,12 @@ def _nucleos(marca: str, minimo: int = 3) -> set[str]:
                 nucleo, cambiado = nucleo[len(palabra):], True
             elif len(nucleo) > len(palabra) and nucleo.endswith(palabra):
                 nucleo, cambiado = nucleo[:-len(palabra)], True
-    return {n for n in (entera, sin_numeros, nucleo) if len(n) >= minimo and n not in sector}
+    sin_lugar = next((nucleo[:-largo] for largo in range(len(nucleo) - 4, 4, -1)
+                      if buscar_municipio(nucleo[-largo:]) or nombre_provincia(nucleo[-largo:])), None)
+    if sin_lugar in em.datos()["palabras_corrientes"]:  # «fincasmurcia» → fincas no es una marca
+        sin_lugar = None
+    return frozenset(n for n in (entera, sin_numeros, nucleo, sin_lugar)
+                     if n and len(n) >= minimo and n not in sector)
 
 
 def _contiene(a: str, b: str) -> bool:
@@ -510,7 +582,9 @@ def nombres_juntos(nombre: str | None) -> set[str]:
         return set()
     trozos = (nombre, re.split(r"\s+[-–—|·]\s+|\s*[(|·]", nombre)[0])
     sector = set(em.palabras_sector())  # «Inmobiliaria» sola no hace suyo inmobiliaria@gmail.com
-    return {j for t in trozos if len(j := re.sub(r"[^a-z0-9]", "", sin_tildes(t).lower())) >= 5 and j not in sector}
+    juntos = {j for t in trozos if len(j := re.sub(r"[^a-z0-9]", "", sin_tildes(t).lower())) >= 5 and j not in sector}
+    # También sin las palabras del sector ni la franquicia: «Remax Lunaclara» → lunaclara.
+    return juntos | {n for j in juntos for n in _nucleos(j) if len(n) >= 5}
 
 
 def _buzon_de_marca(email: str, dominio: str, nombre: str | None = None) -> int:
@@ -533,15 +607,75 @@ def _buzon_de_oficina(email: str) -> bool:
     return len(local) >= 4 and (buscar_municipio(local) is not None or nombre_provincia(local) is not None)
 
 
-def _buzon_de_la_empresa(validos: list[str], propios: list[str], dominio: str, nombre: str | None = None) -> str | None:
+def _empieza_por_generico(email: str) -> bool:
+    """«infovalencia@», «info.murcia@», «contactoalicante@»: un genérico con la oficina detrás."""
+    local = re.sub(r"[^a-z]", "", em.local_de(email))
+    return any(local.startswith(g) and len(local) > len(g) for g in ("info", "contacto", "hola", "oficina", "comercial"))
+
+
+def _buzon_util(email: str) -> bool:
+    """No es un buzón que nadie lee (lopd@, protecciondatos@…) ni el de la central (numeroverde@, sede.madrid@)."""
+    local = re.sub(r"[^a-z]", "", re.sub(r"\d+$", "", em.local_de(email)))
+    datos = em.datos()
+    return (local not in datos["genericos_inutiles"]
+            and not any(local.startswith(c) for c in datos["buzones_de_central"]))
+
+
+_REDES_DE_MARCA = ("instagram", "facebook", "tiktok", "youtube")
+
+
+def _cuentas_de(marca: str, cuentas: list[str] | tuple) -> list[str]:
+    """Las cuentas que son de esa marca: empiezan por ella o ella empieza por la cuenta (inmoterreros para
+    inmoterrerosmurcia). Marca y cuenta de 5 letras o más, nunca una palabra del sector sola."""
+    nucleos = _nucleos(marca, minimo=5)
+    juntas = {c: re.sub(r"[^a-z0-9]", "", c) for c in cuentas}
+    return [c for c, j in juntas.items() if len(j) >= 5 and any(j.startswith(n) or n.startswith(j) for n in nucleos)]
+
+
+def _marca_de_sus_redes(dominio_email: str, cuentas: list[str] | tuple, dominio: str) -> bool:
+    """El dominio del email es la marca de las redes que enlaza su web: info@alteart.es en la web de una
+    promoción que enlaza instagram.com/alteartdevelopments (la promotora es quien la vende). No vale si la
+    web enlaza también redes con su propia marca que no son de esa: entonces es un socio o un portal."""
+    de_la_otra = _cuentas_de(_marca(dominio_email), cuentas)
+    propias = _cuentas_de(_marca(dominio), cuentas)
+    return bool(de_la_otra) and all(c in de_la_otra for c in propias)
+
+
+def _buzon_de_la_empresa(validos: list[str], propios: list[str], dominio: str, nombre: str | None = None,
+                         principales: list[str] | None = None, cuentas: list[str] | tuple = ()) -> str | None:
     """Sin genérico conocido: el buzón con el nombre de la marca, en su dominio o en un correo gratuito
-    (primero el que es la marca tal cual); si no, el de una de sus oficinas en su dominio."""
+    (primero el que es la marca tal cual); el que es la marca tal cual en el dominio de su franquicia
+    (lauraperez@ o laura.perez@franquicia.es para lauraperez.com); el de una de sus oficinas en su
+    dominio; uno de su dominio que empieza por un genérico (infovalencia@); con `principales` (los de
+    portada, equipo y contacto), el primero de su dominio (ana@ en la web de la inmobiliaria; am000@ en
+    la de una oficina de franquicia) y si no el primero de un correo gratuito (el Gmail del contacto);
+    y, si en su dominio solo publica un email, ese (carmen@ en la web de una empresa pequeña)."""
     candidatos = [e for e in validos if e in propios or em.es_gratuito(e)]
     for nivel in (2, 1):
         for email in candidatos:
             if _buzon_de_marca(email, dominio, nombre) == nivel:
                 return email
-    return next((e for e in validos if e in propios and _buzon_de_oficina(e)), None)
+    franquicia = next((e for e in validos if e not in candidatos and _buzon_de_marca(e, dominio, nombre) == 2), None)
+    if franquicia:
+        return franquicia
+    # Las reglas que siguen toman buzones de personas u oficinas: nunca uno inútil ni el de la central.
+    utiles = [e for e in validos if _buzon_util(e)]
+    oficina = next((e for e in utiles if e in propios and (_buzon_de_oficina(e) or _empieza_por_generico(e))), None)
+    if oficina:
+        return oficina
+    if principales is not None:
+        vistos = [e for e in principales if e in utiles]
+        primero = next((e for e in vistos if e in propios), None) or next((e for e in vistos if em.es_gratuito(e)), None)
+        if primero:
+            return primero
+    del_dominio = [e for e in utiles if e in propios]
+    if len(del_dominio) == 1:
+        return del_dominio[0]
+    # Si no hay ninguno suyo: el de la marca de sus redes, si sale en portada, equipo o contacto (decisión del
+    # usuario, 2026-12-12: la promoción que enlaza las redes de su promotora y publica su email).
+    de_sus_redes = [e for e in utiles if not del_dominio and e not in candidatos and e in (principales or [])
+                    and _marca_de_sus_redes(em.dominio_de(e), cuentas, dominio)]
+    return (em.mejor_generico(de_sus_redes) or de_sus_redes[0]) if de_sus_redes else None
 
 
 _SUFIJOS_DOBLES = {"com.es", "org.es", "nom.es", "gob.es", "edu.es", "co.uk", "org.uk", "com.mx", "com.ar", "com.co"}
@@ -555,14 +689,15 @@ def _marca(dominio: str) -> str:
 
 
 def elegir_generico(publicados: list[str], propios: list[str], dominio: str,
-                    excluido: Callable[[str], bool] = lambda _e: False, nombre: str | None = None) -> str | None:
+                    excluido: Callable[[str], bool] = lambda _e: False, nombre: str | None = None,
+                    principales: list[str] | None = None, cuentas: list[str] | tuple = ()) -> str | None:
     """El genérico, del dominio de la empresa; si no tiene, de un correo gratuito; si no, el buzón con el
     nombre de la marca (perez@inmobiliariaperez.net, casaclaramurcia@gmail.com). Nunca de
     terceros (plantillas de WordPress con info@<tema>.com, la agencia que hizo la web...)."""
     validos = [e for e in publicados if not excluido(e)]
     return (em.mejor_generico([e for e in validos if e in propios])
             or em.mejor_generico([e for e in validos if em.es_gratuito(e)])
-            or _buzon_de_la_empresa(validos, propios, dominio, nombre))
+            or _buzon_de_la_empresa(validos, propios, dominio, nombre, principales, cuentas))
 
 
 def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidatos: int = 1,
@@ -650,7 +785,7 @@ def deducir_emails(resultado: ResultadoDecisores, dominio: str, *, max_candidato
         resultado.avisos.append(f"{len(bajas)} persona(s) en la lista de exclusión: no se guardan")
 
     generico = elegir_generico([e for e in publicados if e not in set(publicado_de.values())], propios, dominio,
-                               excluido, nombre)
+                               excluido, nombre, resultado.principales, resultado.cuentas)
     if generico:
         resultado.emails.append({"email": generico, "persona": None, "tipo": "generico", "origen": "publicado",
                                  "patron": None, "fuente": resultado.fuente_email.get(generico, "web")})
@@ -743,6 +878,13 @@ def emails_del_csv(con: sqlite3.Connection, empresa_id: int) -> list[str]:
     return salida
 
 
+def emails_del_buscador(con: sqlite3.Connection, empresa_id: int) -> list[str]:
+    """Los emails suyos que salieron en los resultados del buscador (`radar buscar-emails`)."""
+    from radar.buscar_emails import emails_del_buscador as del_buscador
+
+    return del_buscador(con, empresa_id)
+
+
 def candidatos_de(con: sqlite3.Connection, empresa_id: int) -> tuple[list[Persona], str | None]:
     """Personas de otras fuentes (tabla candidatos) y el formato de email que dio Hunter, si lo dio."""
     personas = []
@@ -819,7 +961,8 @@ def ejecutar_decisores(con: sqlite3.Connection, lote_id: int, cliente: ClienteDe
 def genericos_sin_web(con: sqlite3.Connection, lote_id: int,
                       avisar: Callable[[str, str], None] = lambda *_: None) -> int:
     """Empresas con web que Radar no puede leer (antibots, caída, robots...) pero con emails en la columna
-    Email del CSV: se guarda su genérico, elegido con las mismas reglas, sin tocar personas ni otros emails.
+    Email del CSV o en los resultados del buscador (radar buscar-emails): se guarda su genérico, elegido con las
+    mismas reglas, sin tocar personas ni otros emails.
     Devuelve cuántos genéricos nuevos."""
     excluidas = set(empresas_excluidas(con, lote_id))
     nuevos = 0
@@ -830,7 +973,8 @@ def genericos_sin_web(con: sqlite3.Connection, lote_id: int,
     for f in filas:
         if f["id"] in excluidas:
             continue
-        publicados = emails_del_csv(con, f["id"])
+        del_csv = emails_del_csv(con, f["id"])
+        publicados = del_csv + [e for e in emails_del_buscador(con, f["id"]) if e not in del_csv]
         if not publicados:
             continue
         propios = [e for e in publicados if _misma_marca(em.dominio_de(e), f["dominio"])]
@@ -843,7 +987,8 @@ def genericos_sin_web(con: sqlite3.Connection, lote_id: int,
             continue
         with con:
             con.execute("INSERT INTO emails (empresa_id, persona_id, email, tipo, origen, patron, fuente)"
-                        " VALUES (?, NULL, ?, 'generico', 'publicado', NULL, 'csv')", (f["id"], generico))
+                        " VALUES (?, NULL, ?, 'generico', 'publicado', NULL, ?)",
+                        (f["id"], generico, "csv" if generico in del_csv else "buscador"))
         nuevos += 1
     return nuevos
 
@@ -878,7 +1023,8 @@ def _procesar(con: sqlite3.Connection, empresas: list[int], cache_paginas: Cache
                 continue
             externos, formato_externo = candidatos_de(con, empresa_id)
             resultado = extraer(ctx, max_personas=max_personas, externos=externos, formato_externo=formato_externo,
-                                emails_csv=emails_del_csv(con, empresa_id))
+                                emails_csv=emails_del_csv(con, empresa_id),
+                                emails_buscador=emails_del_buscador(con, empresa_id))
             deducir_emails(resultado, ctx.dominio, max_candidatos=resumen.max_candidatos,
                            excluido=lambda e: email_excluido(con, e),
                            recibe_correo=lambda d: correo.recibe_correo(con, d),

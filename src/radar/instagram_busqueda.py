@@ -128,6 +128,7 @@ def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
     para que la extensión la haga justo después si la primera no encaja."""
     from radar.instagram_extension import cuentas_inexistentes, usuario_de, usuario_vivo
     from radar.puntuacion import cargar_empresas
+    from radar.senales.descarte import fichas_sin_negocio
 
     ids = [f[0] for f in con.execute(
         "SELECT e.id FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
@@ -142,9 +143,10 @@ def por_buscar(con: sqlite3.Connection, lote_id: int) -> list[dict]:
     con_cuenta = {f[0] for f in con.execute(
         "SELECT DISTINCT empresa_id FROM instagram_candidatos WHERE resultado != 'descartada'")}
     inexistentes = cuentas_inexistentes(con)
+    sin_negocio = fichas_sin_negocio(con, lote_id)  # fichas vacías o de edificios: no hay cuenta que buscar
     sin_web, con_web = [], []
     for e in cargar_empresas(con, lote_id, ids):
-        if e.excluida or e.id in con_cuenta or usuario_vivo(e, inexistentes) is not None:
+        if e.excluida or e.id in sin_negocio or e.id in con_cuenta or usuario_vivo(e, inexistentes) is not None:
             continue
         web_legible = e.fila.get("dominio") and e.fila.get("estado_perfil") == "ok"
         if web_legible and usuario_de(e) is None:  # si enlaza una que no existe, ya se sabe lo que enlaza
@@ -384,12 +386,15 @@ def por_buscar_con_buscador(con: sqlite3.Connection, lote_id: int) -> list[dict]
     propuesta y sin buscar todavía."""
     from radar.instagram_extension import cuentas_inexistentes, usuario_vivo
     from radar.puntuacion import cargar_empresas
+    from radar.senales.descarte import fichas_sin_negocio
 
     inexistentes = cuentas_inexistentes(con)
+    sin_negocio = fichas_sin_negocio(con, lote_id)  # fichas vacías o de edificios: no gastar créditos en ellas
 
     ids = [f[0] for f in con.execute(
         "SELECT e.id FROM lote_empresas le JOIN empresas e ON e.id = le.empresa_id"
-        " WHERE le.lote_id = ? AND TRIM(COALESCE(e.nombre, '')) != '' ORDER BY e.id", (lote_id,))]
+        " WHERE le.lote_id = ? AND TRIM(COALESCE(e.nombre, '')) != '' ORDER BY e.id", (lote_id,))
+        if f[0] not in sin_negocio]
     if not ids:
         return []
     buscadas = {f[0] for f in con.execute("SELECT DISTINCT empresa_id FROM instagram_busquedas")}

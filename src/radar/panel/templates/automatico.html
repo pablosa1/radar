@@ -33,8 +33,16 @@ tienen que estar instaladas en el navegador con su token; ellas solas preguntan 
 <h2>Meta (Biblioteca de anuncios)</h2>
 <dl class="datos">
   <dt>Estado</dt><dd id="meta-estado">{{ a.partes.meta.estado.replace('_', ' ') }}{% if a.partes.meta.detalle %}: {{ a.partes.meta.detalle }}{% endif %}</dd>
+  <dt>En tu navegador</dt><dd>{% set ext = a.ext_meta %}{% if not ext %}sin noticias de la extensión de Meta (si no está instalada, lo busca el navegador invisible){% elif ext.aviso %}<strong>Parada:</strong> {{ ext.aviso }}{% if ext.reanuda %} · <strong>sigue sola {{ ext.reanuda }}</strong>{% endif %}{% elif ext.callada %}sin noticias desde hace {{ ext.minutos }} min: ¿está abierto el navegador?{% elif ext.corriendo %}trabajando · {{ ext.hechos }} empresas · quedan {{ ext.total - ext.hechos }}{% else %}esperando trabajo{% endif %}</dd>
   {% if a.meta %}<dt>Lote principal</dt><dd id="meta-cifras">{{ a.meta.buscadas|num }} de {{ a.meta.total|num }} buscadas · {{ a.meta.con_anuncios|num }} con anuncios · {{ a.meta.pendientes|num }} pendientes{% if a.meta.errores %} · {{ a.meta.errores }} con error{% endif %}</dd>{% endif %}
 </dl>
+<details class="pequeno"><summary>Instalar la extensión de Meta (una vez)</summary>
+<p>Busca en la Biblioteca de anuncios desde tu navegador, con tu sesión, una empresa cada 10–15 s. Mientras trabaja,
+el navegador invisible no busca. En <code>edge://extensions</code> (o <code>chrome://extensions</code>), con el modo de
+desarrollador, pulsa <strong>Cargar descomprimida</strong> y elige <code>{{ carpeta_meta }}</code>. En su ventana pon el
+panel y el token de la página <a href="/extension">Extensión</a>. Con el modo automático empieza sola; Facebook tiene
+que estar en español.</p>
+</details>
 <h2>Instagram (extensión)</h2>
 <dl class="datos">
   <dt>Estado</dt><dd>{% set ext = a.ext_instagram %}{% if not ext %}sin noticias de la extensión desde que se abrió el panel{% elif ext.aviso %}<strong>Parada:</strong> {{ ext.aviso }}{% if ext.reanuda %} · <strong>sigue sola {{ ext.reanuda }}</strong>{% endif %}{% elif ext.callada %}sin noticias desde hace {{ ext.minutos }} min: ¿está abierto el navegador?{% elif ext.corriendo %}trabajando · {{ ext.indice }} de {{ ext.total }}{% else %}esperando trabajo{% endif %}</dd>
@@ -50,9 +58,25 @@ tienen que estar instaladas en el navegador con su token; ellas solas preguntan 
 <h2>Barrido de Maps</h2>
 <dl class="datos">
   <dt>Estado</dt><dd id="barrido-estado">{{ a.partes.barrido.estado.replace('_', ' ') }}{% if a.partes.barrido.detalle %}: {{ a.partes.barrido.detalle }}{% endif %}</dd>
+  <dt>Esperando a entrar</dt><dd>{{ esperando|length|num }} de {{ c.cada|num }} negocios nuevos para la siguiente tanda</dd>
 </dl>
 </div>
 </div>
+
+{% if esperando %}
+<details class="esperando">
+  <summary><strong>Negocios de Maps esperando a entrar en el lote</strong> <span class="pequeno">({{ esperando|length|num }}, los más recientes primero; al llegar a {{ c.cada|num }} entran y se analizan)</span></summary>
+  <div class="esperando-tabla"><table>
+    <thead><tr><th>Negocio</th><th>Tipo</th><th>Municipio</th><th>Web</th><th>Teléfono</th></tr></thead>
+    <tbody>{% for n in esperando[:300] %}
+      <tr><td><a href="{{ n['Google Maps URL'] }}" target="_blank" rel="noopener noreferrer">{{ n.Business }}</a>{% if n['Estado en Maps'] %} <span class="pequeno">({{ n['Estado en Maps'] }})</span>{% endif %}</td>
+        <td>{{ n.Category }}</td><td>{{ n.Municipio }}</td>
+        <td>{% if n.Website %}<a href="{{ n.Website }}" target="_blank" rel="noopener noreferrer">{{ n.Website|replace('https://', '')|replace('http://', '')|truncate(40, True) }}</a>{% else %}<span class="apagado">sin web</span>{% endif %}</td>
+        <td>{{ n.Phone }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
 
 <h2>Qué ha pasado</h2>
 <p class="pequeno" id="escritorio">Si un scraper se para, avisa en el escritorio a qué hora sigue solo y, cuando sigue,

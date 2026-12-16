@@ -43,9 +43,11 @@ from radar.panel import datos
 
 CARPETA = Path(__file__).parent
 API_EXTENSION = "/api/extension/"
-MAX_JSON_EXTENSION = 512 * 1024
+MAX_JSON_EXTENSION = 1024 * 1024  # la página de la Biblioteca de anuncios (extensión de Meta) es larga
 CARPETA_EXTENSION = CARPETA.parents[2] / "extension-instagram"
 CARPETA_EXTENSION_MAPS = CARPETA.parents[2] / "extension-maps"
+CARPETA_EXTENSION_META = CARPETA.parents[2] / "extension-meta"
+FILAS_POR_PAGINA = 200  # empresas por página en la tabla del lote
 COOKIE = "radar_panel"
 MAX_FORMULARIO = 2 * 1024 * 1024  # 2 MB: de sobra para pegar un CSV de exclusiones
 MAX_CSV = 30 * 1024 * 1024  # 30 MB: un CSV de empresas que se sube desde la página de lotes
@@ -243,7 +245,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
                  email: list[str] = Query([]), municipio: list[str] = Query([]), servicio: list[str] = Query([]),
                  provincia: list[str] = Query([]), zona: str = "", tipo: list[str] = Query([]),
                  contacto: list[str] = Query([]), plantilla: list[str] = Query([]), senal_modo: str = "alguna",
-                 buscar: str = ""):
+                 buscar: str = "", pagina_tabla: int = Query(1, alias="pagina")):
         # Cada filtro puede llevar varios valores (?grupo=A&grupo=B): basta con uno; entre filtros, todos.
         elegidos = {"grupo": grupo, "senal": senal, "email": email, "municipio": municipio, "servicio": servicio,
                     "provincia": provincia, "tipo": tipo, "contacto": contacto, "plantilla": plantilla}
@@ -252,7 +254,14 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
         with _bd() as con:
             tabla = datos.tabla_lote(con, lote_id, zona=zona, senal_modo=senal_modo, buscar=buscar, **elegidos)
             metricas = datos.metricas_lote(con, tabla)
-        return pagina(request, "lote.html", t=tabla, seccion="lotes", grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
+        # La tabla se enseña por páginas: con miles de empresas, la página entera pesa decenas de MB y el navegador no
+        # deja usar los filtros hasta leerla toda. Métricas, mapa y filtros cuentan todas las del filtro.
+        paginas = max(1, -(-len(tabla.filas) // FILAS_POR_PAGINA))
+        pagina_tabla = min(max(1, pagina_tabla), paginas)
+        sin_pagina = "&".join(p for p in request.url.query.split("&") if p and not p.startswith("pagina="))
+        return pagina(request, "lote.html", t=tabla, seccion="lotes",
+                      desde=(pagina_tabla - 1) * FILAS_POR_PAGINA, por_pagina=FILAS_POR_PAGINA,
+                      pagina_tabla=pagina_tabla, paginas=paginas, consulta_sin_pagina=sin_pagina, grupos=GRUPOS, estados=datos.ESTADOS_EMAIL,
                       mapa=datos.datos_mapa(tabla), metricas=metricas, consulta=request.url.query, contactos=datos.CONTACTOS, opciones=datos.opciones_filtros(tabla),
                       filtro=elegidos | {"zona": zona if tabla.zona else "", "senal_modo": senal_modo,
                                          "buscar": buscar.strip()})
@@ -303,7 +312,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
         if isinstance(leido, JSONResponse):
             return leido
         nombre = leido.get("extension")
-        if nombre not in ("instagram", "maps"):
+        if nombre not in ("instagram", "maps", "meta"):
             return JSONResponse({"error": "Extensión desconocida"}, status_code=400)
 
         def entero(clave: str) -> int:
@@ -398,6 +407,46 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
                 return {"ok": True, "resumen": guardar(con, empresa_id, usuario, leido)}
         except ErrorRadar as error:
             return JSONResponse({"error": str(error)}, status_code=400)
+
+    # Extensión de Meta (docs/05; src/radar/meta_extension.py) -------------------------------------
+    @app.get(API_EXTENSION + "meta/siguiente")
+    def extension_meta_siguiente(lote: int):
+        from radar.anuncios_meta import pendientes
+        from radar.meta_extension import siguiente
+
+        with _bd() as con:
+            datos.lote_por_id(con, lote)
+            return {"lote": lote, "tarea": siguiente(con, lote), "quedan": len(pendientes(con, lote))}
+
+    @app.post(API_EXTENSION + "meta/busqueda")
+    async def extension_meta_busqueda(request: Request):
+        return await _extension_meta(request, "busqueda")
+
+    @app.post(API_EXTENSION + "meta/cifras")
+    async def extension_meta_cifras(request: Request):
+        return await _extension_meta(request, "cifras")
+
+    async def _extension_meta(request: Request, tipo: str):
+        leido = await _json_extension(request)
+        if isinstance(leido, JSONResponse):
+            return leido
+        try:
+            empresa_id = int(leido["empresa_id"])
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "JSON no válido"}, status_code=400)
+
+        def guardar_meta():
+            from radar import meta_extension
+
+            try:
+                with _bd() as con:
+                    if tipo == "cifras":
+                        return {"ok": True, "resumen": meta_extension.cifras(con, empresa_id, leido)}
+                    return {"ok": True, **meta_extension.busqueda(con, empresa_id, leido)}
+            except ErrorRadar as error:
+                return JSONResponse({"error": str(error)}, status_code=400)
+
+        return await run_in_threadpool(guardar_meta)
 
     # Extensión de Google Maps (docs/05; src/radar/maps.py) ---------------------------------------
     @app.get(API_EXTENSION + "maps/cola")
@@ -632,7 +681,8 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
             "maps": automatico.estado_maps(con, c["consulta"]), "meta": meta,
             "partes": {"meta": vars(m.meta) | {}, "barrido": vars(m.barrido) | {}},
             "avisos": m.avisos[:60], "ext_instagram": _estado_extension("instagram"),
-            "ext_maps": _estado_extension("maps"), "arrancado": bool(m._hilos),
+            "ext_maps": _estado_extension("maps"), "ext_meta": _estado_extension("meta"),
+            "arrancado": bool(m._hilos),
         }
 
     @app.get("/automatico", response_class=HTMLResponse)
@@ -643,6 +693,7 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
         with _bd() as con:
             d = _datos_automatico(con)
             instagram = len(tareas_instagram(con, d["principal"]["id"])) if d["principal"] else None
+            esperando = automatico.esperando(con) if d["principal"] else []
             lotes_principales = [dict(f) for f in con.execute(
                                      "SELECT id, nombre, cliente, (SELECT COUNT(*) FROM lote_empresas le"
                                      " WHERE le.lote_id = lotes.id) AS empresas FROM lotes"
@@ -652,7 +703,8 @@ def crear_app(token: str, hosts: tuple[str, ...] = ("127.0.0.1", "localhost"), a
             # Sin lote elegido todavía, se propone el más grande (el principal suele serlo).
             elegido = d["config"]["lote_id"] or max(lotes_principales, key=lambda l: l["empresas"],
                                                     default={"id": None})["id"]
-            return pagina(request, "automatico.html", a=d, instagram_pendientes=instagram,
+            return pagina(request, "automatico.html", a=d, instagram_pendientes=instagram, esperando=esperando,
+                          carpeta_meta=str(CARPETA_EXTENSION_META),
                           lotes=lotes_principales, elegido=elegido, seccion="automatico")
 
     @app.get("/automatico/estado")

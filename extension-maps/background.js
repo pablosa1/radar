@@ -1,4 +1,4 @@
-// Radar · Maps — recorre la cola de Google Maps, una página cada 10 segundos (sin tope diario desde el 2026-12-10).
+// Radar · Maps — recorre la cola de Google Maps, una página cada 5 segundos (sin tope diario desde el 2026-12-10).
 //
 // La cola (del panel de Radar, 127.0.0.1) tiene dos tipos de tarea:
 // - ficha: abre la ficha de Maps de una empresa del lote elegido y manda al panel su nombre, web, dirección,
@@ -10,9 +10,10 @@
 // Con el modo automático del panel arranca sola y, tras una parada, se reanuda sola pasado un rato (al final).
 "use strict";
 
-const PAUSA_MIN = 10;   // segundos entre páginas
-const PAUSA_MAX = 10;   // 10 s justos desde el 2026-12-09 (decisión del usuario). Chrome solo acepta alarmas de menos de 30 s en extensiones cargadas sin empaquetar
+const PAUSA_MIN = 5;    // segundos entre páginas
+const PAUSA_MAX = 5;    // 5 s justos desde el 2026-12-10 (antes 10; decisión del usuario). Chrome solo acepta alarmas de menos de 30 s en extensiones cargadas sin empaquetar
 const MAX_ERRORES_SEGUIDOS = 5;
+const REFRESCAR = 25;  // búsquedas tras las que se vuelve a pedir la cola: el panel quita las que ya no rinden
 const ESPERA_CARGA = 30000;
 const ESPERA_FICHA = 30000;
 const ESPERA_LISTA = 150000;
@@ -180,6 +181,19 @@ async function siguiente() {
     anotar(estado, `Cola terminada: ${estado.hechos} páginas leídas, ${estado.errores} errores.`);
     await parar(estado, null);
     return;
+  }
+  estado.desdeCola = (estado.desdeCola || 0) + 1;
+  if (estado.desdeCola > REFRESCAR) {
+    // La rejilla cambia mientras se trabaja (divide unas, quita otras, añade otras más finas): cada REFRESCAR
+    // páginas se pide la cola de nuevo. Entre búsquedas se toma entera; entre fichas, solo si el panel tiene
+    // búsquedas nuevas (que van primero en el modo automático): una ficha que falla seguiría en la cola y volvería
+    // a salir una y otra vez.
+    estado.desdeCola = 0;
+    try {
+      const { tareas } = await panel("/api/extension/maps/cola" + (estado.lote ? `?lote=${encodeURIComponent(estado.lote)}` : ""));
+      const entreBusquedas = estado.cola[estado.indice].tipo === "buscar";
+      if (tareas.length && (entreBusquedas || tareas[0].tipo === "buscar")) Object.assign(estado, { cola: tareas, indice: 0 });
+    } catch (_error) { /* sin panel ahora: se sigue con la lista que había */ }
   }
   const tarea = estado.cola[estado.indice];
   estado.indice += 1;

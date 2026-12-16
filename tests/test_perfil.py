@@ -328,6 +328,28 @@ def test_cabecera_cf_mitigated_es_desafio_aunque_responda_200():
 
 
 @respx.mock
+def test_pagina_de_seguridad_con_200_es_desafio():
+    respx.get(f"{BASE}/robots.txt").respond(404)
+    respx.get(f"{BASE}/").respond(200, content=b"<html><title>Security Check</title><p>Powered by Paagees Shield</p></html>")
+    assert perfilar().estado == "bloqueada_antibots"
+
+
+@respx.mock
+def test_portada_con_200_y_titulo_404_es_no_encontrada():
+    respx.get(f"{BASE}/robots.txt").respond(404)
+    respx.get(f"{BASE}/").respond(200, content=b"<html><head><title>404 - Not Found</title></head><body></body></html>")
+    assert perfilar().estado == "no_encontrada"
+
+
+def test_titulo_de_no_encontrada():
+    from radar.perfil import titulo_de_no_encontrada
+
+    for titulo in ("404", "Error 404", "Página no encontrada", "Page Not Found"):
+        assert titulo_de_no_encontrada(f"<title>{titulo}</title>")
+    assert not titulo_de_no_encontrada("<title>404 Inmobiliaria</title>")
+
+
+@respx.mock
 def test_503_sin_desafio_sigue_aplazandose():
     from radar.descarga.cliente import Aplazado
 
@@ -412,6 +434,15 @@ def test_aparcada_por_contenido(archivo):
         respx.get(f"{BASE}/").respond(200, content=(FIXTURES / "perfil" / archivo).read_bytes())
         r = perfilar()
     assert r.estado == "aparcada"
+
+
+@respx.mock
+def test_portada_vacia_es_aparcada():
+    # Auditoría del 2026-12-12: HTTP 200 con un solo carácter y nada de HTML.
+    respx.get(f"{BASE}/robots.txt").respond(404)
+    respx.get(f"{BASE}/").respond(200, content=b"-")
+    r = perfilar()
+    assert r.estado == "aparcada" and "vacía" in r.detalle
 
 
 @respx.mock

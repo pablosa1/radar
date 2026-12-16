@@ -47,13 +47,20 @@ def test_despues_la_principal_y_el_resto_por_peso_sin_las_de_confianza_baja():
     assert datos_para_email(puntuacion(senal("SIN_VIDEO", valor=False)), FICHA) == []  # ausente: nada
 
 
-def test_plantilla_de_anuncios_solo_con_imagenes():
-    # Ampliación 7, a mano: la persona mira la Biblioteca de anuncios de Meta y lo anota en la ficha.
+def test_casos_de_mafix_por_orden():
+    # Decisión del usuario (2026-12-12): Meta con malas cifras o que lo dejó, luego poca presencia en redes, luego
+    # el genérico. Cada caso solo vale si su servicio le es posible a la empresa.
     from radar.config import cargar_ficha
     from radar.puntuacion import elegir_plantilla
 
     ficha = cargar_ficha("mafix")
-    empresa = Empresa(1, {}, False, revisiones={"anuncios_activos": ("sí", "3 anuncios activos")})
-    assert elegir_plantilla(empresa, ficha, "Sistema de captación", "A") == "captacion_anuncios_sin_video"
-    empresa.revisiones["anuncios_con_video"] = ("sí", None)
-    assert elegir_plantilla(empresa, ficha, "Sistema de captación", "A") != "captacion_anuncios_sin_video"
+    ambos = ["Sistema de captación", "Sistema de contenido"]
+    meta_y_redes = Empresa(1, {}, False, senales={s: senal(s) for s in ("META_LO_DEJO", "REDES_ABANDONADAS")})
+    assert elegir_plantilla(meta_y_redes, ficha, "Sistema de contenido", "A", ambos) == "meta_anuncios"
+    assert elegir_plantilla(meta_y_redes, ficha, "Sistema de contenido", "A", ["Sistema de contenido"]) \
+        == "redes_baja_presencia"
+    redes = Empresa(2, {}, False, senales={"SIN_REELS": senal("SIN_REELS")})
+    assert elegir_plantilla(redes, ficha, "Sistema de captación", "B", ambos) == "redes_baja_presencia"
+    assert elegir_plantilla(redes, ficha, "Sistema de captación", "B", ["Sistema de captación"]) == "generico"
+    anuncia_bien = Empresa(3, {}, False, senales={"META_ANUNCIA_AHORA": senal("META_ANUNCIA_AHORA")})
+    assert elegir_plantilla(anuncia_bien, ficha, "Sistema de captación", "A", ambos) == "generico"
